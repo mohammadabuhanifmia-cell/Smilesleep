@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
@@ -123,6 +124,7 @@ fun SmilesleepTopBar(
     missingPermissionCount: Int,
     onSelectTheme: (ThemeMode) -> Unit,
     onBellClick: () -> Unit,
+    onOpenCredits: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -231,6 +233,23 @@ fun SmilesleepTopBar(
                         if (themeMode == ThemeMode.SYSTEM) Text("✓", color = MaterialTheme.colorScheme.primary)
                     },
                 )
+                if (onOpenCredits != null) {
+                    HorizontalDivider(color = smile.divider)
+                    DropdownMenuItem(
+                        text = { Text("Credits & Creator") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenCredits()
+                        },
+                    )
+                }
             }
         }
 
@@ -387,30 +406,11 @@ fun PersistentMiniPlayer(
                         .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(smile.blueSoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val thumb = snapshot.activeTrack?.thumbnailUri
-                        if (!thumb.isNullOrBlank()) {
-                            coil.compose.AsyncImage(
-                                model = thumb,
-                                contentDescription = snapshot.displayTitle,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(40.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (snapshot.isMusicPlaying) Icons.Rounded.MusicNote else Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                    TrackArtworkThumb(
+                        track = snapshot.activeTrack,
+                        size = 42.dp,
+                        cornerRadius = 11.dp,
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -445,11 +445,11 @@ fun PersistentMiniPlayer(
                     }
                     IconButton(
                         onClick = onStop,
-                        modifier = Modifier.testTag("mini_player_stop"),
+                        modifier = Modifier.testTag("mini_player_close"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Stop,
-                            contentDescription = "Stop playback",
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close player",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )

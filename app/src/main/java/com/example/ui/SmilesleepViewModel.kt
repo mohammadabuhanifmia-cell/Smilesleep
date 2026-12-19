@@ -157,7 +157,22 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun stopAllPlayback() {
-        ensureServiceAndRun(PlaybackCommand.StopAll)
+        ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+    }
+
+    fun closePlayer() {
+        ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+    }
+
+    fun completeSleepSession() {
+        val snap = playback.value
+        val wasActive = snap.isPlaying || snap.activeTrack != null || snap.activeAmbientLevels.isNotEmpty()
+        ensureServiceAndRun(PlaybackCommand.CompleteSleep)
+        if (wasActive) {
+            showMessage("Sleep completed & saved to your log")
+        } else {
+            showMessage("Start sleep audio first to record a session")
+        }
     }
 
     fun seekTo(positionMs: Long) {

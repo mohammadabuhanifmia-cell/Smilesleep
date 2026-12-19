@@ -444,13 +444,7 @@ private fun TrackRowCard(
         TrackSourceType.IMPORTED_SAF -> "Imported"
         TrackSourceType.DOWNLOADED_URL -> "Offline"
         TrackSourceType.STREAM_URL -> "Stream"
-        TrackSourceType.YOUTUBE_LINK -> if (track.isPlayableInApp) "YT + Audio" else "YouTube"
-    }
-    val sourceIcon = when (track.parsedSource) {
-        TrackSourceType.DOWNLOADED_URL -> Icons.Rounded.DownloadDone
-        TrackSourceType.STREAM_URL -> Icons.Rounded.Stream
-        TrackSourceType.YOUTUBE_LINK -> Icons.Rounded.Link
-        else -> Icons.Rounded.MusicNote
+        TrackSourceType.YOUTUBE_LINK -> if (track.isPlayableInApp) "Audio Ready" else "Link Only"
     }
 
     Surface(
@@ -472,39 +466,28 @@ private fun TrackRowCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(smile.blueSoft),
+                modifier = Modifier.size(54.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!track.thumbnailUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = track.thumbnailUri,
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = sourceIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                com.example.ui.components.TrackArtworkThumb(
+                    track = track,
+                    size = 54.dp,
+                    cornerRadius = 13.dp,
+                    showCornerBadge = true,
+                )
                 if (isCurrent) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f)),
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.Black.copy(alpha = 0.38f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 }

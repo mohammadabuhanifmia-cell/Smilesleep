@@ -65,6 +65,8 @@ object PlaybackBridge {
 sealed class PlaybackCommand {
     data class PlayTrack(val track: TrackEntity, val queue: List<TrackEntity> = listOf(track)) : PlaybackCommand()
     data object TogglePlayPause : PlaybackCommand()
+    data object ClosePlayer : PlaybackCommand()
+    data object CompleteSleep : PlaybackCommand()
     data object StopAll : PlaybackCommand()
     data object NextTrack : PlaybackCommand()
     data object PreviousTrack : PlaybackCommand()

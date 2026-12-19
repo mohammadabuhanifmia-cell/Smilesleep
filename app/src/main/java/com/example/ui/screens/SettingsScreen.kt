@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -81,6 +82,7 @@ fun SettingsScreen(
     onRequestExactAlarm: () -> Unit,
     onRequestBattery: () -> Unit,
     onClearDownloads: () -> Unit,
+    onOpenCredits: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -264,7 +266,7 @@ fun SettingsScreen(
                 }
             }
 
-            // About Smilesleep Card
+            // About Smilesleep & Credits Card
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -272,30 +274,50 @@ fun SettingsScreen(
                     border = BorderStroke(1.dp, smile.divider),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onOpenCredits() }
+                        .testTag("settings_credits_card"),
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.smilesleep_logo),
-                            contentDescription = "Smilesleep logo",
+                            painter = painterResource(id = R.drawable.img_creator_ismail),
+                            contentDescription = "Ismail Mohammed portrait",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(50.dp)
                                 .clip(CircleShape)
-                                .background(Color.White),
+                                .background(smile.blueSoft),
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Smilesleep v1.0", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Restful offline sleep sounds, reliable background playback, and gentle wake-up alarms.",
+                                text = "Credits & Creator",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Created by Ismail Mohammed • Smilesleep v1.0",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Tap for story, portfolio & contact",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open credits",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }

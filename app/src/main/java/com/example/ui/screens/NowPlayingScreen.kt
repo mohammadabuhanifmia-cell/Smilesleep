@@ -36,7 +36,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -48,7 +52,6 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -106,13 +109,16 @@ fun NowPlayingScreen(
     onNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onCycleLoopMode: () -> Unit,
-    onStopAll: () -> Unit,
+    onClosePlayer: () -> Unit,
+    onCompleteSleep: () -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onSetMusicVolume: (Float) -> Unit,
     onSetAmbientLevel: (String, Float) -> Unit,
     onToggleAmbient: (String, Float) -> Unit,
     onPlayTrack: (TrackEntity) -> Unit,
     onOpenTimerSheet: () -> Unit,
+    onOpenBreathing: () -> Unit,
+    onOpenBedsideClock: () -> Unit,
     onOpenSoundsTab: () -> Unit,
     onOpenAlarmsTab: () -> Unit,
 ) {
@@ -225,7 +231,7 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     if (activeTrack != null) {
                         IconButton(onClick = { onToggleFavorite(activeTrack) }) {
                             Icon(
@@ -234,14 +240,19 @@ fun NowPlayingScreen(
                                 tint = if (isFav) smile.coralIcon else MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                    } else {
-                        IconButton(onClick = { showQueueSheet = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = "Up next queue",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            onClosePlayer()
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("player_close_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close audio",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -265,12 +276,11 @@ fun NowPlayingScreen(
                     .background(smile.cardSurface),
                 contentAlignment = Alignment.Center,
             ) {
-                val thumb = activeTrack?.thumbnailUri
-                if (!thumb.isNullOrBlank()) {
-                    AsyncImage(
-                        model = thumb,
-                        contentDescription = activeTrack.title,
-                        contentScale = ContentScale.Crop,
+                if (activeTrack != null) {
+                    com.example.ui.components.TrackArtworkThumb(
+                        track = activeTrack,
+                        size = 310.dp,
+                        cornerRadius = 30.dp,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -541,16 +551,23 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Quick Action Pill Row
+            // Quick Action Pill Row (Sleep Tools + Complete Sleep)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PlayerActionPill(
-                    icon = Icons.Rounded.Timer,
-                    label = if (snapshot.isTimerActive) FormatUtils.formatTimerCountdown(snapshot.sleepTimerRemainingMs) else "Timer",
-                    highlighted = snapshot.isTimerActive,
-                    onClick = onOpenTimerSheet,
+                    icon = Icons.Rounded.Air,
+                    label = "Breathe",
+                    highlighted = false,
+                    onClick = onOpenBreathing,
+                    modifier = Modifier.weight(1f),
+                )
+                PlayerActionPill(
+                    icon = Icons.Rounded.Bedtime,
+                    label = "Dim Clock",
+                    highlighted = false,
+                    onClick = onOpenBedsideClock,
                     modifier = Modifier.weight(1f),
                 )
                 PlayerActionPill(
@@ -561,24 +578,16 @@ fun NowPlayingScreen(
                     modifier = Modifier.weight(1f),
                 )
                 PlayerActionPill(
-                    icon = Icons.Rounded.Alarm,
-                    label = "Alarm",
-                    highlighted = false,
+                    icon = Icons.Rounded.CheckCircle,
+                    label = "Complete",
+                    highlighted = true,
                     onClick = {
-                        onDismiss()
-                        onOpenAlarmsTab()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                PlayerActionPill(
-                    icon = Icons.Rounded.Stop,
-                    label = "Stop",
-                    highlighted = false,
-                    onClick = {
-                        onStopAll()
+                        onCompleteSleep()
                         onDismiss()
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_complete_sleep_button"),
                 )
             }
 
@@ -843,11 +852,10 @@ private fun UpNextQueueSheet(
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = if (isCurrent) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
+                            com.example.ui.components.TrackArtworkThumb(
+                                track = track,
+                                size = 40.dp,
+                                cornerRadius = 10.dp,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {

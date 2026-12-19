@@ -149,7 +149,9 @@ class SmilesleepPlaybackService : MediaSessionService() {
         when (command) {
             is PlaybackCommand.PlayTrack -> playTrack(command.track, command.queue)
             PlaybackCommand.TogglePlayPause -> togglePlayPause()
-            PlaybackCommand.StopAll -> stopEverything(logSession = true)
+            PlaybackCommand.ClosePlayer -> stopEverything(logSession = false, clearTrack = true)
+            PlaybackCommand.CompleteSleep -> stopEverything(logSession = true, clearTrack = true)
+            PlaybackCommand.StopAll -> stopEverything(logSession = false, clearTrack = false)
             PlaybackCommand.NextTrack -> {
                 player?.let { exo ->
                     if (exo.hasNextMediaItem()) exo.seekToNextMediaItem()
@@ -355,7 +357,7 @@ class SmilesleepPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun stopEverything(logSession: Boolean) {
+    private fun stopEverything(logSession: Boolean, clearTrack: Boolean = false) {
         if (logSession && sessionStartedAtMs > 0L) {
             val started = sessionStartedAtMs
             val ended = System.currentTimeMillis()
@@ -367,12 +369,32 @@ class SmilesleepPlaybackService : MediaSessionService() {
         sessionStartedAtMs = 0L
         cancelSleepTimer()
         player?.pause()
+        if (clearTrack) {
+            player?.clearMediaItems()
+            currentTrack = null
+            queueTracks = emptyList()
+            currentQueueIndex = -1
+        }
         isAmbientEnabledAndPlaying = false
         ambientEngine.stop()
         currentFadeGain = 1.0f
         player?.volume = masterMusicVolume
         releaseLocks()
-        syncBridgeAndForeground()
+        if (clearTrack) {
+            PlaybackBridge.update {
+                it.copy(
+                    activeTrack = null,
+                    queueTracks = emptyList(),
+                    isMusicPlaying = false,
+                    isAmbientPlaying = false,
+                    isPlaying = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                )
+            }
+        } else {
+            syncBridgeAndForeground()
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 

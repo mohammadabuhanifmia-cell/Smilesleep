@@ -1,6 +1,8 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -47,17 +49,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.SmilesleepViewModel
 import com.example.ui.components.AddAudioSheet
 import com.example.ui.components.AppDestination
+import com.example.ui.components.BedsideClockScreen
+import com.example.ui.components.BreathingCoachSheet
 import com.example.ui.components.PermissionsSheet
 import com.example.ui.components.PersistentMiniPlayer
 import com.example.ui.components.SmilesleepBottomBar
 import com.example.ui.components.SmilesleepNavRail
 import com.example.ui.components.TimerLoopSheet
 import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.CreditsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SoundsScreen
+import com.example.ui.screens.SplashLoadingScreen
 import com.example.ui.theme.SmilesleepTheme
 import com.example.util.PermissionHelper
 
@@ -97,6 +103,10 @@ private fun SmilesleepRootApp(
     var showPermissionsSheet by remember { mutableStateOf(false) }
     var showAddAudioSheet by remember { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var showBreathingSheet by remember { mutableStateOf(false) }
+    var showBedsideClock by remember { mutableStateOf(false) }
+    var showCredits by remember { mutableStateOf(false) }
+    var showSplash by remember { mutableStateOf(true) }
 
     val favoriteIds = remember(tracks) { tracks.filter { it.isFavorite }.map { it.id }.toSet() }
 
@@ -200,7 +210,7 @@ private fun SmilesleepRootApp(
                             PersistentMiniPlayer(
                                 snapshot = playback,
                                 onTogglePlayPause = { vm.togglePlayPause() },
-                                onStop = { vm.stopAllPlayback() },
+                                onStop = { vm.closePlayer() },
                                 onOpenTimerSheet = { showNowPlaying = true },
                             )
                             SmilesleepBottomBar(
@@ -244,6 +254,9 @@ private fun SmilesleepRootApp(
                                 onGoToLibrary = { currentTab = AppDestination.LIBRARY },
                                 onGoToSounds = { currentTab = AppDestination.SOUNDS },
                                 onGoToAlarms = { currentTab = AppDestination.ALARMS },
+                                onOpenBreathing = { showBreathingSheet = true },
+                                onOpenBedsideClock = { showBedsideClock = true },
+                                onOpenCredits = { showCredits = true },
                                 onPlayTrack = { track ->
                                     vm.playTrack(track)
                                     showNowPlaying = true
@@ -313,6 +326,7 @@ private fun SmilesleepRootApp(
                                 onRequestExactAlarm = requestExactAlarm,
                                 onRequestBattery = requestBattery,
                                 onClearDownloads = vm::clearAllDownloads,
+                                onOpenCredits = { showCredits = true },
                             )
                         }
 
@@ -320,7 +334,7 @@ private fun SmilesleepRootApp(
                             PersistentMiniPlayer(
                                 snapshot = playback,
                                 onTogglePlayPause = { vm.togglePlayPause() },
-                                onStop = { vm.stopAllPlayback() },
+                                onStop = { vm.closePlayer() },
                                 onOpenTimerSheet = { showNowPlaying = true },
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
@@ -344,17 +358,73 @@ private fun SmilesleepRootApp(
                     onNext = vm::nextTrack,
                     onSeekTo = vm::seekTo,
                     onCycleLoopMode = vm::cycleLoopMode,
-                    onStopAll = vm::stopAllPlayback,
+                    onClosePlayer = vm::closePlayer,
+                    onCompleteSleep = vm::completeSleepSession,
                     onToggleFavorite = vm::toggleFavorite,
                     onSetMusicVolume = vm::setMusicVolume,
                     onSetAmbientLevel = vm::setAmbientLevel,
                     onToggleAmbient = vm::toggleAmbientSound,
                     onPlayTrack = vm::playTrack,
                     onOpenTimerSheet = { showTimerSheet = true },
+                    onOpenBreathing = { showBreathingSheet = true },
+                    onOpenBedsideClock = { showBedsideClock = true },
                     onOpenSoundsTab = { currentTab = AppDestination.SOUNDS },
                     onOpenAlarmsTab = { currentTab = AppDestination.ALARMS },
                 )
             }
+
+            // Ultra-dim Bedside Nightstand Clock Overlay
+            AnimatedVisibility(
+                visible = showBedsideClock,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                BedsideClockScreen(
+                    snapshot = playback,
+                    onTogglePlayPause = vm::togglePlayPause,
+                    onDismiss = { showBedsideClock = false },
+                )
+            }
+
+            // Credits & Creator Overlay
+            AnimatedVisibility(
+                visible = showCredits,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                CreditsScreen(
+                    onOpenPortfolio = vm::openExternalUrl,
+                    onEmailClick = { email ->
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("mailto:$email")
+                                putExtra(Intent.EXTRA_SUBJECT, "Smilesleep App — Questions / Feedback")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure {
+                            vm.showMessage("No email app found. Copy $email instead.")
+                        }
+                    },
+                    onCopyEmail = { email ->
+                        vm.showMessage("Copied $email")
+                    },
+                    onDismiss = { showCredits = false },
+                )
+            }
+
+            // Pure Illustrated Animated Launch Splash Screen
+            AnimatedVisibility(
+                visible = showSplash,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                SplashLoadingScreen(onFinished = { showSplash = false })
+            }
+        }
+
+        if (showBreathingSheet) {
+            BreathingCoachSheet(onDismiss = { showBreathingSheet = false })
         }
 
         if (showTimerSheet) {
@@ -391,7 +461,7 @@ private fun SmilesleepRootApp(
                 onSaveYouTube = vm::saveYouTubeBookmark,
                 onClearYouTube = vm::clearYouTubePreview,
                 onStreamDirectUrl = vm::addStreamAudio,
-                onDownloadDirectUrl = { url, title -> vm.downloadDirectAudio(url, title) },
+                onDownloadDirectUrl = { url, title, thumb -> vm.downloadDirectAudio(url, title, thumb) },
             )
         }
     }

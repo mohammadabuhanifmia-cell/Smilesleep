@@ -114,6 +114,9 @@ fun HomeScreen(
     onGoToLibrary: () -> Unit,
     onGoToSounds: () -> Unit,
     onGoToAlarms: () -> Unit,
+    onOpenBreathing: () -> Unit,
+    onOpenBedsideClock: () -> Unit,
+    onOpenCredits: () -> Unit,
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -173,6 +176,22 @@ fun HomeScreen(
     val quickCards = remember(smile.isNight, preferences.themeMode, primaryColor) {
         listOf(
             QuickCardItem(
+                label = "Breathing",
+                sub = "4-7-8 calm",
+                icon = Icons.Rounded.Bedtime,
+                tintBg = smile.successSoft,
+                tintFg = smile.successIcon,
+                onClick = onOpenBreathing,
+            ),
+            QuickCardItem(
+                label = "Dim Clock",
+                sub = "Nightstand",
+                icon = Icons.Rounded.DarkMode,
+                tintBg = smile.infoBg,
+                tintFg = smile.infoBadge,
+                onClick = onOpenBedsideClock,
+            ),
+            QuickCardItem(
                 label = "Soft Rain",
                 sub = "Start offline",
                 icon = Icons.Rounded.Water,
@@ -192,8 +211,8 @@ fun HomeScreen(
                 label = "Import Audio",
                 sub = "From phone",
                 icon = Icons.Rounded.FileUpload,
-                tintBg = smile.successSoft,
-                tintFg = smile.successIcon,
+                tintBg = smile.blueSoft,
+                tintFg = primaryColor,
                 onClick = onGoToLibrary,
             ),
             QuickCardItem(
@@ -241,6 +260,7 @@ fun HomeScreen(
                     missingPermissionCount = permissions.missingCount,
                     onSelectTheme = onSelectTheme,
                     onBellClick = onOpenPermissions,
+                    onOpenCredits = onOpenCredits,
                 )
             }
 
@@ -327,15 +347,11 @@ fun HomeScreen(
                                     modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(smile.blueSoft),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
+                                    com.example.ui.components.TrackArtworkThumb(
+                                        track = track,
+                                        size = 42.dp,
+                                        cornerRadius = 11.dp,
+                                    )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

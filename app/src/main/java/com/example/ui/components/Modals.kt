@@ -335,7 +335,7 @@ fun AddAudioSheet(
     onSaveYouTube: (YouTubeMetadata, String?) -> Unit,
     onClearYouTube: () -> Unit,
     onStreamDirectUrl: (String, String) -> Unit,
-    onDownloadDirectUrl: (String, String) -> Unit,
+    onDownloadDirectUrl: (String, String, String?) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val smile = SmileTheme.colors
@@ -474,13 +474,18 @@ fun AddAudioSheet(
                                 OutlinedTextField(
                                     value = optionalAudioUrl,
                                     onValueChange = { optionalAudioUrl = it },
-                                    label = { Text("Optional direct audio URL (MP3/M4A)") },
+                                    label = { Text("Direct audio URL to download offline (MP3/M4A)") },
+                                    placeholder = { Text("https://.../audio.mp3") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Button(
                                     onClick = {
-                                        onSaveYouTube(meta, optionalAudioUrl.takeIf { it.isNotBlank() })
+                                        if (optionalAudioUrl.trim().startsWith("https://")) {
+                                            onDownloadDirectUrl(optionalAudioUrl.trim(), meta.title, meta.thumbnailUrl)
+                                        } else {
+                                            onSaveYouTube(meta, optionalAudioUrl.takeIf { it.isNotBlank() })
+                                        }
                                         ytUrl = ""
                                         optionalAudioUrl = ""
                                         onDismiss()
@@ -488,7 +493,13 @@ fun AddAudioSheet(
                                     shape = RoundedCornerShape(24.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Save to Library")
+                                    Text(
+                                        if (optionalAudioUrl.trim().startsWith("https://")) {
+                                            "Download Offline & Play In-App"
+                                        } else {
+                                            "Save Bookmark"
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -536,7 +547,7 @@ fun AddAudioSheet(
                         }
                         Button(
                             onClick = {
-                                onDownloadDirectUrl(directUrl, directTitle)
+                                onDownloadDirectUrl(directUrl, directTitle, null)
                                 onDismiss()
                             },
                             enabled = directUrl.startsWith("https://"),

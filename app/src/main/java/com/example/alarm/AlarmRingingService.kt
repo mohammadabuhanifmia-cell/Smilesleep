@@ -1,0 +1,329 @@
+package com.example.alarm
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+import com.example.R
+import com.example.audio.PlaybackBridge
+import com.example.audio.PlaybackCommand
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+class AlarmRingingService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var mediaPlayer: MediaPlayer? = null
+    private var chimeJob: Job? = null
+    private var fadeJob: Job? = null
+    private var chimeTrack: AudioTrack? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var vibrator: Vibrator? = null
+
+    private var currentAlarmId: Long = -1L
+    private var currentLabel: String = "Wake Up"
+    private var currentRingtoneUri: String = "chime:sunrise"
+    private var currentFadeSec: Int = 30
+    private var currentSnoozeMin: Int = 9
+    private var currentVibrate: Boolean = true
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Smilesleep::AlarmWakeLock").apply {
+            setReferenceCounted(false)
+        }
+        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_RINGING -> {
+                stopRingingAndSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SNOOZE_RINGING -> {
+                AlarmScheduler.scheduleSnooze(
+                    context = this,
+                    alarmId = currentAlarmId,
+                    label = currentLabel,
+                    ringtoneUri = currentRingtoneUri,
+                    fadeInSeconds = currentFadeSec,
+                    snoozeMinutes = currentSnoozeMin,
+                    vibrate = currentVibrate,
+                )
+                stopRingingAndSelf()
+                return START_NOT_STICKY
+            }
+            else -> {
+                currentAlarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
+                currentLabel = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "Wake Up"
+                currentRingtoneUri = intent?.getStringExtra(AlarmScheduler.EXTRA_RINGTONE_URI) ?: "chime:sunrise"
+                currentFadeSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 30) ?: 30
+                currentSnoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
+                currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
+
+                // Gently stop sleep audio when alarm fires
+                PlaybackBridge.dispatch(PlaybackCommand.StopAll)
+
+                wakeLock?.acquire(10 * 60 * 1000L)
+                val notif = buildNotification()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } else {
+                    startForeground(NOTIF_ID, notif)
+                }
+                startAlarmSound()
+                if (currentVibrate) startVibration()
+
+                // Ensure ringing activity comes to front
+                runCatching {
+                    startActivity(buildRingingActivityIntent())
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun startAlarmSound() {
+        stopAudioOnly()
+        if (currentRingtoneUri.startsWith("chime:")) {
+            startBuiltInChime(currentRingtoneUri)
+            return
+        }
+
+        val uri = runCatching { Uri.parse(currentRingtoneUri) }
+            .getOrNull() ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val started = runCatching {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                setDataSource(this@AlarmRingingService, uri)
+                isLooping = true
+                setVolume(if (currentFadeSec > 0) 0.12f else 1f, if (currentFadeSec > 0) 0.12f else 1f)
+                prepare()
+                start()
+            }
+            mediaPlayer = mp
+            startVolumeRamp { vol -> runCatching { mp.setVolume(vol, vol) } }
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            startBuiltInChime("chime:sunrise")
+        }
+    }
+
+    private fun startBuiltInChime(chimeKey: String) {
+        val sampleRate = 22050
+        val notes = when (chimeKey) {
+            "chime:bell" -> listOf(523.25, 659.25, 783.99, 1046.5)
+            "chime:marimba" -> listOf(392.0, 493.88, 587.33, 783.99, 587.33)
+            else -> listOf(440.0, 554.37, 659.25, 880.0) // sunrise major triad
+        }
+        chimeJob = scope.launch(Dispatchers.Default) {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(4096)
+            val track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                    .also { it.play(); chimeTrack = it }
+            }.getOrNull() ?: return@launch
+
+            val noteSamples = (sampleRate * 0.55).toInt()
+            val pcm = ShortArray(noteSamples)
+            var step = 0
+            while (isActive) {
+                val freq = notes[step % notes.size]
+                val elapsedRatio = if (currentFadeSec > 0) {
+                    ((step * 0.55f) / currentFadeSec.toFloat()).coerceIn(0.2f, 1.0f)
+                } else 1.0f
+                for (i in 0 until noteSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val env = (1.0 - exp(-t * 45.0)) * exp(-t * 4.5)
+                    val tone = sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 2.0 * t) * 0.2
+                    pcm[i] = (tone * env * elapsedRatio * 24000.0).toInt().toShort()
+                }
+                runCatching { track.write(pcm, 0, noteSamples) }
+                step++
+                if (step % notes.size == 0) delay(900L)
+            }
+        }
+    }
+
+    private fun startVolumeRamp(apply: (Float) -> Unit) {
+        if (currentFadeSec <= 0) {
+            apply(1f)
+            return
+        }
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            val steps = 20
+            val stepDelay = (currentFadeSec * 1000L / steps).coerceAtLeast(100L)
+            for (i in 1..steps) {
+                apply(0.12f + 0.88f * (i.toFloat() / steps))
+                delay(stepDelay)
+            }
+        }
+    }
+
+    private fun startVibration() {
+        val pattern = longArrayOf(0, 600, 400, 600, 800)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(pattern, 0)
+            }
+        }
+    }
+
+    private fun stopAudioOnly() {
+        fadeJob?.cancel()
+        chimeJob?.cancel()
+        chimeTrack?.let {
+            runCatching { it.pause(); it.flush(); it.release() }
+        }
+        chimeTrack = null
+        mediaPlayer?.let {
+            runCatching { if (it.isPlaying) it.stop(); it.release() }
+        }
+        mediaPlayer = null
+        runCatching { vibrator?.cancel() }
+    }
+
+    private fun stopRingingAndSelf() {
+        stopAudioOnly()
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun buildRingingActivityIntent(): Intent {
+        return Intent(this, AlarmRingingActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(AlarmScheduler.EXTRA_ALARM_ID, currentAlarmId)
+            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, currentLabel)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, currentSnoozeMin)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val fullScreenPi = PendingIntent.getActivity(
+            this, 501, buildRingingActivityIntent(),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stopPi = PendingIntent.getService(
+            this, 502,
+            Intent(this, AlarmRingingService::class.java).apply { action = ACTION_STOP_RINGING },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val snoozePi = PendingIntent.getService(
+            this, 503,
+            Intent(this, AlarmRingingService::class.java).apply { action = ACTION_SNOOZE_RINGING },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Smilesleep Alarm • $currentLabel")
+            .setContentText("Tap to stop or snooze for $currentSnoozeMin min")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreenPi, true)
+            .setContentIntent(fullScreenPi)
+            .addAction(android.R.drawable.ic_media_pause, "Snooze", snoozePi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
+            .build()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.channel_alarm_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = getString(R.string.channel_alarm_desc)
+                setBypassDnd(true)
+                enableVibration(true)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    override fun onDestroy() {
+        stopAudioOnly()
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "smilesleep_alarms"
+        const val NOTIF_ID = 2001
+        const val ACTION_START_RINGING = "com.example.action.START_ALARM_RINGING"
+        const val ACTION_STOP_RINGING = "com.example.action.STOP_ALARM_RINGING"
+        const val ACTION_SNOOZE_RINGING = "com.example.action.SNOOZE_ALARM_RINGING"
+    }
+}

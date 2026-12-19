@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="smilesleep_blue">#FF147CE5</color>
+    <color name="smilesleep_blue_soft">#FFE8F2FE</color>
+    <color name="smilesleep_canvas">#FFF5F7FA</color>
+    <color name="smilesleep_white">#FFFFFFFF</color>
+    <color name="smilesleep_dark_canvas">#FF0E131B</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,198 @@
+package com.example.data
+
+import android.net.Uri
+import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+class SmilesleepRepository(
+    private val db: AppDatabase,
+    val preferencesStore: PreferencesStore,
+    private val scanner: MediaStoreScanner,
+    private val ytService: YouTubeMetadataService,
+    private val downloadManager: AudioDownloadManager,
+) {
+    val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
+    val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
+    val alarmsFlow: Flow<List<AlarmEntity>> = db.alarmDao().observeAll()
+    val sleepLogsFlow: Flow<List<SleepSessionLogEntity>> = db.sleepLogDao().observeRecent()
+    val preferencesFlow: Flow<UserPreferences> = preferencesStore.preferencesFlow
+    val downloadStateFlow: StateFlow<DownloadState> = downloadManager.state
+
+    suspend fun getTrackById(id: Long): TrackEntity? = db.trackDao().getById(id)
+
+    suspend fun scanAndImportDeviceMusic(): Int {
+        val found = scanner.scanDeviceAudio()
+        var inserted = 0
+        for (track in found) {
+            if (db.trackDao().getByUri(track.uri) == null) {
+                db.trackDao().insert(track)
+                inserted++
+            }
+        }
+        return found.size
+    }
+
+    suspend fun importSafUris(uris: List<Uri>): Int {
+        var added = 0
+        for (uri in uris) {
+            if (db.trackDao().getByUri(uri.toString()) == null) {
+                val track = scanner.inspectSafAudioUri(uri)
+                db.trackDao().insert(track)
+                added++
+            }
+        }
+        return added
+    }
+
+    suspend fun fetchYouTubeMetadata(url: String): Result<YouTubeMetadata> =
+        ytService.fetchMetadata(url)
+
+    fun isYouTubeUrl(url: String): Boolean = ytService.isYouTubeUrl(url)
+
+    suspend fun saveYouTubeLink(
+        metadata: YouTubeMetadata,
+        optionalDirectAudioUrl: String? = null,
+    ): Long {
+        val direct = optionalDirectAudioUrl?.trim().takeUnless { it.isNullOrBlank() }
+        val existing = db.trackDao().getByExternalUrl(metadata.watchUrl)
+        if (existing != null) {
+            val updated = existing.copy(
+                title = metadata.title,
+                artist = metadata.authorName,
+                thumbnailUri = metadata.thumbnailUrl,
+                uri = direct ?: metadata.watchUrl,
+            )
+            db.trackDao().update(updated)
+            return existing.id
+        }
+        return db.trackDao().insert(
+            TrackEntity(
+                title = metadata.title,
+                artist = metadata.authorName,
+                sourceType = TrackSourceType.YOUTUBE_LINK.name,
+                uri = direct ?: metadata.watchUrl,
+                externalUrl = metadata.watchUrl,
+                thumbnailUri = metadata.thumbnailUrl,
+                addedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun addStreamUrlTrack(url: String, title: String, artist: String = "Direct Audio Stream"): Long {
+        val cleanUrl = url.trim()
+        val existing = db.trackDao().getByUri(cleanUrl)
+        if (existing != null) return existing.id
+        val finalTitle = title.trim().ifBlank {
+            cleanUrl.substringBefore('?').substringAfterLast('/').substringBeforeLast('.').ifBlank { "Sleep Stream" }
+        }
+        return db.trackDao().insert(
+            TrackEntity(
+                title = finalTitle,
+                artist = artist.ifBlank { "Direct Audio Stream" },
+                sourceType = TrackSourceType.STREAM_URL.name,
+                uri = cleanUrl,
+                externalUrl = cleanUrl,
+                addedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun downloadAndSaveDirectAudio(
+        url: String,
+        preferredTitle: String,
+        thumbnailUrl: String? = null,
+    ): Result<TrackEntity> {
+        val result = downloadManager.downloadAudio(url, preferredTitle)
+        return result.map { downloaded ->
+            val entity = TrackEntity(
+                title = downloaded.detectedTitle,
+                artist = downloaded.detectedArtist,
+                sourceType = TrackSourceType.DOWNLOADED_URL.name,
+                uri = downloaded.filePath,
+                externalUrl = url.trim(),
+                thumbnailUri = thumbnailUrl,
+                durationMs = downloaded.durationMs,
+                fileSizeBytes = downloaded.fileSizeBytes,
+                addedAt = System.currentTimeMillis(),
+            )
+            val id = db.trackDao().insert(entity)
+            entity.copy(id = id)
+        }
+    }
+
+    fun cancelDownload() = downloadManager.cancelActiveDownload()
+    fun clearDownloadError() = downloadManager.clearError()
+    fun getDownloadStorageBytes(): Long = downloadManager.getDownloadedStorageBytes()
+
+    suspend fun clearDownloadedTracks(): Long {
+        val freed = downloadManager.clearAllDownloads()
+        db.trackDao().deleteBySourceType(TrackSourceType.DOWNLOADED_URL.name)
+        return freed
+    }
+
+    suspend fun toggleFavorite(track: TrackEntity) {
+        db.trackDao().setFavorite(track.id, !track.isFavorite)
+    }
+
+    suspend fun markTrackPlayed(id: Long) {
+        db.trackDao().markPlayed(id, System.currentTimeMillis())
+        preferencesStore.setLastTrackId(id)
+    }
+
+    suspend fun deleteTrack(track: TrackEntity) {
+        if (track.parsedSource == TrackSourceType.DOWNLOADED_URL) {
+            downloadManager.deleteFileIfOwned(track.uri)
+        }
+        db.trackDao().delete(track)
+    }
+
+    suspend fun saveMixPreset(name: String, levels: Map<String, Float>) {
+        val clean = name.trim().ifBlank { "Custom Mix" }
+        val activeNames = levels.filterValues { it > 0.01f }.keys
+            .mapNotNull { AmbientTemplates.byId(it)?.title }
+            .joinToString(" + ")
+        db.mixPresetDao().insert(
+            MixPresetEntity(
+                name = clean,
+                description = activeNames.ifBlank { "Custom sleep blend" },
+                channelLevelsJson = encodeMixerLevels(levels),
+            ),
+        )
+    }
+
+    suspend fun deleteMixPreset(preset: MixPresetEntity) = db.mixPresetDao().delete(preset)
+
+    suspend fun upsertAlarm(alarm: AlarmEntity): Long = db.alarmDao().insert(alarm)
+    suspend fun updateAlarm(alarm: AlarmEntity) = db.alarmDao().update(alarm)
+    suspend fun setAlarmEnabled(id: Long, enabled: Boolean) = db.alarmDao().setEnabled(id, enabled)
+    suspend fun deleteAlarm(alarm: AlarmEntity) = db.alarmDao().delete(alarm)
+    suspend fun getEnabledAlarms(): List<AlarmEntity> = db.alarmDao().getEnabledAlarms()
+    suspend fun getAlarmById(id: Long): AlarmEntity? = db.alarmDao().getById(id)
+    suspend fun replaceSleepWakeAlarm(alarm: AlarmEntity): Long {
+        db.alarmDao().deleteSleepWakeAlarms()
+        return db.alarmDao().insert(alarm.copy(isOneShotSleepWake = true))
+    }
+
+    suspend fun logSleepSession(startedAt: Long, endedAt: Long, summary: String) {
+        val minutes = (((endedAt - startedAt) / 60_000L).toInt()).coerceAtLeast(1)
+        db.sleepLogDao().insert(
+            SleepSessionLogEntity(
+                startedAt = startedAt,
+                endedAt = endedAt,
+                durationMinutes = minutes,
+                sourceSummary = summary,
+            ),
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
+    suspend fun setDefaultTimerMinutes(min: Int) = preferencesStore.setDefaultTimerMinutes(min)
+    suspend fun setDefaultFadeOutSeconds(sec: Int) = preferencesStore.setDefaultFadeOutSeconds(sec)
+    suspend fun setLoopMode(mode: LoopMode) = preferencesStore.setLoopMode(mode)
+    suspend fun setPauseOnCall(pause: Boolean) = preferencesStore.setPauseOnCall(pause)
+    suspend fun setAutoWakeAfterTimer(enabled: Boolean) = preferencesStore.setAutoWakeAfterTimer(enabled)
+    suspend fun setMasterMusicVolume(vol: Float) = preferencesStore.setMasterMusicVolume(vol)
+    suspend fun setLastMixerJson(json: String) = preferencesStore.setLastMixerJson(json)
+    suspend fun setDisplayName(name: String) = preferencesStore.setDisplayName(name)
+}

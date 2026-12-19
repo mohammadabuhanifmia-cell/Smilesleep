@@ -1,0 +1,76 @@
+package com.example.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+enum class TrackSourceType {
+    LOCAL_MEDIASTORE,
+    IMPORTED_SAF,
+    DOWNLOADED_URL,
+    STREAM_URL,
+    YOUTUBE_LINK,
+}
+
+enum class LoopMode(val label: String) {
+    ONE("Loop 1"),
+    ALL("Loop All"),
+    OFF("No Loop"),
+}
+
+@Entity(tableName = "tracks")
+data class TrackEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val artist: String = "Unknown Artist",
+    val sourceType: String = TrackSourceType.LOCAL_MEDIASTORE.name,
+    val uri: String,
+    val externalUrl: String? = null,
+    val thumbnailUri: String? = null,
+    val durationMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+    val isFavorite: Boolean = false,
+    val addedAt: Long = System.currentTimeMillis(),
+    val lastPlayedAt: Long = 0L,
+) {
+    val parsedSource: TrackSourceType
+        get() = runCatching { TrackSourceType.valueOf(sourceType) }.getOrDefault(TrackSourceType.LOCAL_MEDIASTORE)
+
+    val isPlayableInApp: Boolean
+        get() = parsedSource != TrackSourceType.YOUTUBE_LINK || uri.startsWith("http").not() && uri.isNotBlank() ||
+            (parsedSource == TrackSourceType.YOUTUBE_LINK && uri != externalUrl && uri.isNotBlank())
+}
+
+@Entity(tableName = "mix_presets")
+data class MixPresetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val channelLevelsJson: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "alarms")
+data class AlarmEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val label: String = "Wake Up",
+    val hour: Int = 7,
+    val minute: Int = 0,
+    val repeatDaysMask: Int = 0, // bit 0=Mon .. bit 6=Sun; 0 = once
+    val enabled: Boolean = true,
+    val ringtoneUri: String = "chime:sunrise",
+    val ringtoneTitle: String = "Gentle Sunrise Chime",
+    val fadeInSeconds: Int = 30,
+    val snoozeMinutes: Int = 9,
+    val vibrate: Boolean = true,
+    val isOneShotSleepWake: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "sleep_logs")
+data class SleepSessionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startedAt: Long,
+    val endedAt: Long,
+    val durationMinutes: Int,
+    val sourceSummary: String,
+)

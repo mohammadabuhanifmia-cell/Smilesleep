@@ -1,0 +1,93 @@
+package com.example.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TrackDao {
+    @Query("SELECT * FROM tracks ORDER BY lastPlayedAt DESC, addedAt DESC")
+    fun observeAllTracks(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE externalUrl = :url LIMIT 1")
+    suspend fun getByExternalUrl(url: String): TrackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(track: TrackEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(tracks: List<TrackEntity>)
+
+    @Update
+    suspend fun update(track: TrackEntity)
+
+    @Delete
+    suspend fun delete(track: TrackEntity)
+
+    @Query("UPDATE tracks SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    @Query("UPDATE tracks SET lastPlayedAt = :timestamp WHERE id = :id")
+    suspend fun markPlayed(id: Long, timestamp: Long)
+
+    @Query("DELETE FROM tracks WHERE sourceType = :sourceType")
+    suspend fun deleteBySourceType(sourceType: String)
+}
+
+@Dao
+interface MixPresetDao {
+    @Query("SELECT * FROM mix_presets ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<MixPresetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(preset: MixPresetEntity): Long
+
+    @Delete
+    suspend fun delete(preset: MixPresetEntity)
+}
+
+@Dao
+interface AlarmDao {
+    @Query("SELECT * FROM alarms ORDER BY hour ASC, minute ASC, id ASC")
+    fun observeAll(): Flow<List<AlarmEntity>>
+
+    @Query("SELECT * FROM alarms WHERE enabled = 1 ORDER BY hour ASC, minute ASC")
+    suspend fun getEnabledAlarms(): List<AlarmEntity>
+
+    @Query("SELECT * FROM alarms WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): AlarmEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(alarm: AlarmEntity): Long
+
+    @Update
+    suspend fun update(alarm: AlarmEntity)
+
+    @Delete
+    suspend fun delete(alarm: AlarmEntity)
+
+    @Query("UPDATE alarms SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query("DELETE FROM alarms WHERE isOneShotSleepWake = 1")
+    suspend fun deleteSleepWakeAlarms()
+}
+
+@Dao
+interface SleepSessionLogDao {
+    @Query("SELECT * FROM sleep_logs ORDER BY endedAt DESC LIMIT 30")
+    fun observeRecent(): Flow<List<SleepSessionLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: SleepSessionLogEntity): Long
+}

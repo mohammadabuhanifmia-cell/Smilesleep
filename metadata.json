@@ -1,0 +1,6 @@
+{
+  "name": "Smilesleep",
+  "description": "Calm background sleep audio player, offline ambient sound mixer, local & link audio library, sleep timer, and reliable wake-up alarms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

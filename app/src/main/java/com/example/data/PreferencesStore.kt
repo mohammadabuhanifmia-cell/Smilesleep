@@ -1,0 +1,110 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "smilesleep_prefs")
+
+data class UserPreferences(
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val defaultTimerMinutes: Int = 45,
+    val defaultFadeOutSeconds: Int = 60,
+    val loopMode: LoopMode = LoopMode.ONE,
+    val pauseOnCall: Boolean = true,
+    val autoWakeAfterTimer: Boolean = false,
+    val lastTrackId: Long = -1L,
+    val masterMusicVolume: Float = 0.85f,
+    val lastMixerJson: String = """{"rain":0.65,"brown":0.25}""",
+    val notificationsPrompted: Boolean = false,
+    val userDisplayName: String = "Sleeper",
+)
+
+class PreferencesStore(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DEFAULT_TIMER_MIN = intPreferencesKey("default_timer_min")
+        val DEFAULT_FADE_SEC = intPreferencesKey("default_fade_sec")
+        val LOOP_MODE = stringPreferencesKey("loop_mode")
+        val PAUSE_ON_CALL = booleanPreferencesKey("pause_on_call")
+        val AUTO_WAKE = booleanPreferencesKey("auto_wake_after_timer")
+        val LAST_TRACK_ID = longPreferencesKey("last_track_id")
+        val MASTER_VOLUME = floatPreferencesKey("master_music_volume")
+        val LAST_MIXER_JSON = stringPreferencesKey("last_mixer_json")
+        val NOTIF_PROMPTED = booleanPreferencesKey("notif_prompted")
+        val DISPLAY_NAME = stringPreferencesKey("display_name")
+    }
+
+    val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        UserPreferences(
+            themeMode = runCatching {
+                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name)
+            }.getOrDefault(ThemeMode.LIGHT),
+            defaultTimerMinutes = prefs[Keys.DEFAULT_TIMER_MIN] ?: 45,
+            defaultFadeOutSeconds = prefs[Keys.DEFAULT_FADE_SEC] ?: 60,
+            loopMode = runCatching {
+                LoopMode.valueOf(prefs[Keys.LOOP_MODE] ?: LoopMode.ONE.name)
+            }.getOrDefault(LoopMode.ONE),
+            pauseOnCall = prefs[Keys.PAUSE_ON_CALL] ?: true,
+            autoWakeAfterTimer = prefs[Keys.AUTO_WAKE] ?: false,
+            lastTrackId = prefs[Keys.LAST_TRACK_ID] ?: -1L,
+            masterMusicVolume = prefs[Keys.MASTER_VOLUME] ?: 0.85f,
+            lastMixerJson = prefs[Keys.LAST_MIXER_JSON] ?: """{"rain":0.65,"brown":0.25}""",
+            notificationsPrompted = prefs[Keys.NOTIF_PROMPTED] ?: false,
+            userDisplayName = prefs[Keys.DISPLAY_NAME] ?: "Sleeper",
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDefaultTimerMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.DEFAULT_TIMER_MIN] = minutes }
+    }
+
+    suspend fun setDefaultFadeOutSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.DEFAULT_FADE_SEC] = seconds }
+    }
+
+    suspend fun setLoopMode(mode: LoopMode) {
+        context.dataStore.edit { it[Keys.LOOP_MODE] = mode.name }
+    }
+
+    suspend fun setPauseOnCall(pause: Boolean) {
+        context.dataStore.edit { it[Keys.PAUSE_ON_CALL] = pause }
+    }
+
+    suspend fun setAutoWakeAfterTimer(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_WAKE] = enabled }
+    }
+
+    suspend fun setLastTrackId(id: Long) {
+        context.dataStore.edit { it[Keys.LAST_TRACK_ID] = id }
+    }
+
+    suspend fun setMasterMusicVolume(volume: Float) {
+        context.dataStore.edit { it[Keys.MASTER_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLastMixerJson(json: String) {
+        context.dataStore.edit { it[Keys.LAST_MIXER_JSON] = json }
+    }
+
+    suspend fun setNotificationsPrompted(prompted: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_PROMPTED] = prompted }
+    }
+
+    suspend fun setDisplayName(name: String) {
+        context.dataStore.edit { it[Keys.DISPLAY_NAME] = name.trim().ifEmpty { "Sleeper" } }
+    }
+}

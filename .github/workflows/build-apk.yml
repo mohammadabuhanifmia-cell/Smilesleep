@@ -19,15 +19,64 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Locate project root and ensure debug keystore
+        id: prep
+        run: |
+          SETTINGS_FILE=$(find . -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::Could not find settings.gradle.kts in repository!"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Building Android project in: $PROJECT_DIR"
+
+          # Ensure debug.keystore exists (it is normally gitignored)
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            if [ -f "$PROJECT_DIR/debug.keystore.base64" ]; then
+              echo "Restoring debug.keystore from debug.keystore.base64"
+              tr -d '\r\n ' < "$PROJECT_DIR/debug.keystore.base64" | base64 --decode > "$PROJECT_DIR/debug.keystore"
+            else
+              echo "Generating standard debug.keystore with keytool"
+              keytool -genkeypair -v \
+                -keystore "$PROJECT_DIR/debug.keystore" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        working-directory: ${{ steps.prep.outputs.project_dir }}
+        run: |
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          else
+            echo "gradlew or gradle-wrapper.jar not found — building with installed Gradle 9.3.1"
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Smilesleep-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.prep.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 30

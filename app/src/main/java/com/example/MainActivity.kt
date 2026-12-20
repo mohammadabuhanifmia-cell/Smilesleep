@@ -74,7 +74,6 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
@@ -102,6 +101,7 @@ import com.example.ui.screens.NightlyReaderScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SleepCircleScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
@@ -293,6 +293,15 @@ private fun SmilesleepMainApp(
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
     val mediaVolumePercent by vm.mediaVolumePercent.collectAsStateWithLifecycle()
+    val circleMembers by vm.circleMembers.collectAsStateWithLifecycle()
+    val myCheers by vm.myCheers.collectAsStateWithLifecycle()
+    val circleBusy by vm.circleBusy.collectAsStateWithLifecycle()
+    val circleError by vm.circleError.collectAsStateWithLifecycle()
+    val myCircleRank = remember(circleMembers, currentUser?.uid) {
+        val uid = currentUser?.uid ?: return@remember 0
+        val idx = circleMembers.indexOfFirst { it.userId == uid }
+        if (idx >= 0) idx + 1 else 0
+    }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
     var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
@@ -308,6 +317,7 @@ private fun SmilesleepMainApp(
     var showCredits by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
+    var showSleepCircle by remember { mutableStateOf(false) }
     var dismissLowVolBanner by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(showSplashInitially) }
 
@@ -345,6 +355,7 @@ private fun SmilesleepMainApp(
                     currentTab = AppDestination.EXPLORE
                     exploreSection = 0
                 }
+                NotificationTarget.COMMUNITY -> showSleepCircle = true
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -449,31 +460,6 @@ private fun SmilesleepMainApp(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                floatingActionButton = {
-                    if (currentTab == AppDestination.HOME || currentTab == AppDestination.EXPLORE) {
-                        ExtendedFloatingActionButton(
-                            onClick = { showAiAssistant = true },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color.White,
-                            shape = RoundedCornerShape(50),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = "Open Smilesleep AI",
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = "Smilesleep AI",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
-                            modifier = Modifier.testTag("fab_smilesleep_ai"),
-                        )
-                    }
-                },
                 bottomBar = {
                     if (!useRail) {
                         Column {
@@ -551,6 +537,9 @@ private fun SmilesleepMainApp(
                                 onOpenBedsideClock = { showBedsideClock = true },
                                 onOpenCredits = { showCredits = true },
                                 onOpenAiAssistant = { showAiAssistant = true },
+                                onOpenCommunity = { showSleepCircle = true },
+                                circleMemberCount = circleMembers.size,
+                                myCircleRank = myCircleRank,
                                 onPlayTrack = { track ->
                                     vm.playTrack(track)
                                     showNowPlaying = true
@@ -575,7 +564,10 @@ private fun SmilesleepMainApp(
                                 },
                                 onDownloadOffline = vm::downloadExploreTrackOffline,
                                 onToggleFavorite = vm::toggleExploreFavorite,
-                                onOpenStory = { story -> activeReaderStory = story },
+                                onOpenStory = { story ->
+                                    activeReaderStory = story
+                                    vm.recordStoryReadXp(story)
+                                },
                                 onToggleStoryBookmark = vm::toggleStoryBookmark,
                                 onSubmitRecommendation = vm::submitRecommendation,
                             )
@@ -825,6 +817,7 @@ private fun SmilesleepMainApp(
                                 currentTab = AppDestination.EXPLORE
                                 exploreSection = 0
                             }
+                            NotificationTarget.COMMUNITY -> showSleepCircle = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -880,6 +873,29 @@ private fun SmilesleepMainApp(
                     onRunTaskNow = vm::runAiTaskNow,
                     onDeleteTask = vm::deleteAiTask,
                     onDismiss = { showAiAssistant = false },
+                )
+            }
+
+            // Sleep Circle Community Overlay (Real Users, Leaderboard, XP & Cheers)
+            AnimatedVisibility(
+                visible = showSleepCircle,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SleepCircleScreen(
+                    isSignedIn = currentUser != null,
+                    currentUserUid = currentUser?.uid,
+                    members = circleMembers,
+                    myCheers = myCheers,
+                    lastDailyCheckInDay = prefs.lastDailyCheckInDay,
+                    isBusy = circleBusy,
+                    errorMessage = circleError,
+                    onSignInClick = onSignInClick,
+                    onJoinCircle = vm::joinSleepCircle,
+                    onDailyCheckIn = vm::dailyCircleCheckIn,
+                    onUpdateProfile = vm::updateCircleProfile,
+                    onSendCheer = vm::sendCheerToMember,
+                    onDismiss = { showSleepCircle = false },
                 )
             }
 

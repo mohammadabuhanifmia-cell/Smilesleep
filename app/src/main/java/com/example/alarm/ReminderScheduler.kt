@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
@@ -51,6 +54,7 @@ object ReminderScheduler {
         title: String,
         body: String,
         target: NotificationTarget,
+        @DrawableRes imageRes: Int? = null,
     ) {
         ensureChannel(context)
         if (!PermissionHelper.hasNotificationsPermission(context)) return
@@ -66,18 +70,33 @@ object ReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
-            .build()
+
+        val bannerBitmap = if (imageRes != null) {
+            runCatching { BitmapFactory.decodeResource(context.resources, imageRes) }.getOrNull()
+        } else {
+            null
+        }
+        if (bannerBitmap != null) {
+            builder.setLargeIcon(bannerBitmap)
+            builder.setStyle(
+                NotificationCompat.BigPictureStyle()
+                    .bigPicture(bannerBitmap)
+                    .bigLargeIcon(null as Bitmap?)
+                    .setSummaryText(body),
+            )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
     }
 

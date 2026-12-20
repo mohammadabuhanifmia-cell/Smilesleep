@@ -381,3 +381,58 @@ test("music_recommendations allows user create/read-own and admin review/approve
   await assertFails(bob.collection("music_recommendations").doc("r1").delete());
   await assertSucceeds(admin.collection("music_recommendations").doc("r1").delete());
 });
+
+test("sleep_circle enforces owner-only XP profile updates and valid non-self cheers", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const aliceProfile = {
+    displayName: "Alice",
+    avatarStyle: "moon",
+    xp: 120,
+    level: 2,
+    totalMinutes: 90,
+    sessionsCompleted: 3,
+    streakDays: 2,
+    statusNote: "Listening to Soft Rain",
+    lastActiveMs: Date.now() - 5000,
+    updatedAt: past,
+  };
+
+  await assertFails(unauth.collection("sleep_circle").get());
+  await assertSucceeds(alice.collection("sleep_circle").doc("alice-1").set(aliceProfile));
+  await assertSucceeds(bob.collection("sleep_circle").get());
+  // Bob cannot alter Alice's XP
+  await assertFails(
+    bob.collection("sleep_circle").doc("alice-1").update({ xp: 99999, updatedAt: new Date(Date.now() - 1000) })
+  );
+  // Alice cannot cheer herself
+  await assertFails(
+    alice.collection("sleep_circle").doc("alice-1").collection("cheers").doc("alice-1").set({
+      senderUid: "alice-1",
+      senderName: "Alice",
+      message: "Sweet dreams!",
+      createdAt: past,
+    })
+  );
+  // Bob can cheer Alice once
+  await assertSucceeds(
+    bob.collection("sleep_circle").doc("alice-1").collection("cheers").doc("bob-1").set({
+      senderUid: "bob-1",
+      senderName: "Bob",
+      message: "Sweet dreams Alice!",
+      createdAt: past,
+    })
+  );
+  // Alice can read her cheers
+  await assertSucceeds(
+    alice.collection("sleep_circle").doc("alice-1").collection("cheers").get()
+  );
+});
+

@@ -82,6 +82,7 @@ enum class NotificationTarget(val label: String) {
     ALARMS("Open Alarms"),
     AI_ASSISTANT("Smilesleep AI"),
     RECOMMENDATIONS("View Requests"),
+    COMMUNITY("Sleep Circle"),
     HOME("Go Home"),
 }
 
@@ -194,3 +195,48 @@ data class AiChatMessageEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+val SLEEP_AVATAR_STYLES = listOf(
+    "moon",
+    "star",
+    "cloud",
+    "wave",
+    "lantern",
+    "owl",
+)
+
+fun sleepLevelForXp(xp: Long): Int = ((xp.coerceAtLeast(0L) / 100L) + 1L).toInt()
+
+fun sleepLevelProgress(xp: Long): Float = ((xp.coerceAtLeast(0L) % 100L) / 100f).coerceIn(0f, 1f)
+
+fun sleepXpIntoLevel(xp: Long): Int = (xp.coerceAtLeast(0L) % 100L).toInt()
+
+fun sleepLevelTitle(level: Int): String = when {
+    level <= 1 -> "Dreamer"
+    level <= 3 -> "Star Seeker"
+    level <= 5 -> "Calm Voyager"
+    level <= 8 -> "Night Guardian"
+    level <= 12 -> "Moon Keeper"
+    else -> "Aurora Master"
+}
+
+data class SleepCircleMember(
+    val userId: String,
+    val displayName: String,
+    val avatarStyle: String = "moon",
+    val xp: Long = 0L,
+    val level: Int = 1,
+    val totalMinutes: Long = 0L,
+    val sessionsCompleted: Int = 0,
+    val streakDays: Int = 0,
+    val statusNote: String = "Winding down peacefully",
+    val lastActiveMs: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+data class SleepCheer(
+    val id: String,
+    val senderUid: String,
+    val senderName: String,
+    val message: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)

@@ -28,13 +28,18 @@ import com.example.data.LoopMode
 import com.example.data.MixPresetEntity
 import com.example.data.MusicRecommendation
 import com.example.data.NotificationTarget
+import com.example.R
 import com.example.data.ScheduledAiTaskEntity
+import com.example.data.SleepCheer
+import com.example.data.SleepCircleMember
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
+import com.example.data.sleepLevelForXp
+import com.example.data.sleepLevelTitle
 import com.example.data.ai.AiToolAction
 import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
@@ -199,7 +204,21 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var storiesListenerJob: Job? = null
     private var myRecsListenerJob: Job? = null
     private var allRecsListenerJob: Job? = null
+    private var circleListenerJob: Job? = null
+    private var cheersListenerJob: Job? = null
     private var activeCloudUid: String? = null
+
+    private val _circleMembers = MutableStateFlow<List<SleepCircleMember>>(emptyList())
+    val circleMembers: StateFlow<List<SleepCircleMember>> = _circleMembers.asStateFlow()
+
+    private val _myCheers = MutableStateFlow<List<SleepCheer>>(emptyList())
+    val myCheers: StateFlow<List<SleepCheer>> = _myCheers.asStateFlow()
+
+    private val _circleBusy = MutableStateFlow(false)
+    val circleBusy: StateFlow<Boolean> = _circleBusy.asStateFlow()
+
+    private val _circleError = MutableStateFlow<String?>(null)
+    val circleError: StateFlow<String?> = _circleError.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -323,9 +342,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun completeSleepSession() {
         val snap = playback.value
         val wasActive = snap.isPlaying || snap.activeTrack != null || snap.activeAmbientLevels.isNotEmpty()
+        val elapsedMinutes = when {
+            snap.sleepTimerTotalMs > snap.sleepTimerRemainingMs && snap.sleepTimerTotalMs > 0L ->
+                ((snap.sleepTimerTotalMs - snap.sleepTimerRemainingMs) / 60_000L).coerceIn(1L, 720L)
+            snap.positionMs > 0L -> (snap.positionMs / 60_000L).coerceIn(1L, 720L)
+            else -> 1L
+        }
         ensureServiceAndRun(PlaybackCommand.CompleteSleep)
         if (wasActive) {
-            showMessage("Sleep completed & saved to your log")
+            showMessage("Sleep completed & saved (+25 XP)")
+            awardSleepXp(xpDelta = 25L, minutesDelta = elapsedMinutes, countSession = true, reason = "sleep session")
         } else {
             showMessage("Start sleep audio first to record a session")
         }
@@ -859,7 +885,56 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                 title = nTitle,
                                 body = nBody,
                                 target = NotificationTarget.NIGHTLY,
+                                imageRes = R.drawable.img_sleep_circle_hero,
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        circleListenerJob = viewModelScope.launch {
+            repo.observeSleepCircleMembers().collect { result ->
+                result.onSuccess { list ->
+                    _circleMembers.value = list
+                    _circleError.value = null
+                    checkAndNotifyRankAndLevel(user.uid, list)
+                }.onFailure { err ->
+                    _circleError.value = err.message ?: "Could not sync Sleep Circle."
+                }
+            }
+        }
+
+        cheersListenerJob = viewModelScope.launch {
+            repo.observeMyCheers(user.uid).collect { result ->
+                result.onSuccess { cheers ->
+                    _myCheers.value = cheers
+                    val seenKeys = repo.preferencesFlow.first().notifiedCheerIds
+                    val isInitialSeed = seenKeys.isEmpty() && cheers.size > 3
+                    cheers.forEach { cheer ->
+                        val cheerKey = "${cheer.senderUid}_${cheer.createdAt / 60_000L}"
+                        if (cheerKey !in seenKeys) {
+                            repo.markCheerNotified(cheerKey)
+                            if (!isInitialSeed) {
+                                val title = "${cheer.senderName} sent you Sweet Dreams!"
+                                val body = cheer.message
+                                repo.insertNotification(
+                                    AppNotificationEntity(
+                                        title = title,
+                                        body = body,
+                                        type = "CIRCLE_CHEER",
+                                        targetScreen = NotificationTarget.COMMUNITY.name,
+                                    ),
+                                )
+                                ReminderScheduler.postSystemNotification(
+                                    context = app,
+                                    notificationId = 8900 + (cheer.senderUid.hashCode() and 0x7F),
+                                    title = title,
+                                    body = body,
+                                    target = NotificationTarget.COMMUNITY,
+                                    imageRes = R.drawable.img_sleep_circle_hero,
+                                )
+                            }
                         }
                     }
                 }
@@ -873,21 +948,254 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         storiesListenerJob?.cancel()
         myRecsListenerJob?.cancel()
         allRecsListenerJob?.cancel()
+        circleListenerJob?.cancel()
+        cheersListenerJob?.cancel()
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
         myRecsListenerJob = null
         allRecsListenerJob = null
+        circleListenerJob = null
+        cheersListenerJob = null
         activeCloudUid = null
         _isAdminUser.value = false
         _cloudStories.value = emptyList()
         _allStories.value = emptyList()
         _myRecommendations.value = emptyList()
         _allRecommendations.value = emptyList()
+        _circleMembers.value = emptyList()
+        _myCheers.value = emptyList()
+        _circleError.value = null
         _exploreState.value = ExploreUiState(
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
         )
+    }
+
+    private suspend fun checkAndNotifyRankAndLevel(uid: String, members: List<SleepCircleMember>) {
+        val rankIndex = members.indexOfFirst { it.userId == uid }
+        if (rankIndex < 0) return
+        val newRank = rankIndex + 1
+        val me = members[rankIndex]
+        val prefsSnap = repo.preferencesFlow.first()
+
+        // Rich illustrated notification when earning #1 spot among real members
+        if (newRank == 1 && members.size >= 2 && prefsSnap.lastKnownRank != 1) {
+            val title = "You're #1 in Sleep Circle!"
+            val body = "Crown unlocked! You lead ${members.size} real sleepers with ${me.xp} XP and a ${me.streakDays}-day streak."
+            repo.insertNotification(
+                AppNotificationEntity(
+                    title = title,
+                    body = body,
+                    type = "CIRCLE_RANK",
+                    targetScreen = NotificationTarget.COMMUNITY.name,
+                ),
+            )
+            ReminderScheduler.postSystemNotification(
+                context = app,
+                notificationId = 8801,
+                title = title,
+                body = body,
+                target = NotificationTarget.COMMUNITY,
+                imageRes = R.drawable.img_rank_crown,
+            )
+        }
+        if (newRank != prefsSnap.lastKnownRank) {
+            repo.setLastKnownRank(newRank)
+        }
+
+        // Rich illustrated notification on Level Up
+        if (me.level > prefsSnap.lastKnownLevel && prefsSnap.lastKnownLevel >= 1) {
+            val title = "Level Up! You reached Level ${me.level}"
+            val body = "New title: ${sleepLevelTitle(me.level)}. Keep building your peaceful nightly streak!"
+            repo.insertNotification(
+                AppNotificationEntity(
+                    title = title,
+                    body = body,
+                    type = "CIRCLE_LEVEL",
+                    targetScreen = NotificationTarget.COMMUNITY.name,
+                ),
+            )
+            ReminderScheduler.postSystemNotification(
+                context = app,
+                notificationId = 8802,
+                title = title,
+                body = body,
+                target = NotificationTarget.COMMUNITY,
+                imageRes = R.drawable.img_rank_crown,
+            )
+        }
+        if (me.level != prefsSnap.lastKnownLevel) {
+            repo.setLastKnownLevel(me.level)
+        }
+    }
+
+    private fun currentEpochDay(): Long {
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        return year.toLong() * 1000L + dayOfYear.toLong()
+    }
+
+    private fun computeNextStreak(currentStreak: Int, lastStreakDay: Long, today: Long): Int {
+        if (lastStreakDay == today) return currentStreak.coerceAtLeast(1)
+        val calYesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val yesterdayKey = calYesterday.get(Calendar.YEAR).toLong() * 1000L + calYesterday.get(Calendar.DAY_OF_YEAR).toLong()
+        return if (lastStreakDay == yesterdayKey) (currentStreak + 1).coerceAtLeast(1) else 1
+    }
+
+    fun joinSleepCircle(avatarStyle: String = "moon", statusNote: String = "Ready for deep sleep") {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: run {
+            showMessage("Sign in with Google to join the Sleep Circle.")
+            return
+        }
+        viewModelScope.launch {
+            _circleBusy.value = true
+            val existing = _circleMembers.value.firstOrNull { it.userId == user.uid }
+            val name = (user.displayName ?: user.email?.substringBefore("@") ?: "Sleeper").trim().take(60)
+            val xp = existing?.xp ?: 20L
+            val member = (existing ?: SleepCircleMember(
+                userId = user.uid,
+                displayName = name,
+                avatarStyle = avatarStyle,
+                xp = xp,
+                level = sleepLevelForXp(xp),
+                streakDays = 1,
+                statusNote = statusNote,
+            )).copy(
+                displayName = name,
+                avatarStyle = avatarStyle,
+                statusNote = statusNote.trim().ifBlank { "Winding down peacefully" }.take(120),
+                level = sleepLevelForXp(xp),
+            )
+            val res = repo.upsertSleepCircleMember(member)
+            _circleBusy.value = false
+            res.onSuccess {
+                if (existing == null) {
+                    repo.setLastStreakDay(currentEpochDay())
+                    showMessage("Welcome to Sleep Circle! +20 XP earned")
+                } else {
+                    showMessage("Sleep Circle profile updated")
+                }
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not join Sleep Circle.")
+            }
+        }
+    }
+
+    fun updateCircleProfile(avatarStyle: String, statusNote: String) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val existing = _circleMembers.value.firstOrNull { it.userId == user.uid } ?: run {
+            joinSleepCircle(avatarStyle, statusNote)
+            return
+        }
+        viewModelScope.launch {
+            _circleBusy.value = true
+            val updated = existing.copy(
+                avatarStyle = avatarStyle,
+                statusNote = statusNote.trim().ifBlank { "Winding down peacefully" }.take(120),
+            )
+            val res = repo.upsertSleepCircleMember(updated)
+            _circleBusy.value = false
+            res.onSuccess { showMessage("Updated your Sleep Circle card") }
+                .onFailure { showMessage(it.message ?: "Could not update profile") }
+        }
+    }
+
+    fun dailyCircleCheckIn() {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: run {
+            showMessage("Sign in with Google to check in daily.")
+            return
+        }
+        viewModelScope.launch {
+            val today = currentEpochDay()
+            val prefsSnap = repo.preferencesFlow.first()
+            if (prefsSnap.lastDailyCheckInDay == today) {
+                showMessage("Already checked in today — come back tomorrow!")
+                return@launch
+            }
+            val existing = _circleMembers.value.firstOrNull { it.userId == user.uid }
+            if (existing == null) {
+                joinSleepCircle("moon", "Checked in for tonight")
+                repo.setLastDailyCheckInDay(today)
+                return@launch
+            }
+            _circleBusy.value = true
+            val newXp = existing.xp + 15L
+            val newStreak = computeNextStreak(existing.streakDays, prefsSnap.lastStreakDay, today)
+            val updated = existing.copy(
+                xp = newXp,
+                level = sleepLevelForXp(newXp),
+                streakDays = newStreak,
+            )
+            val res = repo.upsertSleepCircleMember(updated)
+            _circleBusy.value = false
+            res.onSuccess {
+                repo.setLastDailyCheckInDay(today)
+                repo.setLastStreakDay(today)
+                showMessage("Daily check-in complete! +15 XP • ${newStreak}-day streak")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not check in.")
+            }
+        }
+    }
+
+    fun sendCheerToMember(target: SleepCircleMember, message: String = "Sweet dreams tonight!") {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: run {
+            showMessage("Sign in with Google to send cheers.")
+            return
+        }
+        if (target.userId == user.uid) return
+        viewModelScope.launch {
+            val senderName = (user.displayName ?: user.email?.substringBefore("@") ?: "Sleeper").trim().take(60)
+            val res = repo.sendSleepCheer(target.userId, senderName, message)
+            res.onSuccess {
+                showMessage("Sent sweet dreams to ${target.displayName}!")
+                awardSleepXp(xpDelta = 5L, minutesDelta = 0L, countSession = false, reason = "cheer")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not send cheer.")
+            }
+        }
+    }
+
+    fun recordStoryReadXp(story: SleepStory) {
+        viewModelScope.launch {
+            val prefsSnap = repo.preferencesFlow.first()
+            if (story.id in prefsSnap.xpReadStoryIds) return@launch
+            repo.markStoryXpEarned(story.id)
+            awardSleepXp(xpDelta = 10L, minutesDelta = story.readMinutes.toLong(), countSession = false, reason = "story")
+        }
+    }
+
+    private fun awardSleepXp(
+        xpDelta: Long,
+        minutesDelta: Long,
+        countSession: Boolean,
+        reason: String,
+    ) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val existing = _circleMembers.value.firstOrNull { it.userId == user.uid } ?: return
+        viewModelScope.launch {
+            val today = currentEpochDay()
+            val prefsSnap = repo.preferencesFlow.first()
+            val newXp = existing.xp + xpDelta
+            val newStreak = if (countSession) {
+                computeNextStreak(existing.streakDays, prefsSnap.lastStreakDay, today)
+            } else {
+                existing.streakDays
+            }
+            val updated = existing.copy(
+                xp = newXp,
+                level = sleepLevelForXp(newXp),
+                totalMinutes = existing.totalMinutes + minutesDelta,
+                sessionsCompleted = existing.sessionsCompleted + (if (countSession) 1 else 0),
+                streakDays = newStreak,
+            )
+            val res = repo.upsertSleepCircleMember(updated)
+            if (res.isSuccess && countSession) {
+                repo.setLastStreakDay(today)
+            }
+        }
     }
 
     fun toggleStoryBookmark(story: SleepStory) {
@@ -1165,7 +1473,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     ?: "Smilesleep Listener",
             )
             res.onSuccess {
-                showMessage("Sent \"${it.title}\" to Smilesleep Admin!")
+                showMessage("Sent \"${it.title}\" to Smilesleep Admin! (+15 XP)")
+                awardSleepXp(xpDelta = 15L, minutesDelta = 0L, countSession = false, reason = "recommendation")
                 onDone(true, "Recommendation sent! You'll get a notification if it's approved.")
             }.onFailure { err ->
                 onDone(false, err.message ?: "Could not submit recommendation.")

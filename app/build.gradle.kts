@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.smilesleep.kxqmtv"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1).coerceAtLeast(1)
+    versionName = "1.${(System.getenv("VERSION_CODE")?.toIntOrNull() ?: 0).coerceAtLeast(0)}"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

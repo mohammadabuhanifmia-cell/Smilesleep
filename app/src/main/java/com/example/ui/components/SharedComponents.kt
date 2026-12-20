@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -68,6 +69,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +129,8 @@ fun SmilesleepTopBar(
     onSelectTheme: (ThemeMode) -> Unit,
     onBellClick: () -> Unit,
     onOpenCredits: (() -> Unit)? = null,
+    onAiClick: (() -> Unit)? = null,
+    onCommunityClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -255,13 +259,62 @@ fun SmilesleepTopBar(
             }
         }
 
-        // Soft circular notification bell with red dot indicator (mirrors screenshot top-right)
+        if (onCommunityClick != null) {
+            Surface(
+                shape = CircleShape,
+                color = smile.mutedPill,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { onCommunityClick() }
+                    .testTag("top_community_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = "Open Sleep Circle",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
+        if (onAiClick != null) {
+            Surface(
+                shape = CircleShape,
+                color = smile.blueSoft,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { onAiClick() }
+                    .testTag("top_ai_button"),
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_ai_logo),
+                    contentDescription = "Open Smilesleep AI",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .padding(2.dp)
+                        .clip(CircleShape),
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
+        // Soft circular notification bell with red dot indicator
         Box {
             Surface(
                 shape = CircleShape,
                 color = smile.mutedPill,
                 modifier = Modifier
-                    .size(48.dp)
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable { onBellClick() }
                     .testTag("notifications_bell_button"),
@@ -271,7 +324,7 @@ fun SmilesleepTopBar(
                         imageVector = Icons.Outlined.Notifications,
                         contentDescription = "Notifications",
                         tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
@@ -279,7 +332,7 @@ fun SmilesleepTopBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp)
+                        .padding(top = 4.dp, end = 4.dp)
                         .size(18.dp)
                         .clip(CircleShape)
                         .background(smile.coralIcon),

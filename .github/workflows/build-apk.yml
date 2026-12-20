@@ -64,6 +64,9 @@ jobs:
                   -keysize 2048 \
                   -validity 10000 \
                   -dname "CN=Android Debug,O=Android,C=US"
+                echo "Generated a new debug.keystore. Download the 'signing-key-backup' artifact from this run and save its content as GitHub Secret DEBUG_KEYSTORE_BASE64 so every future APK updates cleanly in-place with the exact same SHA-1!"
+                base64 -w 0 "$PROJECT_DIR/debug.keystore" > "$PROJECT_DIR/debug.keystore.base64"
+                echo "keystore_generated=true" >> "$GITHUB_OUTPUT"
               fi
             fi
           fi
@@ -72,9 +75,19 @@ jobs:
           if [ -n "$KS_SHA1" ]; then
             echo "Debug keystore SHA-1: $KS_SHA1"
             {
-              echo "### Smilesleep APK Signing Fingerprint"
+              echo "### Smilesleep APK Signing Fingerprint (Lifetime Update Key)"
               echo "- **SHA-1:** \`$KS_SHA1\`"
-              echo "- If Google Sign-In ever says Developer Error, add this SHA-1 in **Firebase Console → Project Settings → Android App → Add fingerprint**."
+              echo "- **App Version Code:** \`${GITHUB_RUN_NUMBER:-1}\`"
+              if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+                echo ""
+                echo "#### ⚠️ One-Time Setup for Lifetime Updates (Never Change SHA-1 Again!)"
+                echo "1. Download the **\`signing-key-backup\`** artifact below."
+                echo "2. Open \`debug.keystore.base64\`, copy the entire single line, and save it in **GitHub → Settings → Secrets and variables → Actions → New repository secret** named **\`DEBUG_KEYSTORE_BASE64\`**."
+                echo "3. Add the **SHA-1** above **one single time** in **Firebase Console → Project Settings → Android App → Add fingerprint**."
+                echo "4. Every future APK will keep the **exact same SHA-1** and install smoothly as an **update** over the old app — no uninstall needed!"
+              else
+                echo "- **Status:** ✅ Restored from \`DEBUG_KEYSTORE_BASE64\` — same signature & SHA-1 forever!"
+              fi
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -117,8 +130,19 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
 
+      - name: Upload signing key backup (one-time setup)
+        if: steps.prep.outputs.keystore_generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-key-backup
+          path: |
+            ${{ steps.prep.outputs.project_dir }}/debug.keystore.base64
+          retention-days: 30
+
       - name: Build Debug APK
         working-directory: ${{ steps.prep.outputs.project_dir }}
+        env:
+          VERSION_CODE: ${{ github.run_number }}
         run: |
           if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
             chmod +x ./gradlew
@@ -135,3 +159,4 @@ jobs:
           path: ${{ steps.prep.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+

@@ -324,5 +324,27 @@ class SmilesleepRepository(
 
     suspend fun insertAiMessage(message: AiChatMessageEntity): Long = db.aiChatMessageDao().insert(message)
     suspend fun clearAiMessages() = db.aiChatMessageDao().clearAll()
-}
 
+    // --- Sleep Circle (Community Leaderboard, XP & Cheers) ---
+    fun observeSleepCircleMembers(): Flow<Result<List<SleepCircleMember>>> =
+        cloudExplore.observeSleepCircleMembers()
+
+    fun observeMyCheers(userId: String): Flow<Result<List<SleepCheer>>> =
+        cloudExplore.observeMyCheers(userId)
+
+    suspend fun upsertSleepCircleMember(member: SleepCircleMember): Result<Unit> =
+        cloudExplore.upsertSleepCircleMember(member)
+
+    suspend fun sendSleepCheer(
+        targetUserId: String,
+        senderName: String,
+        message: String,
+    ): Result<Unit> = cloudExplore.sendSleepCheer(targetUserId, senderName, message)
+
+    suspend fun setLastDailyCheckInDay(epochDay: Long) = preferencesStore.setLastDailyCheckInDay(epochDay)
+    suspend fun setLastStreakDay(epochDay: Long) = preferencesStore.setLastStreakDay(epochDay)
+    suspend fun markStoryXpEarned(storyId: String) = preferencesStore.markStoryXpEarned(storyId)
+    suspend fun markCheerNotified(cheerKey: String) = preferencesStore.markCheerNotified(cheerKey)
+    suspend fun setLastKnownRank(rank: Int) = preferencesStore.setLastKnownRank(rank)
+    suspend fun setLastKnownLevel(level: Int) = preferencesStore.setLastKnownLevel(level)
+}

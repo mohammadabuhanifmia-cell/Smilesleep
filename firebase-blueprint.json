@@ -92,6 +92,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "kind", "submittedByUid", "submittedByName", "status", "createdAt", "updatedAt"]
+    },
+    "SleepCircleMember": {
+      "title": "Sleep Circle Member",
+      "description": "Public non-PII community profile for the Smilesleep leaderboard, XP level, streak, and nightly mood status.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Community display name (1-60 chars)." },
+        "avatarStyle": { "type": "string", "enum": ["moon", "star", "cloud", "wave", "lantern", "owl"] },
+        "xp": { "type": "number", "description": "Earned sleep XP points (0-1000000)." },
+        "level": { "type": "number", "description": "Computed level 1-100." },
+        "totalMinutes": { "type": "number", "description": "Total completed sleep minutes." },
+        "sessionsCompleted": { "type": "number", "description": "Total completed sleep sessions." },
+        "streakDays": { "type": "number", "description": "Current nightly streak in days." },
+        "statusNote": { "type": "string", "description": "Short calm nightly status (0-120 chars)." },
+        "lastActiveMs": { "type": "number", "description": "Last check-in or session epoch ms." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "avatarStyle", "xp", "level", "totalMinutes", "sessionsCompleted", "streakDays", "lastActiveMs", "updatedAt"]
+    },
+    "SleepCheer": {
+      "title": "Sleep Cheer",
+      "description": "A sweet-dreams wave/cheer sent from one signed-in Sleep Circle member to another.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "message", "createdAt"]
     }
   },
   "auth": {
@@ -113,6 +143,14 @@
     "/music_recommendations/{recId}": {
       "schema": "MusicRecommendation",
       "description": "User-submitted song/sound/ringtone requests; readable by owner and admins, approvable by admins."
+    },
+    "/sleep_circle/{userId}": {
+      "schema": "SleepCircleMember",
+      "description": "Signed-in readable Sleep Circle leaderboard profile; owner-writable only."
+    },
+    "/sleep_circle/{userId}/cheers/{senderUid}": {
+      "schema": "SleepCheer",
+      "description": "Sweet-dreams cheer sent by another signed-in member; prevents double-spamming."
     },
     "/users/{userId}": {
       "schema": "UserProfile",

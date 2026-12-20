@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -139,12 +139,13 @@ fun SmilesleepAiScreen(
         }
     }
 
+    val imeVisible = WindowInsets.isImeVisible
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -152,11 +153,12 @@ fun SmilesleepAiScreen(
                 .fillMaxSize()
                 .widthIn(max = 620.dp),
         ) {
-            // Illustrated Dreamy Hero Header
+            // Illustrated Dreamy Hero Header (smoothly compacts when keyboard is open)
+            AnimatedVisibility(visible = !imeVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(142.dp)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(24.dp)),
             ) {
@@ -237,31 +239,92 @@ fun SmilesleepAiScreen(
                         .align(Alignment.BottomStart)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.16f),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_ai_logo),
+                                contentDescription = "Smilesleep AI logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.clip(CircleShape),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Smilesleep AI",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Calm sleep agent • Audio, alarms & cron tasks",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = Color.White.copy(alpha = 0.90f),
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            }
+
+            // Compact top bar when keyboard is open so input & chat stay spacious
+            AnimatedVisibility(visible = imeVisible) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismiss) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFFB3DAFF),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Smilesleep AI",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Close Smilesleep AI",
+                            tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
+                    Surface(
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_ai_logo),
+                            contentDescription = "Smilesleep AI",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.clip(CircleShape),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Your calm sleep agent • Audio, alarms & cron tasks",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = Color.White.copy(alpha = 0.90f),
-                        ),
+                        text = "Smilesleep AI",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (activeTab == 0 && messages.isNotEmpty()) {
+                        IconButton(onClick = { showClearDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear chat",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -368,18 +431,20 @@ fun SmilesleepAiScreen(
                                     .padding(vertical = 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(60.dp)
-                                        .clip(CircleShape)
-                                        .background(smile.blueSoft),
-                                    contentAlignment = Alignment.Center,
+                                Surface(
+                                    shape = CircleShape,
+                                    color = smile.blueSoft,
+                                    border = BorderStroke(2.dp, primary.copy(alpha = 0.35f)),
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier.size(84.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = primary,
-                                        modifier = Modifier.size(28.dp),
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_ai_logo),
+                                        contentDescription = "Smilesleep AI emblem",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .padding(4.dp)
+                                            .clip(CircleShape),
                                     )
                                 }
                                 Spacer(Modifier.height(12.dp))
@@ -576,18 +641,17 @@ private fun AssistantChatBubble(message: AiChatMessageEntity) {
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(smile.blueSoft),
-            contentAlignment = Alignment.Center,
+        Surface(
+            shape = CircleShape,
+            color = smile.blueSoft,
+            border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
+            modifier = Modifier.size(34.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+            Image(
+                painter = painterResource(id = R.drawable.img_ai_logo),
                 contentDescription = "Smilesleep AI",
-                tint = primary,
-                modifier = Modifier.size(17.dp),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.clip(CircleShape),
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -712,18 +776,17 @@ private fun ThinkingBubble() {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(smile.blueSoft),
-            contentAlignment = Alignment.Center,
+        Surface(
+            shape = CircleShape,
+            color = smile.blueSoft,
+            border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
+            modifier = Modifier.size(34.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = primary,
-                modifier = Modifier.size(17.dp),
+            Image(
+                painter = painterResource(id = R.drawable.img_ai_logo),
+                contentDescription = "Smilesleep AI thinking",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.clip(CircleShape),
             )
         }
         Spacer(Modifier.width(8.dp))

@@ -34,6 +34,12 @@ data class UserPreferences(
     val lastSeenStoryMs: Long = 0L,
     val bookmarkedStoryIds: Set<String> = emptySet(),
     val notifiedApprovedRecIds: Set<String> = emptySet(),
+    val lastDailyCheckInDay: Long = 0L,
+    val lastStreakDay: Long = 0L,
+    val xpReadStoryIds: Set<String> = emptySet(),
+    val notifiedCheerIds: Set<String> = emptySet(),
+    val lastKnownRank: Int = 0,
+    val lastKnownLevel: Int = 1,
 )
 
 class PreferencesStore(private val context: Context) {
@@ -58,6 +64,12 @@ class PreferencesStore(private val context: Context) {
         val LAST_SEEN_STORY_MS = longPreferencesKey("last_seen_story_ms")
         val BOOKMARKED_STORY_IDS = stringPreferencesKey("bookmarked_story_ids")
         val NOTIFIED_APPROVED_REC_IDS = stringPreferencesKey("notified_approved_rec_ids")
+        val LAST_DAILY_CHECK_IN_DAY = longPreferencesKey("last_daily_check_in_day")
+        val LAST_STREAK_DAY = longPreferencesKey("last_streak_day")
+        val XP_READ_STORY_IDS = stringPreferencesKey("xp_read_story_ids")
+        val NOTIFIED_CHEER_IDS = stringPreferencesKey("notified_cheer_ids")
+        val LAST_KNOWN_RANK = intPreferencesKey("last_known_rank")
+        val LAST_KNOWN_LEVEL = intPreferencesKey("last_known_level")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -93,6 +105,20 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
+            lastDailyCheckInDay = prefs[Keys.LAST_DAILY_CHECK_IN_DAY] ?: 0L,
+            lastStreakDay = prefs[Keys.LAST_STREAK_DAY] ?: 0L,
+            xpReadStoryIds = prefs[Keys.XP_READ_STORY_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            notifiedCheerIds = prefs[Keys.NOTIFIED_CHEER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            lastKnownRank = prefs[Keys.LAST_KNOWN_RANK] ?: 0,
+            lastKnownLevel = prefs[Keys.LAST_KNOWN_LEVEL] ?: 1,
         )
     }
 
@@ -186,5 +212,45 @@ class PreferencesStore(private val context: Context) {
             prefs[Keys.NOTIFIED_APPROVED_REC_IDS] = current.joinToString(",")
         }
     }
-}
 
+    suspend fun setLastDailyCheckInDay(epochDay: Long) {
+        context.dataStore.edit { it[Keys.LAST_DAILY_CHECK_IN_DAY] = epochDay }
+    }
+
+    suspend fun setLastStreakDay(epochDay: Long) {
+        context.dataStore.edit { it[Keys.LAST_STREAK_DAY] = epochDay }
+    }
+
+    suspend fun markStoryXpEarned(storyId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.XP_READ_STORY_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(storyId)
+            prefs[Keys.XP_READ_STORY_IDS] = current.joinToString(",")
+        }
+    }
+
+    suspend fun markCheerNotified(cheerKey: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_CHEER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(cheerKey)
+            // Keep bounded to last 100 entries
+            prefs[Keys.NOTIFIED_CHEER_IDS] = current.toList().takeLast(100).joinToString(",")
+        }
+    }
+
+    suspend fun setLastKnownRank(rank: Int) {
+        context.dataStore.edit { it[Keys.LAST_KNOWN_RANK] = rank }
+    }
+
+    suspend fun setLastKnownLevel(level: Int) {
+        context.dataStore.edit { it[Keys.LAST_KNOWN_LEVEL] = level }
+    }
+}

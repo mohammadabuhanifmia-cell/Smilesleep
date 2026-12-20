@@ -91,3 +91,28 @@ interface SleepSessionLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: SleepSessionLogEntity): Long
 }
+
+@Dao
+interface NotificationDao {
+    @Query("SELECT * FROM notifications ORDER BY createdAt DESC LIMIT 60")
+    fun observeAll(): Flow<List<AppNotificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM notifications WHERE isRead = 0")
+    fun observeUnreadCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(notification: AppNotificationEntity): Long
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
+    suspend fun markRead(id: Long)
+
+    @Query("UPDATE notifications SET isRead = 1")
+    suspend fun markAllRead()
+
+    @Delete
+    suspend fun delete(notification: AppNotificationEntity)
+
+    @Query("DELETE FROM notifications")
+    suspend fun clearAll()
+}
+

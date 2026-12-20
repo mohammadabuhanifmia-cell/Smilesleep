@@ -102,6 +102,7 @@ fun HomeScreen(
     playback: PlaybackSnapshot,
     preferences: UserPreferences,
     permissions: PermissionStatusSummary,
+    unreadNotificationCount: Int,
     nextAlarm: AlarmEntity?,
     tracks: List<TrackEntity>,
     recentLogs: List<SleepSessionLogEntity>,
@@ -257,7 +258,7 @@ fun HomeScreen(
                         else -> "Ready for deep sleep"
                     },
                     themeMode = preferences.themeMode,
-                    missingPermissionCount = permissions.missingCount,
+                    missingPermissionCount = unreadNotificationCount,
                     onSelectTheme = onSelectTheme,
                     onBellClick = onOpenPermissions,
                     onOpenCredits = onOpenCredits,

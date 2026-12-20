@@ -26,6 +26,11 @@ data class UserPreferences(
     val lastMixerJson: String = """{"rain":0.65,"brown":0.25}""",
     val notificationsPrompted: Boolean = false,
     val userDisplayName: String = "Sleeper",
+    val welcomeNotificationSeeded: Boolean = false,
+    val bedtimeReminderEnabled: Boolean = true,
+    val bedtimeHour: Int = 22,
+    val bedtimeMinute: Int = 0,
+    val fajrReminderEnabled: Boolean = true,
 )
 
 class PreferencesStore(private val context: Context) {
@@ -42,6 +47,11 @@ class PreferencesStore(private val context: Context) {
         val LAST_MIXER_JSON = stringPreferencesKey("last_mixer_json")
         val NOTIF_PROMPTED = booleanPreferencesKey("notif_prompted")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
+        val WELCOME_NOTIF_SEEDED = booleanPreferencesKey("welcome_notif_seeded")
+        val BEDTIME_REMINDER_ENABLED = booleanPreferencesKey("bedtime_reminder_enabled")
+        val BEDTIME_HOUR = intPreferencesKey("bedtime_hour")
+        val BEDTIME_MINUTE = intPreferencesKey("bedtime_minute")
+        val FAJR_REMINDER_ENABLED = booleanPreferencesKey("fajr_reminder_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -61,6 +71,11 @@ class PreferencesStore(private val context: Context) {
             lastMixerJson = prefs[Keys.LAST_MIXER_JSON] ?: """{"rain":0.65,"brown":0.25}""",
             notificationsPrompted = prefs[Keys.NOTIF_PROMPTED] ?: false,
             userDisplayName = prefs[Keys.DISPLAY_NAME] ?: "Sleeper",
+            welcomeNotificationSeeded = prefs[Keys.WELCOME_NOTIF_SEEDED] ?: false,
+            bedtimeReminderEnabled = prefs[Keys.BEDTIME_REMINDER_ENABLED] ?: true,
+            bedtimeHour = prefs[Keys.BEDTIME_HOUR] ?: 22,
+            bedtimeMinute = prefs[Keys.BEDTIME_MINUTE] ?: 0,
+            fajrReminderEnabled = prefs[Keys.FAJR_REMINDER_ENABLED] ?: true,
         )
     }
 
@@ -106,5 +121,24 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setDisplayName(name: String) {
         context.dataStore.edit { it[Keys.DISPLAY_NAME] = name.trim().ifEmpty { "Sleeper" } }
+    }
+
+    suspend fun setWelcomeNotificationSeeded(seeded: Boolean) {
+        context.dataStore.edit { it[Keys.WELCOME_NOTIF_SEEDED] = seeded }
+    }
+
+    suspend fun setBedtimeReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BEDTIME_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setBedtimeTime(hour: Int, minute: Int) {
+        context.dataStore.edit {
+            it[Keys.BEDTIME_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.BEDTIME_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setFajrReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FAJR_REMINDER_ENABLED] = enabled }
     }
 }

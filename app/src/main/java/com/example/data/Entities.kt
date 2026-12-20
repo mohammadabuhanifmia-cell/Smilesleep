@@ -74,3 +74,53 @@ data class SleepSessionLogEntity(
     val durationMinutes: Int,
     val sourceSummary: String,
 )
+
+enum class NotificationTarget(val label: String) {
+    SETTINGS("Open Settings"),
+    EXPLORE("Explore Songs"),
+    ALARMS("Open Alarms"),
+    HOME("Go Home"),
+}
+
+@Entity(tableName = "notifications")
+data class AppNotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val body: String,
+    val type: String = "INFO", // WELCOME, BEDTIME, FAJR, EXPLORE_NEW, SYSTEM
+    val targetScreen: String = NotificationTarget.SETTINGS.name,
+    val isRead: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val parsedTarget: NotificationTarget
+        get() = runCatching { NotificationTarget.valueOf(targetScreen) }.getOrDefault(NotificationTarget.HOME)
+}
+
+data class CloudExploreTrack(
+    val id: String,
+    val title: String,
+    val artist: String = "Smilesleep",
+    val category: String = "Sleep Music",
+    val audioUrl: String,
+    val audioKey: String = "",
+    val manifestKey: String? = null,
+    val thumbnailUrl: String? = null,
+    val thumbnailKey: String? = null,
+    val durationMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+    val uploadedAt: Long = System.currentTimeMillis(),
+) {
+    fun toPlayableTrackEntity(): TrackEntity = TrackEntity(
+        id = (id.hashCode().toLong() and 0x7FFFFFFFL) + 1_000_000L,
+        title = title,
+        artist = artist.ifBlank { "Smilesleep Explore" },
+        sourceType = TrackSourceType.STREAM_URL.name,
+        uri = audioUrl,
+        externalUrl = audioUrl,
+        thumbnailUri = thumbnailUrl,
+        durationMs = durationMs,
+        fileSizeBytes = fileSizeBytes,
+        addedAt = uploadedAt,
+    )
+}
+

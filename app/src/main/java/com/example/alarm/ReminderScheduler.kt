@@ -1,0 +1,147 @@
+package com.example.alarm
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.NotificationTarget
+import com.example.util.PermissionHelper
+import com.example.util.PrayerTimeCalculator
+import java.util.Calendar
+
+object ReminderScheduler {
+    const val CHANNEL_REMINDERS = "smilesleep_reminders"
+    const val ACTION_BEDTIME_REMINDER = "com.example.smilesleep.ACTION_BEDTIME_REMINDER"
+    const val ACTION_FAJR_REMINDER = "com.example.smilesleep.ACTION_FAJR_REMINDER"
+    const val EXTRA_OPEN_TARGET = "extra_open_target"
+
+    private const val REQ_BEDTIME = 7101
+    private const val REQ_FAJR = 7102
+    const val NOTIF_ID_WELCOME = 8100
+    const val NOTIF_ID_BEDTIME = 8101
+    const val NOTIF_ID_FAJR = 8102
+
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CHANNEL_REMINDERS) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_REMINDERS,
+                    "Sleep & Fajr Reminders",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Daily bedtime reminders, Fajr wake-up alerts, and welcome updates."
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    fun postSystemNotification(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        body: String,
+        target: NotificationTarget,
+    ) {
+        ensureChannel(context)
+        if (!PermissionHelper.hasNotificationsPermission(context)) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TARGET, target.name)
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        }
+    }
+
+    fun scheduleBedtimeReminder(context: Context, enabled: Boolean, hour: Int = 22, minute: Int = 0) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_BEDTIME_REMINDER
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            REQ_BEDTIME,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!enabled) {
+            am.cancel(pi)
+            return
+        }
+
+        val now = Calendar.getInstance()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+            set(Calendar.MINUTE, minute.coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now.timeInMillis + 15_000L) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        scheduleExactOrAllowIdle(am, cal.timeInMillis, pi)
+    }
+
+    fun scheduleFajrReminder(context: Context, enabled: Boolean) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_FAJR_REMINDER
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            REQ_FAJR,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!enabled) {
+            am.cancel(pi)
+            return
+        }
+
+        val nextFajr = PrayerTimeCalculator.computeNextFajr()
+        scheduleExactOrAllowIdle(am, nextFajr.triggerMillis, pi)
+    }
+
+    private fun scheduleExactOrAllowIdle(am: AlarmManager, triggerAt: Long, pi: PendingIntent) {
+        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.canScheduleExactAlarms()
+        } else {
+            true
+        }
+        runCatching {
+            if (canExact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+}

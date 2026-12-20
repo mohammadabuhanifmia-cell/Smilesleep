@@ -6,6 +6,7 @@ import com.example.data.AudioDownloadManager
 import com.example.data.MediaStoreScanner
 import com.example.data.PreferencesStore
 import com.example.data.SmilesleepRepository
+import com.example.data.UploadThingService
 import com.example.data.YouTubeMetadataService
 
 class SmilesleepApplication : Application() {
@@ -19,6 +20,7 @@ class SmilesleepApplication : Application() {
         val scanner = MediaStoreScanner(this)
         val ytService = YouTubeMetadataService()
         val downloader = AudioDownloadManager(this)
-        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader)
+        val uploadThing = UploadThingService()
+        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, uploadThing)
     }
 }

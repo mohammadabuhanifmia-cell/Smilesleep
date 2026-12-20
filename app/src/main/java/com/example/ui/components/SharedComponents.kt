@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
@@ -98,8 +100,8 @@ enum class AppDestination(
     val inactiveIcon: ImageVector,
 ) {
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    EXPLORE("explore", "Explore", Icons.Rounded.Explore, Icons.Outlined.Explore),
     LIBRARY("library", "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
-    SOUNDS("sounds", "Sounds", Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
     ALARMS("alarms", "Alarms", Icons.Rounded.Alarm, Icons.Outlined.Alarm),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
@@ -267,7 +269,7 @@ fun SmilesleepTopBar(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Outlined.Notifications,
-                        contentDescription = "Permissions and alerts",
+                        contentDescription = "Notifications",
                         tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(22.dp),
                     )
@@ -277,11 +279,21 @@ fun SmilesleepTopBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 9.dp)
-                        .size(10.dp)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
                         .background(smile.coralIcon),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (missingPermissionCount > 9) "9+" else "$missingPermissionCount",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }

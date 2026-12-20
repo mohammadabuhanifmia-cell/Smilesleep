@@ -6,6 +6,7 @@ import android.content.Intent
 import com.example.SmilesleepApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class BootReceiver : BroadcastReceiver() {
@@ -22,6 +23,18 @@ class BootReceiver : BroadcastReceiver() {
                     val repo = (context.applicationContext as? SmilesleepApplication)?.repository
                     repo?.getEnabledAlarms()?.forEach { alarm ->
                         AlarmScheduler.scheduleAlarm(context, alarm)
+                    }
+                    repo?.preferencesFlow?.first()?.let { prefs ->
+                        ReminderScheduler.scheduleBedtimeReminder(
+                            context,
+                            enabled = prefs.bedtimeReminderEnabled,
+                            hour = prefs.bedtimeHour,
+                            minute = prefs.bedtimeMinute,
+                        )
+                        ReminderScheduler.scheduleFajrReminder(
+                            context,
+                            enabled = prefs.fajrReminderEnabled,
+                        )
                     }
                 } finally {
                     pending.finish()

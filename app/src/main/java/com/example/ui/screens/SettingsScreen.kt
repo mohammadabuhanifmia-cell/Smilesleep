@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +69,7 @@ import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
 import com.example.util.PermissionStatusSummary
+import com.example.util.PrayerTimeCalculator
 
 @Composable
 fun SettingsScreen(
@@ -82,10 +85,17 @@ fun SettingsScreen(
     onRequestExactAlarm: () -> Unit,
     onRequestBattery: () -> Unit,
     onClearDownloads: () -> Unit,
+    onSetBedtimeReminderEnabled: (Boolean) -> Unit,
+    onSetBedtimeTime: (Int, Int) -> Unit,
+    onSetFajrReminderEnabled: (Boolean) -> Unit,
     onOpenCredits: () -> Unit,
+    onOpenAdmin: () -> Unit,
+    onVersionTapHint: (String) -> Unit,
 ) {
     val smile = SmileTheme.colors
     var showClearConfirm by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    val nextFajr = remember { PrayerTimeCalculator.computeNextFajr() }
 
     Box(
         modifier = Modifier
@@ -146,6 +156,97 @@ fun SettingsScreen(
                             selected = preferences.themeMode == ThemeMode.SYSTEM,
                             onClick = { onSetThemeMode(ThemeMode.SYSTEM) },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // Daily Bedtime (10 PM) & Local Fajr Wake-Up Reminders
+            item {
+                SettingsSectionCard(title = "Daily Sleep & Fajr Reminders") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(smile.infoBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = null,
+                                tint = smile.infoBadge,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Bedtime Reminder", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Daily at ${FormatUtils.formatAlarmTime(preferences.bedtimeHour, preferences.bedtimeMinute)} (local time)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferences.bedtimeReminderEnabled,
+                            onCheckedChange = onSetBedtimeReminderEnabled,
+                            modifier = Modifier.testTag("settings_bedtime_switch"),
+                        )
+                    }
+                    if (preferences.bedtimeReminderEnabled) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(21 to 30, 22 to 0, 22 to 30, 23 to 0).forEach { (h, m) ->
+                                FilterChip(
+                                    selected = preferences.bedtimeHour == h && preferences.bedtimeMinute == m,
+                                    onClick = { onSetBedtimeTime(h, m) },
+                                    label = { Text(FormatUtils.formatAlarmTime(h, m).replace(" PM", "p")) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(smile.amberSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbTwilight,
+                                contentDescription = null,
+                                tint = smile.amberIcon,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Fajr Wake-Up Reminder", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Local Fajr: ${FormatUtils.formatAlarmTime(nextFajr.hour, nextFajr.minute)} (${nextFajr.cityHint})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferences.fajrReminderEnabled,
+                            onCheckedChange = onSetFajrReminderEnabled,
+                            modifier = Modifier.testTag("settings_fajr_switch"),
                         )
                     }
                 }
@@ -317,6 +418,43 @@ fun SettingsScreen(
                             contentDescription = "Open credits",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+
+            // Secret 10-tap Version Badge (opens Admin Studio)
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = smile.mutedPill,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                val next = versionTapCount + 1
+                                if (next >= 10) {
+                                    versionTapCount = 0
+                                    onOpenAdmin()
+                                } else {
+                                    versionTapCount = next
+                                    if (next >= 6) {
+                                        onVersionTapHint("${10 - next} more tap(s) to open Admin Studio")
+                                    }
+                                }
+                            }
+                            .testTag("settings_version_tap_button"),
+                    ) {
+                        Text(
+                            text = "Version 1.0 • Build 1",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         )
                     }
                 }

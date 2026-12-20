@@ -11,11 +11,14 @@ class SmilesleepRepository(
     private val scanner: MediaStoreScanner,
     private val ytService: YouTubeMetadataService,
     private val downloadManager: AudioDownloadManager,
+    val uploadThingService: UploadThingService,
 ) {
     val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
     val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
     val alarmsFlow: Flow<List<AlarmEntity>> = db.alarmDao().observeAll()
     val sleepLogsFlow: Flow<List<SleepSessionLogEntity>> = db.sleepLogDao().observeRecent()
+    val notificationsFlow: Flow<List<AppNotificationEntity>> = db.notificationDao().observeAll()
+    val unreadNotificationsCountFlow: Flow<Int> = db.notificationDao().observeUnreadCount()
     val preferencesFlow: Flow<UserPreferences> = preferencesStore.preferencesFlow
     val downloadStateFlow: StateFlow<DownloadState> = downloadManager.state
 
@@ -195,4 +198,23 @@ class SmilesleepRepository(
     suspend fun setMasterMusicVolume(vol: Float) = preferencesStore.setMasterMusicVolume(vol)
     suspend fun setLastMixerJson(json: String) = preferencesStore.setLastMixerJson(json)
     suspend fun setDisplayName(name: String) = preferencesStore.setDisplayName(name)
+    suspend fun setWelcomeNotificationSeeded(seeded: Boolean) = preferencesStore.setWelcomeNotificationSeeded(seeded)
+    suspend fun setBedtimeReminderEnabled(enabled: Boolean) = preferencesStore.setBedtimeReminderEnabled(enabled)
+    suspend fun setBedtimeTime(hour: Int, minute: Int) = preferencesStore.setBedtimeTime(hour, minute)
+    suspend fun setFajrReminderEnabled(enabled: Boolean) = preferencesStore.setFajrReminderEnabled(enabled)
+
+    // --- Notifications ---
+    suspend fun insertNotification(notification: AppNotificationEntity): Long =
+        db.notificationDao().insert(notification)
+
+    suspend fun markNotificationRead(id: Long) = db.notificationDao().markRead(id)
+    suspend fun markAllNotificationsRead() = db.notificationDao().markAllRead()
+    suspend fun deleteNotification(notification: AppNotificationEntity) = db.notificationDao().delete(notification)
+    suspend fun clearAllNotifications() = db.notificationDao().clearAll()
+
+    // --- UploadThing Explore Cloud Storage ---
+    suspend fun listExploreTracks(): Result<List<CloudExploreTrack>> = uploadThingService.listExploreTracks()
+
+    suspend fun downloadAudioFileForUpload(url: String, preferredTitle: String): Result<DownloadedAudioResult> =
+        downloadManager.downloadAudio(url, preferredTitle)
 }

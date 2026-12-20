@@ -56,29 +56,60 @@ import com.example.ui.components.PersistentMiniPlayer
 import com.example.ui.components.SmilesleepBottomBar
 import com.example.ui.components.SmilesleepNavRail
 import com.example.ui.components.TimerLoopSheet
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.example.alarm.ReminderScheduler
+import com.example.data.NotificationTarget
+import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.CreditsScreen
+import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
+import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.util.PermissionHelper
 
 class MainActivity : ComponentActivity() {
+    private val pendingNavTarget = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         setContent {
-            SmilesleepRootApp()
+            SmilesleepRootApp(
+                pendingNavTarget = pendingNavTarget.value,
+                onConsumedNavTarget = { pendingNavTarget.value = null },
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingNavTarget.value = intent.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
     }
 }
 
 @Composable
 private fun SmilesleepRootApp(
+    pendingNavTarget: String? = null,
+    onConsumedNavTarget: () -> Unit = {},
     vm: SmilesleepViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -88,25 +119,45 @@ private fun SmilesleepRootApp(
     val presets by vm.mixPresets.collectAsStateWithLifecycle()
     val alarms by vm.alarms.collectAsStateWithLifecycle()
     val sleepLogs by vm.sleepLogs.collectAsStateWithLifecycle()
+    val notifications by vm.notifications.collectAsStateWithLifecycle()
+    val unreadNotifCount by vm.unreadNotificationsCount.collectAsStateWithLifecycle()
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
     val permissions by vm.permissions.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val ytState by vm.ytState.collectAsStateWithLifecycle()
+    val exploreState by vm.exploreState.collectAsStateWithLifecycle()
+    val adminUploadState by vm.adminUploadState.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
     val downloadedBytes by vm.downloadedBytes.collectAsStateWithLifecycle()
     val isScanning by vm.isScanningDevice.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
+    var librarySubTab by remember { mutableIntStateOf(0) } // 0 = My Music, 1 = Sleep Sounds
     var showTimerSheet by remember { mutableStateOf(false) }
     var showPermissionsSheet by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
     var showAddAudioSheet by remember { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showBreathingSheet by remember { mutableStateOf(false) }
     var showBedsideClock by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
+    var showAdmin by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(true) }
+
+    LaunchedEffect(pendingNavTarget) {
+        if (!pendingNavTarget.isNullOrBlank()) {
+            when (runCatching { NotificationTarget.valueOf(pendingNavTarget) }.getOrNull()) {
+                NotificationTarget.SETTINGS -> currentTab = AppDestination.SETTINGS
+                NotificationTarget.EXPLORE -> currentTab = AppDestination.EXPLORE
+                NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
+                NotificationTarget.HOME -> currentTab = AppDestination.HOME
+                null -> Unit
+            }
+            onConsumedNavTarget()
+        }
+    }
 
     val favoriteIds = remember(tracks) { tracks.filter { it.isFavorite }.map { it.id }.toSet() }
 
@@ -242,17 +293,24 @@ private fun SmilesleepRootApp(
                                 playback = playback,
                                 preferences = prefs,
                                 permissions = permissions,
+                                unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 tracks = tracks,
                                 recentLogs = sleepLogs,
                                 searchQuery = searchQuery,
                                 onSearchQueryChange = vm::setSearchQuery,
                                 onSelectTheme = vm::setThemeMode,
-                                onOpenPermissions = { showPermissionsSheet = true },
+                                onOpenPermissions = { showNotifications = true },
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onOpenTimerSheet = { showTimerSheet = true },
-                                onGoToLibrary = { currentTab = AppDestination.LIBRARY },
-                                onGoToSounds = { currentTab = AppDestination.SOUNDS },
+                                onGoToLibrary = {
+                                    librarySubTab = 0
+                                    currentTab = AppDestination.LIBRARY
+                                },
+                                onGoToSounds = {
+                                    librarySubTab = 1
+                                    currentTab = AppDestination.LIBRARY
+                                },
                                 onGoToAlarms = { currentTab = AppDestination.ALARMS },
                                 onOpenBreathing = { showBreathingSheet = true },
                                 onOpenBedsideClock = { showBedsideClock = true },
@@ -264,40 +322,86 @@ private fun SmilesleepRootApp(
                                 onQuickStartAmbient = { id, level -> vm.toggleAmbientSound(id, level) },
                             )
 
-                            AppDestination.LIBRARY -> LibraryScreen(
-                                tracks = tracks,
+                            AppDestination.EXPLORE -> ExploreScreen(
+                                exploreState = exploreState,
                                 playback = playback,
-                                downloadState = downloadState,
-                                audioPermissionGranted = permissions.audioLibraryGranted,
-                                isScanning = isScanning,
-                                searchQuery = searchQuery,
-                                onSearchQueryChange = vm::setSearchQuery,
-                                onRequestAudioPermission = requestAudio,
-                                onScanDeviceMusic = vm::scanDeviceMusic,
-                                onPickSafFiles = { safAudioPicker.launch(arrayOf("audio/*")) },
-                                onOpenAddSheet = { showAddAudioSheet = true },
-                                onPlayTrack = { track ->
-                                    vm.playTrack(track)
-                                    if (track.isPlayableInApp) showNowPlaying = true
+                                onRefresh = { vm.refreshExploreTracks(silentIfUnconfigured = false) },
+                                onPlayTrack = { cloudTrack ->
+                                    vm.playExploreTrack(cloudTrack)
+                                    showNowPlaying = true
                                 },
-                                onOpenExternal = vm::openExternalUrl,
-                                onToggleFavorite = vm::toggleFavorite,
-                                onDeleteTrack = vm::deleteTrack,
-                                onCancelDownload = vm::cancelDownload,
-                                onClearDownloadError = vm::clearDownloadError,
+                                onDownloadOffline = vm::downloadExploreTrackOffline,
                             )
 
-                            AppDestination.SOUNDS -> SoundsScreen(
-                                playback = playback,
-                                presets = presets,
-                                onToggleSound = vm::toggleAmbientSound,
-                                onSetSoundLevel = vm::setAmbientLevel,
-                                onSetMusicVolume = vm::setMusicVolume,
-                                onApplyPreset = vm::applyMixPreset,
-                                onSavePreset = vm::saveCurrentMixPreset,
-                                onDeletePreset = vm::deleteMixPreset,
-                                onClearAllAmbient = vm::clearAllAmbient,
-                            )
+                            AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
+                                val smile = SmileTheme.colors
+                                val primary = MaterialTheme.colorScheme.primary
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf("My Music", "Sleep Sounds").forEachIndexed { idx, label ->
+                                        val selected = librarySubTab == idx
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (selected) primary else smile.mutedPill,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(42.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { librarySubTab = idx },
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (librarySubTab == 0) {
+                                        LibraryScreen(
+                                            tracks = tracks,
+                                            playback = playback,
+                                            downloadState = downloadState,
+                                            audioPermissionGranted = permissions.audioLibraryGranted,
+                                            isScanning = isScanning,
+                                            searchQuery = searchQuery,
+                                            onSearchQueryChange = vm::setSearchQuery,
+                                            onRequestAudioPermission = requestAudio,
+                                            onScanDeviceMusic = vm::scanDeviceMusic,
+                                            onPickSafFiles = { safAudioPicker.launch(arrayOf("audio/*")) },
+                                            onOpenAddSheet = { showAddAudioSheet = true },
+                                            onPlayTrack = { track ->
+                                                vm.playTrack(track)
+                                                if (track.isPlayableInApp) showNowPlaying = true
+                                            },
+                                            onOpenExternal = vm::openExternalUrl,
+                                            onToggleFavorite = vm::toggleFavorite,
+                                            onDeleteTrack = vm::deleteTrack,
+                                            onCancelDownload = vm::cancelDownload,
+                                            onClearDownloadError = vm::clearDownloadError,
+                                        )
+                                    } else {
+                                        SoundsScreen(
+                                            playback = playback,
+                                            presets = presets,
+                                            onToggleSound = vm::toggleAmbientSound,
+                                            onSetSoundLevel = vm::setAmbientLevel,
+                                            onSetMusicVolume = vm::setMusicVolume,
+                                            onApplyPreset = vm::applyMixPreset,
+                                            onSavePreset = vm::saveCurrentMixPreset,
+                                            onDeletePreset = vm::deleteMixPreset,
+                                            onClearAllAmbient = vm::clearAllAmbient,
+                                        )
+                                    }
+                                }
+                            }
 
                             AppDestination.ALARMS -> AlarmsScreen(
                                 alarms = alarms,
@@ -326,7 +430,12 @@ private fun SmilesleepRootApp(
                                 onRequestExactAlarm = requestExactAlarm,
                                 onRequestBattery = requestBattery,
                                 onClearDownloads = vm::clearAllDownloads,
+                                onSetBedtimeReminderEnabled = vm::setBedtimeReminderEnabled,
+                                onSetBedtimeTime = vm::setBedtimeTime,
+                                onSetFajrReminderEnabled = vm::setFajrReminderEnabled,
                                 onOpenCredits = { showCredits = true },
+                                onOpenAdmin = { showAdmin = true },
+                                onVersionTapHint = vm::showMessage,
                             )
                         }
 
@@ -368,7 +477,10 @@ private fun SmilesleepRootApp(
                     onOpenTimerSheet = { showTimerSheet = true },
                     onOpenBreathing = { showBreathingSheet = true },
                     onOpenBedsideClock = { showBedsideClock = true },
-                    onOpenSoundsTab = { currentTab = AppDestination.SOUNDS },
+                    onOpenSoundsTab = {
+                        librarySubTab = 1
+                        currentTab = AppDestination.LIBRARY
+                    },
                     onOpenAlarmsTab = { currentTab = AppDestination.ALARMS },
                 )
             }
@@ -410,6 +522,57 @@ private fun SmilesleepRootApp(
                         vm.showMessage("Copied $email")
                     },
                     onDismiss = { showCredits = false },
+                )
+            }
+
+            // Notifications Center Overlay (Bell Icon)
+            AnimatedVisibility(
+                visible = showNotifications,
+                enter = slideInVertically(initialOffsetY = { -it / 4 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it / 4 }) + fadeOut(),
+            ) {
+                NotificationsScreen(
+                    notifications = notifications,
+                    onNotificationClick = { notif ->
+                        vm.markNotificationRead(notif.id)
+                        showNotifications = false
+                        currentTab = when (notif.parsedTarget) {
+                            NotificationTarget.SETTINGS -> AppDestination.SETTINGS
+                            NotificationTarget.EXPLORE -> AppDestination.EXPLORE
+                            NotificationTarget.ALARMS -> AppDestination.ALARMS
+                            NotificationTarget.HOME -> AppDestination.HOME
+                        }
+                    },
+                    onMarkAllRead = vm::markAllNotificationsRead,
+                    onDeleteNotification = vm::deleteNotification,
+                    onClearAll = vm::clearAllNotifications,
+                    onDismiss = { showNotifications = false },
+                )
+            }
+
+            // Secret Admin Studio Overlay (10 taps on Version in Settings)
+            AnimatedVisibility(
+                visible = showAdmin,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                AdminScreen(
+                    exploreState = exploreState,
+                    adminUploadState = adminUploadState,
+                    ytState = ytState,
+                    localTracks = tracks,
+                    onLookupYouTube = vm::lookupYouTubeUrl,
+                    onClearYouTube = vm::clearYouTubePreview,
+                    onPublishLocalUri = vm::adminPublishFromLocalUri,
+                    onPublishDirectUrl = vm::adminPublishFromDirectUrl,
+                    onDeleteExploreTrack = vm::adminDeleteExploreTrack,
+                    onPlayExploreTrack = { cloudTrack ->
+                        vm.playExploreTrack(cloudTrack)
+                        showNowPlaying = true
+                    },
+                    onRefreshExplore = { vm.refreshExploreTracks(silentIfUnconfigured = false) },
+                    onClearUploadState = vm::clearAdminUploadState,
+                    onDismiss = { showAdmin = false },
                 )
             }
 

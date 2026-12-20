@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -73,8 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.CloudExploreTrack
+import com.example.data.SleepStory
 import com.example.data.firebase.FirestoreExploreRepository
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.ui.AdminStoryUiState
 import com.example.ui.AdminUploadUiState
 import com.example.ui.ExploreUiState
 import com.example.ui.YouTubeFetchUiState
@@ -83,6 +87,7 @@ import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 
 private val PUBLISH_CATEGORIES = FirestoreExploreRepository.ALLOWED_CATEGORIES
+private val STORY_CATEGORIES = FirestoreExploreRepository.ALLOWED_STORY_CATEGORIES
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,13 +95,18 @@ fun AdminScreen(
     currentUserEmail: String?,
     isAdminUser: Boolean,
     exploreState: ExploreUiState,
+    cloudStories: List<SleepStory>,
     adminUploadState: AdminUploadUiState,
+    adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
     onLookupYouTube: (String) -> Unit,
     onClearYouTube: () -> Unit,
     onPublishTrack: (title: String, artist: String, category: String, audioUrl: String, thumbnailUrl: String?, durationMinutes: Int) -> Unit,
     onDeleteExploreTrack: (CloudExploreTrack) -> Unit,
     onPlayExploreTrack: (CloudExploreTrack) -> Unit,
+    onPublishStory: (title: String, subtitle: String, body: String, category: String, authorName: String, coverImageUrl: String?, readMinutes: Int) -> Unit,
+    onDeleteStory: (SleepStory) -> Unit,
+    onClearStoryState: () -> Unit,
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -104,8 +114,9 @@ fun AdminScreen(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Add Song, 2=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Manage
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
+    var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
     BackHandler { onDismiss() }
 
@@ -160,7 +171,7 @@ fun AdminScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "For security, only the verified Smilesleep administrator Google account (${GoogleAuthHelper.PRIMARY_ADMIN_EMAIL}) can add or delete Explore tracks.",
+                            text = "For security, only the verified Smilesleep administrator Google account (${GoogleAuthHelper.PRIMARY_ADMIN_EMAIL}) can manage Explore audio or Nightly reads.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -251,14 +262,14 @@ fun AdminScreen(
                     }
                 }
 
-                // 3-tab section bar
+                // 4-tab section bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf("Overview", "Add Song", "Manage (${exploreState.tracks.size})").forEachIndexed { idx, label ->
+                    listOf("Overview", "Audio", "Nightly", "Manage").forEachIndexed { idx, label ->
                         val selected = activeSection == idx
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -289,8 +300,10 @@ fun AdminScreen(
                     0 -> AdminOverviewSection(
                         currentUserEmail = currentUserEmail,
                         exploreState = exploreState,
+                        storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
-                        onGoManage = { activeSection = 2 },
+                        onGoNightly = { activeSection = 2 },
+                        onGoManage = { activeSection = 3 },
                     )
 
                     1 -> AdminPublishSection(
@@ -302,7 +315,15 @@ fun AdminScreen(
                         onClearUploadState = onClearUploadState,
                     )
 
-                    2 -> AdminManageSection(
+                    2 -> AdminNightlySection(
+                        cloudStories = cloudStories,
+                        adminStoryState = adminStoryState,
+                        onPublishStory = onPublishStory,
+                        onDeleteRequest = { storyToDelete = it },
+                        onClearStoryState = onClearStoryState,
+                    )
+
+                    3 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -332,13 +353,35 @@ fun AdminScreen(
             },
         )
     }
+
+    storyToDelete?.let { story ->
+        AlertDialog(
+            onDismissRequest = { storyToDelete = null },
+            title = { Text("Remove Nightly Read?") },
+            text = { Text("Delete \"${story.title}\" from Nightly Reads? Listeners won't see this post anymore.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteStory(story)
+                        storyToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { storyToDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
 private fun AdminOverviewSection(
     currentUserEmail: String?,
     exploreState: ExploreUiState,
+    storyCount: Int,
     onGoAdd: () -> Unit,
+    onGoNightly: () -> Unit,
     onGoManage: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -356,16 +399,16 @@ private fun AdminOverviewSection(
             ) {
                 AdminStatTile(
                     icon = Icons.Rounded.MusicNote,
-                    label = "Published Tracks",
+                    label = "Audio Tracks",
                     value = "${exploreState.stats.trackCount}",
                     bg = smile.blueSoft,
                     fg = primary,
                     modifier = Modifier.weight(1f),
                 )
                 AdminStatTile(
-                    icon = Icons.Rounded.AdminPanelSettings,
-                    label = "Security Rules",
-                    value = "Verified",
+                    icon = Icons.Rounded.AutoStories,
+                    label = "Nightly Reads",
+                    value = "$storyCount",
                     bg = smile.successSoft,
                     fg = smile.successIcon,
                     modifier = Modifier.weight(1f),
@@ -382,7 +425,7 @@ private fun AdminOverviewSection(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Cloud Database Status",
+                        text = "Cloud Studio Status",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -403,7 +446,7 @@ private fun AdminOverviewSection(
                         color = if (exploreState.stats.isConnected) smile.successIcon else smile.coralIcon,
                     )
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onGoAdd,
                             shape = RoundedCornerShape(50),
@@ -413,13 +456,24 @@ private fun AdminOverviewSection(
                             Spacer(Modifier.width(6.dp))
                             Text("Add Song", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
-                            onClick = onGoManage,
+                        Button(
+                            onClick = onGoNightly,
                             shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Manage Library", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("New Post", fontWeight = FontWeight.Bold)
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onGoManage,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Manage Audio Library (${exploreState.tracks.size})", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -442,6 +496,8 @@ private fun AdminOverviewSection(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModuleStatusRow("Realtime Explore Sync", "Active", smile.successSoft, smile.successIcon)
+                    HorizontalDivider(color = smile.divider)
+                    ModuleStatusRow("Nightly Reads & Notifications", "Active", smile.successSoft, smile.successIcon)
                     HorizontalDivider(color = smile.divider)
                     ModuleStatusRow("YouTube Metadata Lookup", "Active", smile.successSoft, smile.successIcon)
                     HorizontalDivider(color = smile.divider)
@@ -712,6 +768,361 @@ private fun AdminPublishSection(
                             text = if (adminUploadState.isPublishing) "Publishing…" else "Publish to Explore",
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminNightlySection(
+    cloudStories: List<SleepStory>,
+    adminStoryState: AdminStoryUiState,
+    onPublishStory: (title: String, subtitle: String, body: String, category: String, authorName: String, coverImageUrl: String?, readMinutes: Int) -> Unit,
+    onDeleteRequest: (SleepStory) -> Unit,
+    onClearStoryState: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var title by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+    var authorName by remember { mutableStateOf("Ismail Mohammed") }
+    var readMinutesInput by remember { mutableStateOf("3") }
+    var coverImageUrl by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(STORY_CATEGORIES.first()) }
+    var body by remember { mutableStateOf("") }
+
+    val hasValidCoverUrl = coverImageUrl.isNotBlank() && FirestoreExploreRepository.isValidHttpsUrl(coverImageUrl)
+    val canPublish = !adminStoryState.isPublishing &&
+        title.trim().isNotEmpty() &&
+        subtitle.trim().isNotEmpty() &&
+        body.trim().length >= 20 &&
+        (coverImageUrl.isBlank() || hasValidCoverUrl)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (adminStoryState.isPublishing || adminStoryState.error != null || adminStoryState.publishedStory != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = when {
+                        adminStoryState.error != null -> smile.alertBg
+                        adminStoryState.publishedStory != null -> smile.successSoft
+                        else -> smile.blueSoft
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (adminStoryState.isPublishing) {
+                            CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(
+                                imageVector = if (adminStoryState.error != null) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = if (adminStoryState.error != null) smile.coralIcon else smile.successIcon,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = adminStoryState.error
+                                ?: adminStoryState.publishedStory?.let { "Published \"${it.title}\" & notified listeners!" }
+                                ?: adminStoryState.statusText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!adminStoryState.isPublishing) {
+                            TextButton(onClick = onClearStoryState) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Composer Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoStories,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Publish a Nightly Read",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = smile.infoBg,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = smile.infoBadge, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "When you publish a guide, story, or tip, signed-in Smilesleep listeners automatically get a gentle notification that opens it in Nightly Reads.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = smile.infoText,
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Headline Title") },
+                        placeholder = { Text("e.g., 5-Minute Rain Wind-Down Ritual") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_story_title_input"),
+                    )
+                    OutlinedTextField(
+                        value = subtitle,
+                        onValueChange = { subtitle = it },
+                        label = { Text("Short Hook / Summary") },
+                        placeholder = { Text("One calm sentence that invites people to read") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_story_subtitle_input"),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = authorName,
+                            onValueChange = { authorName = it },
+                            label = { Text("Author") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = readMinutesInput,
+                            onValueChange = { s -> readMinutesInput = s.filter { it.isDigit() }.take(2) },
+                            label = { Text("Min") },
+                            placeholder = { Text("3") },
+                            singleLine = true,
+                            modifier = Modifier.width(80.dp),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = coverImageUrl,
+                        onValueChange = { coverImageUrl = it },
+                        label = { Text("Cover Image URL (optional https://)") },
+                        placeholder = { Text("https://images.unsplash.com/...") },
+                        singleLine = true,
+                        isError = coverImageUrl.isNotBlank() && !hasValidCoverUrl,
+                        supportingText = if (coverImageUrl.isNotBlank() && !hasValidCoverUrl) {
+                            { Text("Enter a valid https:// image link or leave blank for built-in art.") }
+                        } else null,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_story_image_url_input"),
+                    )
+
+                    if (hasValidCoverUrl) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(148.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(smile.mutedPill),
+                        ) {
+                            AsyncImage(
+                                model = coverImageUrl.trim(),
+                                contentDescription = "Cover image preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp),
+                            ) {
+                                Text(
+                                    text = "Live Preview",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        STORY_CATEGORIES.forEach { cat ->
+                            FilterChip(
+                                selected = category == cat,
+                                onClick = { category = cat },
+                                label = { Text(cat) },
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = body,
+                        onValueChange = { body = it },
+                        label = { Text("Full Story / Guide Body") },
+                        placeholder = { Text("Write calm paragraphs separated by blank lines…") },
+                        minLines = 5,
+                        maxLines = 12,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_story_body_input"),
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+
+                    Button(
+                        onClick = {
+                            onPublishStory(
+                                title.trim(),
+                                subtitle.trim(),
+                                body.trim(),
+                                category,
+                                authorName.trim().ifBlank { "Ismail Mohammed" },
+                                coverImageUrl.trim().takeIf { it.isNotBlank() },
+                                (readMinutesInput.toIntOrNull() ?: 3).coerceIn(1, 30),
+                            )
+                            title = ""
+                            subtitle = ""
+                            coverImageUrl = ""
+                            body = ""
+                            readMinutesInput = "3"
+                        },
+                        enabled = canPublish,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_publish_story_button"),
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (adminStoryState.isPublishing) "Publishing…" else "Publish & Notify Listeners",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Published cloud stories list
+        item {
+            Text(
+                text = "Published Nightly Reads (${cloudStories.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            )
+        }
+
+        if (cloudStories.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "No cloud posts yet",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Built-in starter guides are already visible to guests. Publish your first post above to notify listeners live!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(cloudStories, key = { it.id }) { story ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!story.coverImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = story.coverImageUrl,
+                                contentDescription = story.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(smile.mutedPill),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(smile.blueSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoStories,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = story.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${story.category} • ${story.readMinutes} min • ${story.authorName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { onDeleteRequest(story) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete Nightly post",
+                                tint = smile.coralIcon,
+                            )
+                        }
                     }
                 }
             }

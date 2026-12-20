@@ -31,6 +31,8 @@ data class UserPreferences(
     val bedtimeHour: Int = 22,
     val bedtimeMinute: Int = 0,
     val fajrReminderEnabled: Boolean = true,
+    val lastSeenStoryMs: Long = 0L,
+    val bookmarkedStoryIds: Set<String> = emptySet(),
 )
 
 class PreferencesStore(private val context: Context) {
@@ -52,6 +54,8 @@ class PreferencesStore(private val context: Context) {
         val BEDTIME_HOUR = intPreferencesKey("bedtime_hour")
         val BEDTIME_MINUTE = intPreferencesKey("bedtime_minute")
         val FAJR_REMINDER_ENABLED = booleanPreferencesKey("fajr_reminder_enabled")
+        val LAST_SEEN_STORY_MS = longPreferencesKey("last_seen_story_ms")
+        val BOOKMARKED_STORY_IDS = stringPreferencesKey("bookmarked_story_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -76,6 +80,12 @@ class PreferencesStore(private val context: Context) {
             bedtimeHour = prefs[Keys.BEDTIME_HOUR] ?: 22,
             bedtimeMinute = prefs[Keys.BEDTIME_MINUTE] ?: 0,
             fajrReminderEnabled = prefs[Keys.FAJR_REMINDER_ENABLED] ?: true,
+            lastSeenStoryMs = prefs[Keys.LAST_SEEN_STORY_MS] ?: 0L,
+            bookmarkedStoryIds = prefs[Keys.BOOKMARKED_STORY_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
         )
     }
 
@@ -140,5 +150,21 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setFajrReminderEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.FAJR_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setLastSeenStoryMs(ms: Long) {
+        context.dataStore.edit { it[Keys.LAST_SEEN_STORY_MS] = ms }
+    }
+
+    suspend fun toggleBookmarkedStoryId(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.BOOKMARKED_STORY_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            if (!current.add(id)) current.remove(id)
+            prefs[Keys.BOOKMARKED_STORY_IDS] = current.joinToString(",")
+        }
     }
 }

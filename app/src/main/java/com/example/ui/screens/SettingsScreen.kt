@@ -80,7 +80,9 @@ fun SettingsScreen(
     downloadedBytes: Long,
     userDisplayName: String?,
     userEmail: String?,
+    isSignedIn: Boolean,
     isAdminUser: Boolean,
+    onSignInClick: () -> Unit,
     onSignOut: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDefaultTimerMinutes: (Int) -> Unit,
@@ -133,68 +135,119 @@ fun SettingsScreen(
 
             // Google Account & Cloud Sync Card
             item {
-                SettingsSectionCard(title = "Google Account") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(smile.blueSoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Signed in Google account",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Smilesleep Listener",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (isAdminUser) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = smile.successSoft,
-                                    ) {
-                                        Text(
-                                            text = "ADMIN",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = smile.successIcon,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
+                SettingsSectionCard(title = "Account") {
+                    if (!isSignedIn) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.blueSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Guest Mode",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Sign in to unlock extra sleep audio & live Nightly stories.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
-                            Text(
-                                text = userEmail ?: "Connected to Smilesleep Cloud",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = onSignInClick,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, smile.divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color(0xFF1F2937),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_sign_in_button"),
+                            ) {
+                                GoogleLogoIcon(size = 19.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Continue with Google", fontWeight = FontWeight.Bold)
+                            }
                         }
-                        TextButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.testTag("settings_sign_out_button"),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = "Sign out",
-                                tint = smile.coralIcon,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Sign Out", color = smile.coralIcon, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(smile.blueSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = "Signed in Google account",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Smilesleep Listener",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (isAdminUser) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = smile.successSoft,
+                                        ) {
+                                            Text(
+                                                text = "ADMIN",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = smile.successIcon,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = userEmail ?: "Signed in with Google",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = onSignOut,
+                                modifier = Modifier.testTag("settings_sign_out_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = "Sign out",
+                                    tint = smile.coralIcon,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sign Out", color = smile.coralIcon, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

@@ -251,4 +251,32 @@ class SmilesleepRepository(
 
     suspend fun toggleExploreFavorite(track: CloudExploreTrack, currentlyFavorite: Boolean): Result<Boolean> =
         cloudExplore.toggleFavorite(track, currentlyFavorite)
+
+    // --- Nightly Sleep Journal Stories ---
+    fun observeSleepStories(): Flow<Result<List<SleepStory>>> =
+        cloudExplore.observeSleepStories()
+
+    suspend fun publishSleepStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        coverImageUrl: String?,
+        readMinutes: Int,
+    ): Result<SleepStory> = cloudExplore.publishSleepStory(
+        title = title,
+        subtitle = subtitle,
+        body = body,
+        category = category,
+        authorName = authorName,
+        coverImageUrl = coverImageUrl,
+        readMinutes = readMinutes,
+    )
+
+    suspend fun deleteSleepStory(storyId: String): Result<Unit> =
+        cloudExplore.deleteSleepStory(storyId)
+
+    suspend fun setLastSeenStoryMs(ms: Long) = preferencesStore.setLastSeenStoryMs(ms)
+    suspend fun toggleBookmarkedStoryId(id: String) = preferencesStore.toggleBookmarkedStoryId(id)
 }

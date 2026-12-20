@@ -67,10 +67,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.alarm.ReminderScheduler
 import com.example.data.NotificationTarget
+import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.screens.AdminScreen
@@ -80,6 +80,7 @@ import com.example.ui.screens.CreditsScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.NightlyReaderScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
@@ -123,8 +124,10 @@ private fun SmilesleepRootApp(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val vm: SmilesleepViewModel = viewModel()
 
     var currentUser by remember { mutableStateOf<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var enteredAsGuest by remember { mutableStateOf(false) }
     var authBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var showSplash by remember { mutableStateOf(true) }
@@ -153,30 +156,51 @@ private fun SmilesleepRootApp(
         }
     }
 
-    val user = currentUser
-    if (user == null) {
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            enteredAsGuest = true
+            vm.attachCloudListenersIfSignedIn()
+        } else {
+            vm.detachCloudListeners()
+        }
+    }
+
+    val triggerGoogleSignIn: () -> Unit = {
+        scope.launch {
+            authBusy = true
+            authError = null
+            when (val res = GoogleAuthHelper.signInInteractive(context)) {
+                is AuthAttemptResult.Success -> {
+                    currentUser = res.user
+                    enteredAsGuest = true
+                    authError = null
+                    vm.showMessage("Signed in as ${res.user.displayName ?: res.user.email ?: "Google User"}")
+                }
+                AuthAttemptResult.Cancelled -> Unit
+                AuthAttemptResult.NoSavedCredential -> {
+                    val msg = "No saved Google account selected. Please try again."
+                    authError = msg
+                    if (enteredAsGuest) vm.showMessage(msg)
+                }
+                is AuthAttemptResult.Failure -> {
+                    authError = res.message
+                    if (enteredAsGuest) vm.showMessage(res.message)
+                }
+            }
+            authBusy = false
+        }
+    }
+
+    if (currentUser == null && !enteredAsGuest) {
         SmilesleepTheme(themeMode = com.example.ui.theme.ThemeMode.LIGHT) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AuthScreen(
                     isLoading = authBusy,
                     errorMessage = authError,
-                    onGoogleSignInClick = {
-                        scope.launch {
-                            authBusy = true
-                            authError = null
-                            when (val res = GoogleAuthHelper.signInInteractive(context)) {
-                                is AuthAttemptResult.Success -> {
-                                    currentUser = res.user
-                                    authError = null
-                                }
-                                AuthAttemptResult.Cancelled -> Unit
-                                AuthAttemptResult.NoSavedCredential ->
-                                    authError = "No saved Google account selected. Please try again."
-                                is AuthAttemptResult.Failure ->
-                                    authError = res.message
-                            }
-                            authBusy = false
-                        }
+                    onGoogleSignInClick = triggerGoogleSignIn,
+                    onContinueAsGuest = {
+                        authError = null
+                        enteredAsGuest = true
                     },
                 )
 
@@ -190,26 +214,25 @@ private fun SmilesleepRootApp(
             }
         }
     } else {
-        key(user.uid) {
-            val vm: SmilesleepViewModel = viewModel(key = user.uid)
-            SmilesleepAuthenticatedApp(
-                currentUser = user,
-                vm = vm,
-                showSplashInitially = showSplash,
-                onSplashFinished = { showSplash = false },
-                pendingNavTarget = pendingNavTarget,
-                onConsumedNavTarget = onConsumedNavTarget,
-            )
-        }
+        SmilesleepMainApp(
+            currentUser = currentUser,
+            vm = vm,
+            showSplashInitially = showSplash,
+            onSplashFinished = { showSplash = false },
+            onSignInClick = triggerGoogleSignIn,
+            pendingNavTarget = pendingNavTarget,
+            onConsumedNavTarget = onConsumedNavTarget,
+        )
     }
 }
 
 @Composable
-private fun SmilesleepAuthenticatedApp(
-    currentUser: FirebaseUser,
+private fun SmilesleepMainApp(
+    currentUser: FirebaseUser?,
     vm: SmilesleepViewModel,
     showSplashInitially: Boolean,
     onSplashFinished: () -> Unit,
+    onSignInClick: () -> Unit,
     pendingNavTarget: String? = null,
     onConsumedNavTarget: () -> Unit = {},
 ) {
@@ -230,18 +253,19 @@ private fun SmilesleepAuthenticatedApp(
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val ytState by vm.ytState.collectAsStateWithLifecycle()
     val exploreState by vm.exploreState.collectAsStateWithLifecycle()
+    val allStories by vm.allStories.collectAsStateWithLifecycle()
+    val cloudStories by vm.cloudStories.collectAsStateWithLifecycle()
     val isAdminUser by vm.isAdminUser.collectAsStateWithLifecycle()
     val adminUploadState by vm.adminUploadState.collectAsStateWithLifecycle()
+    val adminStoryState by vm.adminStoryState.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
     val downloadedBytes by vm.downloadedBytes.collectAsStateWithLifecycle()
     val isScanning by vm.isScanningDevice.collectAsStateWithLifecycle()
 
-    LaunchedEffect(currentUser.uid) {
-        vm.attachCloudListenersIfSignedIn()
-    }
-
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
+    var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
     var librarySubTab by remember { mutableIntStateOf(0) } // 0 = My Music, 1 = Sleep Sounds
+    var activeReaderStory by remember { mutableStateOf<SleepStory?>(null) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showPermissionsSheet by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
@@ -257,7 +281,14 @@ private fun SmilesleepAuthenticatedApp(
         if (!pendingNavTarget.isNullOrBlank()) {
             when (runCatching { NotificationTarget.valueOf(pendingNavTarget) }.getOrNull()) {
                 NotificationTarget.SETTINGS -> currentTab = AppDestination.SETTINGS
-                NotificationTarget.EXPLORE -> currentTab = AppDestination.EXPLORE
+                NotificationTarget.EXPLORE -> {
+                    currentTab = AppDestination.EXPLORE
+                    exploreSection = 0
+                }
+                NotificationTarget.NIGHTLY -> {
+                    currentTab = AppDestination.EXPLORE
+                    exploreSection = 1
+                }
                 NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
@@ -431,7 +462,13 @@ private fun SmilesleepAuthenticatedApp(
 
                             AppDestination.EXPLORE -> ExploreScreen(
                                 exploreState = exploreState,
+                                stories = allStories,
+                                bookmarkedStoryIds = prefs.bookmarkedStoryIds,
+                                isSignedIn = currentUser != null,
+                                activeSection = exploreSection,
+                                onSelectSection = { exploreSection = it },
                                 playback = playback,
+                                onSignInClick = onSignInClick,
                                 onRefresh = { vm.refreshExploreTracks() },
                                 onPlayTrack = { cloudTrack ->
                                     vm.playExploreTrack(cloudTrack)
@@ -439,6 +476,8 @@ private fun SmilesleepAuthenticatedApp(
                                 },
                                 onDownloadOffline = vm::downloadExploreTrackOffline,
                                 onToggleFavorite = vm::toggleExploreFavorite,
+                                onOpenStory = { story -> activeReaderStory = story },
+                                onToggleStoryBookmark = vm::toggleStoryBookmark,
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -529,9 +568,11 @@ private fun SmilesleepAuthenticatedApp(
                                 preferences = prefs,
                                 permissions = permissions,
                                 downloadedBytes = downloadedBytes,
-                                userDisplayName = currentUser.displayName,
-                                userEmail = currentUser.email,
+                                userDisplayName = currentUser?.displayName,
+                                userEmail = currentUser?.email,
+                                isSignedIn = currentUser != null,
                                 isAdminUser = isAdminUser,
+                                onSignInClick = onSignInClick,
                                 onSignOut = {
                                     scope.launch {
                                         GoogleAuthHelper.signOut(context) {
@@ -655,11 +696,18 @@ private fun SmilesleepAuthenticatedApp(
                     onNotificationClick = { notif ->
                         vm.markNotificationRead(notif.id)
                         showNotifications = false
-                        currentTab = when (notif.parsedTarget) {
-                            NotificationTarget.SETTINGS -> AppDestination.SETTINGS
-                            NotificationTarget.EXPLORE -> AppDestination.EXPLORE
-                            NotificationTarget.ALARMS -> AppDestination.ALARMS
-                            NotificationTarget.HOME -> AppDestination.HOME
+                        when (notif.parsedTarget) {
+                            NotificationTarget.SETTINGS -> currentTab = AppDestination.SETTINGS
+                            NotificationTarget.EXPLORE -> {
+                                currentTab = AppDestination.EXPLORE
+                                exploreSection = 0
+                            }
+                            NotificationTarget.NIGHTLY -> {
+                                currentTab = AppDestination.EXPLORE
+                                exploreSection = 1
+                            }
+                            NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
+                            NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
                     onMarkAllRead = vm::markAllNotificationsRead,
@@ -669,6 +717,34 @@ private fun SmilesleepAuthenticatedApp(
                 )
             }
 
+            // Full-screen Nightly Reads Article Overlay
+            AnimatedVisibility(
+                visible = activeReaderStory != null,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+            ) {
+                activeReaderStory?.let { story ->
+                    NightlyReaderScreen(
+                        story = story,
+                        isBookmarked = story.id in prefs.bookmarkedStoryIds,
+                        onToggleBookmark = { vm.toggleStoryBookmark(story) },
+                        onStartBreathing = {
+                            activeReaderStory = null
+                            showBreathingSheet = true
+                        },
+                        onPlaySleepSounds = {
+                            activeReaderStory = null
+                            librarySubTab = 1
+                            currentTab = AppDestination.LIBRARY
+                            if ((playback.activeAmbientLevels["rain"] ?: 0f) <= 0.01f) {
+                                vm.toggleAmbientSound("rain", 0.55f)
+                            }
+                        },
+                        onDismiss = { activeReaderStory = null },
+                    )
+                }
+            }
+
             // Secret Admin Studio Overlay (10 taps on Version in Settings)
             AnimatedVisibility(
                 visible = showAdmin,
@@ -676,10 +752,12 @@ private fun SmilesleepAuthenticatedApp(
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             ) {
                 AdminScreen(
-                    currentUserEmail = currentUser.email,
+                    currentUserEmail = currentUser?.email,
                     isAdminUser = isAdminUser,
                     exploreState = exploreState,
+                    cloudStories = cloudStories,
                     adminUploadState = adminUploadState,
+                    adminStoryState = adminStoryState,
                     ytState = ytState,
                     onLookupYouTube = vm::lookupYouTubeUrl,
                     onClearYouTube = vm::clearYouTubePreview,
@@ -689,6 +767,9 @@ private fun SmilesleepAuthenticatedApp(
                         vm.playExploreTrack(cloudTrack)
                         showNowPlaying = true
                     },
+                    onPublishStory = vm::adminPublishStory,
+                    onDeleteStory = vm::adminDeleteStory,
+                    onClearStoryState = vm::clearAdminStoryState,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },

@@ -53,6 +53,35 @@ service cloud.firestore {
       return !('thumbnailUrl' in d) || isHttpsUrl(d.thumbnailUrl);
     }
 
+    function hasValidOptionalCoverImage(d) {
+      return !('coverImageUrl' in d) || isHttpsUrl(d.coverImageUrl);
+    }
+
+    function isValidStoryCategory(category) {
+      return category in [
+        'Sleep Science',
+        'Evening Ritual',
+        'Calm Story',
+        'Spiritual Peace',
+        'Quick Tip'
+      ];
+    }
+
+    function isValidSleepStory(d) {
+      return d.keys().hasAll(['title', 'subtitle', 'body', 'category', 'authorName', 'readMinutes', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'subtitle', 'body', 'category', 'authorName', 'coverImageUrl', 'readMinutes', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.subtitle is string && d.subtitle.size() >= 1 && d.subtitle.size() <= 280
+        && d.body is string && d.body.size() >= 1 && d.body.size() <= 8000
+        && d.category is string && isValidStoryCategory(d.category)
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && hasValidOptionalCoverImage(d)
+        && d.readMinutes is number && d.readMinutes >= 1 && d.readMinutes <= 60
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
     function isValidExploreTrack(d) {
       return d.keys().hasAll(['title', 'artist', 'category', 'audioUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
@@ -110,6 +139,27 @@ service cloud.firestore {
         && incoming().updatedAt <= request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Shared Nightly Sleep Journal: signed-in users can read/list; only verified admins write.
+    match /sleep_stories/{storyId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(storyId)
+        && isValidSleepStory(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(storyId)
+        && isValidSleepStory(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'body', 'category', 'authorName', 'coverImageUrl', 'readMinutes', 'updatedAt'
         ]);
       allow delete: if isAdmin();
     }

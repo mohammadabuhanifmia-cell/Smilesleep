@@ -285,3 +285,53 @@ test("user profile and favorites are strictly owner-isolated", async () => {
       .delete()
   );
 });
+
+test("sleep_stories allows signed-in reads and admin-only validated writes", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const user = testEnv
+    .authenticatedContext("listener-1", {
+      email: "listener@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const validStory = {
+    title: "Quiet Night Breathing",
+    subtitle: "A gentle 3-minute wind-down routine for busy minds.",
+    body: "Sit comfortably and inhale slowly for 4 seconds, hold for 7, and exhale for 8.",
+    category: "Evening Ritual",
+    authorName: "Ismail Mohammed",
+    coverImageUrl: "https://cdn.example.com/images/night.jpg",
+    readMinutes: 3,
+    createdBy: "admin-1",
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertFails(unauth.collection("sleep_stories").get());
+  await assertFails(user.collection("sleep_stories").doc("s1").set({ ...validStory, createdBy: "listener-1" }));
+  await assertSucceeds(admin.collection("sleep_stories").doc("s1").set(validStory));
+  await assertSucceeds(user.collection("sleep_stories").get());
+  await assertFails(
+    admin.collection("sleep_stories").doc("s_bad").set({
+      ...validStory,
+      coverImageUrl: "http://insecure.example.com/pic.jpg",
+    })
+  );
+  await assertSucceeds(
+    admin.collection("sleep_stories").doc("s1").update({
+      title: "Quiet Night Breathing (Updated)",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(user.collection("sleep_stories").doc("s1").delete());
+  await assertSucceeds(admin.collection("sleep_stories").doc("s1").delete());
+});
+

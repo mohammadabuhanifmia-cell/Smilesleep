@@ -52,6 +52,28 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
       },
       "required": ["title", "artist", "category", "audioUrl", "durationMs", "createdAt"]
+    },
+    "SleepStory": {
+      "title": "Sleep Story",
+      "description": "An illustrated editorial guide, evening ritual, or calming bedtime story published by the admin to the Nightly feed.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Story headline (1-160 chars)." },
+        "subtitle": { "type": "string", "description": "Short teaser summary for cards and notifications (1-280 chars)." },
+        "body": { "type": "string", "description": "Full readable article text (1-8000 chars)." },
+        "category": {
+          "type": "string",
+          "enum": ["Sleep Science", "Evening Ritual", "Calm Story", "Spiritual Peace", "Quick Tip"],
+          "description": "Editorial category tag."
+        },
+        "authorName": { "type": "string", "description": "Author display name (1-80 chars)." },
+        "coverImageUrl": { "type": "string", "description": "Optional HTTPS cover illustration/photo URL." },
+        "readMinutes": { "type": "number", "description": "Estimated reading time in minutes (1-60)." },
+        "createdBy": { "type": "string", "description": "Firebase Auth UID of the publishing admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "subtitle", "body", "category", "authorName", "readMinutes", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "auth": {
@@ -65,6 +87,10 @@
     "/explore_tracks/{trackId}": {
       "schema": "ExploreTrack",
       "description": "Shared Explore catalog readable by signed-in users and writable only by verified admins."
+    },
+    "/sleep_stories/{storyId}": {
+      "schema": "SleepStory",
+      "description": "Shared Nightly editorial journal readable by signed-in users and writable only by verified admins."
     },
     "/users/{userId}": {
       "schema": "UserProfile",

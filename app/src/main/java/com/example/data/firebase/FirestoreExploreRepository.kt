@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.CloudExploreTrack
+import com.example.data.SleepStory
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
@@ -70,8 +71,38 @@ data class FavoriteTrackDoc(
     val createdAt: Timestamp? = null,
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SleepStoryDoc(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val body: String = "",
+    val category: String = "Evening Ritual",
+    val authorName: String = "Smilesleep",
+    val coverImageUrl: String? = null,
+    val readMinutes: Int = 3,
+    val createdBy: String = "",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): SleepStory = SleepStory(
+        id = id,
+        title = title.ifBlank { "Evening Note" },
+        subtitle = subtitle,
+        body = body,
+        category = category.ifBlank { "Evening Ritual" },
+        authorName = authorName.ifBlank { "Smilesleep" },
+        coverImageUrl = coverImageUrl?.takeIf { it.startsWith("https://") },
+        readMinutes = readMinutes.coerceIn(1, 60),
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+        isBundledStarter = false,
+    )
+}
+
 data class CloudCatalogStats(
     val trackCount: Int = 0,
+    val storyCount: Int = 0,
     val databaseId: String = "",
     val isConnected: Boolean = true,
 )
@@ -88,6 +119,7 @@ class FirestoreExploreRepository(context: Context) {
     companion object {
         const val COLLECTION_ADMINS = "admins"
         const val COLLECTION_EXPLORE = "explore_tracks"
+        const val COLLECTION_STORIES = "sleep_stories"
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_FAVORITES = "favorites"
 
@@ -97,6 +129,14 @@ class FirestoreExploreRepository(context: Context) {
             "Quran & Spiritual",
             "Lofi & Calm",
             "White Noise",
+        )
+
+        val ALLOWED_STORY_CATEGORIES = listOf(
+            "Sleep Science",
+            "Evening Ritual",
+            "Calm Story",
+            "Spiritual Peace",
+            "Quick Tip",
         )
 
         fun isValidHttpsUrl(url: String?): Boolean {
@@ -350,6 +390,118 @@ class FirestoreExploreRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_USERS/favorites/${track.id}")
+        Result.failure(Exception(msg, e))
+    }
+
+    /**
+     * Live stream of published Nightly sleep stories ordered newest-first.
+     */
+    fun observeSleepStories(): Flow<Result<List<SleepStory>>> =
+        db.collection(COLLECTION_STORIES)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        SleepStoryDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.takeIf { it.title.isNotBlank() && it.body.isNotBlank() }
+                        ?.toDomain()
+                }
+                Result.success(list)
+            }
+            .catch { error ->
+                val firestoreErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreErr != null) {
+                    val friendly = handleFirestoreError(firestoreErr, OperationType.LIST, COLLECTION_STORIES)
+                    emit(Result.failure(Exception(friendly, firestoreErr)))
+                } else if (error is CancellationException) {
+                    throw error
+                } else {
+                    val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_STORIES)
+                    emit(Result.failure(Exception(friendly, error)))
+                }
+            }
+
+    /**
+     * Publishes a new Nightly Sleep Journal post (admin-only per firestore.rules).
+     */
+    suspend fun publishSleepStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        coverImageUrl: String?,
+        readMinutes: Int,
+    ): Result<SleepStory> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim()
+        val cleanSubtitle = subtitle.trim().ifBlank { cleanTitle.take(120) }
+        val cleanBody = body.trim()
+        val cleanCategory = if (category in ALLOWED_STORY_CATEGORIES) category else ALLOWED_STORY_CATEGORIES.first()
+        val cleanAuthor = authorName.trim().ifBlank { "Ismail Mohammed" }.take(80)
+        val cleanCover = coverImageUrl?.trim()?.takeIf { it.isNotBlank() }
+        val safeMinutes = readMinutes.coerceIn(1, 60)
+
+        require(cleanTitle.length in 1..160) { "Title must be between 1 and 160 characters." }
+        require(cleanSubtitle.length in 1..280) { "Summary must be between 1 and 280 characters." }
+        require(cleanBody.length in 1..8000) { "Story content must be between 1 and 8000 characters." }
+        if (cleanCover != null) {
+            require(isValidHttpsUrl(cleanCover)) { "Cover image URL must be a valid https:// link." }
+        }
+
+        val docId = "story_${System.currentTimeMillis()}"
+        val payload = hashMapOf<String, Any?>(
+            "title" to cleanTitle,
+            "subtitle" to cleanSubtitle,
+            "body" to cleanBody,
+            "category" to cleanCategory,
+            "authorName" to cleanAuthor,
+            "coverImageUrl" to cleanCover,
+            "readMinutes" to safeMinutes,
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }
+
+        db.collection(COLLECTION_STORIES).document(docId).set(payload).await()
+
+        Result.success(
+            SleepStory(
+                id = docId,
+                title = cleanTitle,
+                subtitle = cleanSubtitle,
+                body = cleanBody,
+                category = cleanCategory,
+                authorName = cleanAuthor,
+                coverImageUrl = cleanCover,
+                readMinutes = safeMinutes,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.CREATE, COLLECTION_STORIES)
+        Result.failure(Exception(msg, e))
+    }
+
+    /**
+     * Deletes a Nightly sleep story (admin-only per firestore.rules).
+     */
+    suspend fun deleteSleepStory(storyId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_STORIES).document(storyId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_STORIES/$storyId")
         Result.failure(Exception(msg, e))
     }
 }

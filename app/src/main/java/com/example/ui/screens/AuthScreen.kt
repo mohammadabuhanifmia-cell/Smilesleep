@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,40 +25,109 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.SmileTheme
+
+/**
+ * Crisp multi-color Google "G" mark rendered natively on Canvas (no external bitmap needed).
+ */
+@Composable
+fun GoogleLogoIcon(modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val strokeWidth = w * 0.21f
+        val inset = strokeWidth / 2f
+        val arcSize = Size(w - strokeWidth, w - strokeWidth)
+        val topLeft = Offset(inset, inset)
+
+        // Blue arc (right/top-right)
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -42f,
+            sweepAngle = 84f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+        )
+        // Green arc (bottom)
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 42f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+        )
+        // Yellow arc (left)
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 142f,
+            sweepAngle = 76f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+        )
+        // Red arc (top)
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = 218f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+        )
+        // Horizontal blue crossbar
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(w * 0.50f, w * 0.50f),
+            end = Offset(w - inset * 0.35f, w * 0.50f),
+            strokeWidth = strokeWidth * 0.92f,
+            cap = StrokeCap.Butt,
+        )
+    }
+}
 
 @Composable
 fun AuthScreen(
     isLoading: Boolean,
     errorMessage: String?,
     onGoogleSignInClick: () -> Unit,
+    onContinueAsGuest: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -67,7 +138,7 @@ fun AuthScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        smile.blueSoft,
+                        smile.blueSoft.copy(alpha = 0.72f),
                         MaterialTheme.colorScheme.background,
                         MaterialTheme.colorScheme.background,
                     ),
@@ -81,82 +152,125 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Brand Pill Top Row
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(50),
                 color = smile.cardSurface,
                 border = BorderStroke(1.dp, smile.divider),
-                shadowElevation = 6.dp,
-                modifier = Modifier.size(92.dp),
+                shadowElevation = 2.dp,
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Image(
                         painter = painterResource(id = R.drawable.smilesleep_logo),
                         contentDescription = "Smilesleep logo",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Smilesleep",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
+
+            // Bespoke Dreamy Hero Illustration Card
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = smile.blueSoft,
+                border = BorderStroke(1.dp, smile.divider),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_welcome_sleep),
+                        contentDescription = "Peaceful crescent moon resting among soft clouds",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // Soft bottom vignette for harmony with page background
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color(0x28102A5C)),
+                                ),
+                            ),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
 
             Text(
-                text = "Welcome to Smilesleep",
+                text = "Drift off gently,\nwake up smiling",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold,
+                    lineHeight = 34.sp,
                     letterSpacing = (-0.5).sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
-                text = "Sign in with Google to connect securely to live Explore sleep tracks and sync your favorites across devices.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Calming rain, soothing music, smart bedtime timers, and gentle wake-up alarms made for your quietest nights.",
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
 
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = smile.cardSurface,
-                border = BorderStroke(1.dp, smile.divider),
-                shadowElevation = 2.dp,
+            // Compact 3-pill value highlights (purely sleep focused!)
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    AuthBenefitRow(
-                        icon = Icons.Rounded.CloudDone,
-                        title = "Live Cloud Explore Library",
-                        subtitle = "Stream newly published sleep tracks automatically.",
-                        iconBg = smile.blueSoft,
-                        iconTint = primary,
-                    )
-                    AuthBenefitRow(
-                        icon = Icons.Rounded.Favorite,
-                        title = "Synced Personal Favorites",
-                        subtitle = "Keep your favorite sleep tracks backed up securely.",
-                        iconBg = smile.successSoft,
-                        iconTint = smile.successIcon,
-                    )
-                    AuthBenefitRow(
-                        icon = Icons.Rounded.Lock,
-                        title = "Safe & Private by Design",
-                        subtitle = "Zero private keys stored in the app — protected by Google Sign-In.",
-                        iconBg = smile.amberSoft,
-                        iconTint = smile.amberIcon,
-                    )
-                }
+                SleepFeaturePill(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Rain & Audio",
+                    bg = smile.blueSoft,
+                    fg = primary,
+                    modifier = Modifier.weight(1f),
+                )
+                SleepFeaturePill(
+                    icon = Icons.Rounded.Bedtime,
+                    label = "Sleep Timer",
+                    bg = smile.successSoft,
+                    fg = smile.successIcon,
+                    modifier = Modifier.weight(1f),
+                )
+                SleepFeaturePill(
+                    icon = Icons.Rounded.Alarm,
+                    label = "Gentle Alarms",
+                    bg = smile.amberSoft,
+                    fg = smile.amberIcon,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             Spacer(Modifier.height(22.dp))
@@ -168,7 +282,7 @@ fun AuthScreen(
                     border = BorderStroke(1.dp, smile.coralIcon.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 14.dp),
+                        .padding(bottom = 12.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -190,8 +304,54 @@ fun AuthScreen(
                 }
             }
 
-            Button(
+            // Authentic, crisp white outlined Google Sign-In button with Google "G" mark
+            OutlinedButton(
                 onClick = onGoogleSignInClick,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, smile.divider),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFF1F2937),
+                    disabledContainerColor = Color(0xFFF3F4F6),
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("google_sign_in_button"),
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = primary,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Signing in…",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF1F2937),
+                    )
+                } else {
+                    GoogleLogoIcon(size = 21.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Continue with Google",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        ),
+                        color = Color(0xFF1F2937),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Primary inviting Guest Entry button
+            Button(
+                onClick = onContinueAsGuest,
                 enabled = !isLoading,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
@@ -200,80 +360,60 @@ fun AuthScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("google_sign_in_button"),
+                    .height(52.dp)
+                    .testTag("continue_as_guest_button"),
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Connecting…",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Sign in with Google",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
+                Text(
+                    text = "Continue as Guest",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    ),
+                )
             }
 
             Spacer(Modifier.height(12.dp))
 
             Text(
-                text = "Your alarms, offline ambient sounds, and local music stay private on your phone.",
-                style = MaterialTheme.typography.labelSmall,
+                text = "You can sign in anytime later from Settings to unlock extra sounds and stories.",
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
     }
 }
 
 @Composable
-private fun AuthBenefitRow(
+private fun SleepFeaturePill(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
-    iconBg: Color,
-    iconTint: Color,
+    label: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(iconBg),
-            contentAlignment = Alignment.Center,
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(21.dp),
+                tint = fg,
+                modifier = Modifier.size(19.dp),
             )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }

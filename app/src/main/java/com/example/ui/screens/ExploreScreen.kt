@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.PlaybackSnapshot
 import com.example.data.CloudExploreTrack
+import com.example.data.SleepStory
 import com.example.ui.ExploreUiState
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.TrackArtworkThumb
@@ -81,11 +82,19 @@ val EXPLORE_CATEGORIES = listOf(
 @Composable
 fun ExploreScreen(
     exploreState: ExploreUiState,
+    stories: List<SleepStory>,
+    bookmarkedStoryIds: Set<String>,
+    isSignedIn: Boolean,
+    activeSection: Int,
+    onSelectSection: (Int) -> Unit,
     playback: PlaybackSnapshot,
+    onSignInClick: () -> Unit,
     onRefresh: () -> Unit,
     onPlayTrack: (CloudExploreTrack) -> Unit,
     onDownloadOffline: (CloudExploreTrack) -> Unit,
     onToggleFavorite: (CloudExploreTrack) -> Unit,
+    onOpenStory: (SleepStory) -> Unit,
+    onToggleStoryBookmark: (SleepStory) -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -125,11 +134,54 @@ fun ExploreScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp),
+        ) {
+            // Segmented Switch: Audio Tracks | Nightly Reads
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("Audio Tracks", "Nightly Reads").forEachIndexed { idx, label ->
+                    val selected = activeSection == idx
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) primary else smile.mutedPill,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectSection(idx) }
+                            .testTag("explore_section_tab_$idx"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeSection == 1) {
+                NightlyFeedContent(
+                    stories = stories,
+                    bookmarkedIds = bookmarkedStoryIds,
+                    isSignedIn = isSignedIn,
+                    onSignInClick = onSignInClick,
+                    onOpenStory = onOpenStory,
+                    onToggleBookmark = onToggleStoryBookmark,
+                )
+            } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Header
@@ -147,31 +199,99 @@ fun ExploreScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "Ready-to-play sleep tracks from cloud",
+                            text = "Curated calming tracks for deep sleep",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = smile.mutedPill,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !exploreState.isLoading) { onRefresh() }
-                            .testTag("explore_refresh_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh Explore songs",
-                                tint = primary,
-                                modifier = Modifier.size(22.dp),
-                            )
+                    if (isSignedIn) {
+                        Surface(
+                            shape = CircleShape,
+                            color = smile.mutedPill,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = !exploreState.isLoading) { onRefresh() }
+                                .testTag("explore_refresh_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh Explore songs",
+                                    tint = primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            // Friendly Guest Sign-In Card when not signed in
+            if (!isSignedIn) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(1.dp, smile.divider),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(smile.blueSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Explore,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "Unlock More Sleep Audio",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Sign in with Google to stream new sleep tracks and save favorites. You can always enjoy Nightly Reads, offline rain sounds, and your own music as a guest.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = onSignInClick,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, smile.divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color(0xFF1F2937),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                            ) {
+                                GoogleLogoIcon(size = 19.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Continue with Google", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            } else {
 
             // Search bar
             item {
@@ -219,7 +339,7 @@ fun ExploreScreen(
                 }
             }
 
-            // States: Skeleton Loading | Unconfigured | Error | Empty | Populated
+            // States: Skeleton Loading | Error | Empty | Populated
             when {
                 exploreState.isLoading -> {
                     item { FeaturedSkeletonCard(modifier = Modifier.padding(horizontal = 16.dp)) }
@@ -313,6 +433,9 @@ fun ExploreScreen(
                         )
                     }
                 }
+            }
+            }
+        }
             }
         }
     }

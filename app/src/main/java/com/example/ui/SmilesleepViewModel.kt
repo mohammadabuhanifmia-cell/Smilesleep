@@ -22,7 +22,9 @@ import com.example.data.DownloadState
 import com.example.data.LoopMode
 import com.example.data.MixPresetEntity
 import com.example.data.NotificationTarget
+import com.example.data.STARTER_SLEEP_STORIES
 import com.example.data.SleepSessionLogEntity
+import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
 import com.example.data.UserPreferences
@@ -74,6 +76,13 @@ data class AdminUploadUiState(
     val publishedTrack: CloudExploreTrack? = null,
 )
 
+data class AdminStoryUiState(
+    val isPublishing: Boolean = false,
+    val statusText: String = "",
+    val error: String? = null,
+    val publishedStory: SleepStory? = null,
+)
+
 class SmilesleepViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as SmilesleepApplication
     private val repo = app.repository
@@ -113,17 +122,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _exploreState = MutableStateFlow(
         ExploreUiState(
-            isLoading = true,
+            isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
         ),
     )
     val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
+
+    private val _cloudStories = MutableStateFlow<List<SleepStory>>(emptyList())
+    val cloudStories: StateFlow<List<SleepStory>> = _cloudStories.asStateFlow()
+
+    private val _allStories = MutableStateFlow<List<SleepStory>>(STARTER_SLEEP_STORIES)
+    val allStories: StateFlow<List<SleepStory>> = _allStories.asStateFlow()
 
     private val _isAdminUser = MutableStateFlow(false)
     val isAdminUser: StateFlow<Boolean> = _isAdminUser.asStateFlow()
 
     private val _adminUploadState = MutableStateFlow(AdminUploadUiState())
     val adminUploadState: StateFlow<AdminUploadUiState> = _adminUploadState.asStateFlow()
+
+    private val _adminStoryState = MutableStateFlow(AdminStoryUiState())
+    val adminStoryState: StateFlow<AdminStoryUiState> = _adminStoryState.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -136,6 +154,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private var exploreListenerJob: Job? = null
     private var favoritesListenerJob: Job? = null
+    private var storiesListenerJob: Job? = null
     private var activeCloudUid: String? = null
 
     init {
@@ -725,19 +744,133 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 _exploreState.value = _exploreState.value.copy(favoriteIds = favIds)
             }
         }
+
+        storiesListenerJob = viewModelScope.launch {
+            repo.observeSleepStories().collect { result ->
+                result.onSuccess { remoteList ->
+                    _cloudStories.value = remoteList
+                    _allStories.value = remoteList + STARTER_SLEEP_STORIES
+                    _exploreState.value = _exploreState.value.copy(
+                        stats = _exploreState.value.stats.copy(storyCount = remoteList.size),
+                    )
+                    // Notify listeners automatically whenever a brand new Nightly post arrives
+                    val latest = remoteList.maxByOrNull { it.createdAt }
+                    if (latest != null) {
+                        val lastSeen = repo.preferencesFlow.first().lastSeenStoryMs
+                        if (lastSeen == 0L) {
+                            repo.setLastSeenStoryMs(latest.createdAt)
+                        } else if (latest.createdAt > lastSeen) {
+                            repo.setLastSeenStoryMs(latest.createdAt)
+                            val nTitle = "New Nightly Read: ${latest.title}"
+                            val nBody = latest.subtitle.ifBlank { "${latest.category} • Tap to read now." }
+                            repo.insertNotification(
+                                AppNotificationEntity(
+                                    title = nTitle,
+                                    body = nBody,
+                                    type = "NIGHTLY_NEW",
+                                    targetScreen = NotificationTarget.NIGHTLY.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8300 + (latest.id.hashCode() and 0xFF),
+                                title = nTitle,
+                                body = nBody,
+                                target = NotificationTarget.NIGHTLY,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun detachCloudListeners() {
         exploreListenerJob?.cancel()
         favoritesListenerJob?.cancel()
+        storiesListenerJob?.cancel()
         exploreListenerJob = null
         favoritesListenerJob = null
+        storiesListenerJob = null
         activeCloudUid = null
         _isAdminUser.value = false
+        _cloudStories.value = emptyList()
+        _allStories.value = STARTER_SLEEP_STORIES
         _exploreState.value = ExploreUiState(
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
         )
+    }
+
+    fun toggleStoryBookmark(story: SleepStory) {
+        viewModelScope.launch {
+            repo.toggleBookmarkedStoryId(story.id)
+        }
+    }
+
+    fun clearAdminStoryState() {
+        _adminStoryState.value = AdminStoryUiState()
+    }
+
+    fun adminPublishStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        coverImageUrl: String?,
+        readMinutes: Int,
+    ) {
+        viewModelScope.launch {
+            _adminStoryState.value = AdminStoryUiState(
+                isPublishing = true,
+                statusText = "Publishing Nightly read…",
+            )
+            val result = try {
+                repo.publishSleepStory(
+                    title = title,
+                    subtitle = subtitle,
+                    body = body,
+                    category = category,
+                    authorName = authorName,
+                    coverImageUrl = coverImageUrl,
+                    readMinutes = readMinutes,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+
+            result.onSuccess { published ->
+                _adminStoryState.value = AdminStoryUiState(
+                    isPublishing = false,
+                    statusText = "Published & notified listeners!",
+                    publishedStory = published,
+                )
+                showMessage("Published \"${published.title}\" to Nightly")
+            }.onFailure { err ->
+                _adminStoryState.value = AdminStoryUiState(
+                    isPublishing = false,
+                    error = err.message ?: "Could not publish story.",
+                )
+            }
+        }
+    }
+
+    fun adminDeleteStory(story: SleepStory) {
+        if (story.isBundledStarter) {
+            showMessage("Starter guides are built into the app.")
+            return
+        }
+        viewModelScope.launch {
+            val res = repo.deleteSleepStory(story.id)
+            res.onSuccess {
+                showMessage("Removed \"${story.title}\" from Nightly")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not delete story")
+            }
+        }
     }
 
     fun refreshExploreTracks() {

@@ -116,3 +116,38 @@ interface NotificationDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface ScheduledAiTaskDao {
+    @Query("SELECT * FROM scheduled_ai_tasks ORDER BY CASE WHEN status = 'ACTIVE' THEN 0 ELSE 1 END, scheduledAtMs ASC")
+    fun observeAll(): Flow<List<ScheduledAiTaskEntity>>
+
+    @Query("SELECT * FROM scheduled_ai_tasks WHERE status = 'ACTIVE' ORDER BY scheduledAtMs ASC")
+    suspend fun getActiveTasks(): List<ScheduledAiTaskEntity>
+
+    @Query("SELECT * FROM scheduled_ai_tasks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ScheduledAiTaskEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(task: ScheduledAiTaskEntity): Long
+
+    @Update
+    suspend fun update(task: ScheduledAiTaskEntity)
+
+    @Delete
+    suspend fun delete(task: ScheduledAiTaskEntity)
+
+    @Query("UPDATE scheduled_ai_tasks SET status = :status, lastRunAtMs = :lastRunAtMs WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, lastRunAtMs: Long)
+}
+
+@Dao
+interface AiChatMessageDao {
+    @Query("SELECT * FROM ai_chat_messages ORDER BY createdAt ASC, id ASC LIMIT 120")
+    fun observeAll(): Flow<List<AiChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(message: AiChatMessageEntity): Long
+
+    @Query("DELETE FROM ai_chat_messages")
+    suspend fun clearAll()
+}

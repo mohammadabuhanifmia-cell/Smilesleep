@@ -82,6 +82,41 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function hasValidOptionalMediaUrl(d) {
+      return !('mediaUrl' in d) || isHttpsUrl(d.mediaUrl);
+    }
+
+    function hasValidOptionalNote(d) {
+      return !('note' in d) || (d.note is string && d.note.size() <= 500);
+    }
+
+    function hasValidOptionalAdminMessage(d) {
+      return !('adminMessage' in d) || (d.adminMessage is string && d.adminMessage.size() <= 300);
+    }
+
+    function isValidRecKind(kind) {
+      return kind in ['Song', 'Sleep Sound', 'Ringtone', 'YouTube Link'];
+    }
+
+    function isValidRecStatus(status) {
+      return status in ['pending', 'approved', 'declined'];
+    }
+
+    function isValidMusicRecommendation(d) {
+      return d.keys().hasAll(['title', 'kind', 'submittedByUid', 'submittedByName', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'kind', 'mediaUrl', 'note', 'submittedByUid', 'submittedByName', 'status', 'adminMessage', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.kind is string && isValidRecKind(d.kind)
+        && hasValidOptionalMediaUrl(d)
+        && hasValidOptionalNote(d)
+        && hasValidOptionalAdminMessage(d)
+        && d.submittedByUid is string && d.submittedByUid.size() >= 1 && d.submittedByUid.size() <= 128
+        && d.submittedByName is string && d.submittedByName.size() >= 1 && d.submittedByName.size() <= 100
+        && d.status is string && isValidRecStatus(d.status)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
     function isValidExploreTrack(d) {
       return d.keys().hasAll(['title', 'artist', 'category', 'audioUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
@@ -162,6 +197,28 @@ service cloud.firestore {
           'title', 'subtitle', 'body', 'category', 'authorName', 'coverImageUrl', 'readMinutes', 'updatedAt'
         ]);
       allow delete: if isAdmin();
+    }
+
+    // Music / Song / Ringtone Recommendations: users submit & track their own; admins review & approve.
+    match /music_recommendations/{recId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(recId)
+        && isValidMusicRecommendation(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminMessage' in incoming())
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(recId)
+        && isValidMusicRecommendation(incoming())
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
+      allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
     }
 
     // Per-user private profile & synced favorites

@@ -103,9 +103,19 @@ jobs:
             }
             echo "Verified app/google-services.json and debug.keystore — full Firebase Auth + Firestore enabled!"
           fi
+
+          # Inject GROQ_API_KEY into .env for Smilesleep AI if configured as a GitHub Secret
+          if [ -n "${GROQ_API_KEY:-}" ]; then
+            CLEAN_GROQ_KEY=$(printf '%s' "$GROQ_API_KEY" | tr -d '\r\n"' | sed 's/^ *//;s/ *$//')
+            printf 'GROQ_API_KEY="%s"\n' "$CLEAN_GROQ_KEY" > "$PROJECT_DIR/.env"
+            echo "Injected GROQ_API_KEY from GitHub Secrets for Smilesleep AI."
+          else
+            echo "::warning::GROQ_API_KEY secret not set — Smilesleep AI will prompt to configure the key until you add GROQ_API_KEY in GitHub Secrets."
+          fi
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
 
       - name: Build Debug APK
         working-directory: ${{ steps.prep.outputs.project_dir }}

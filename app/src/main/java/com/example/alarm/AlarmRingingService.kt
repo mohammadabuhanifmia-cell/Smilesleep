@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -45,6 +47,8 @@ class AlarmRingingService : Service() {
     private var chimeTrack: AudioTrack? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var vibrator: Vibrator? = null
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
 
     private var currentAlarmId: Long = -1L
     private var currentLabel: String = "Wake Up"
@@ -68,6 +72,7 @@ class AlarmRingingService : Service() {
             @Suppress("DEPRECATION")
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,16 +102,25 @@ class AlarmRingingService : Service() {
                 currentSnoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
                 currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
 
-                // Gently stop sleep audio when alarm fires
+                // Immediately stop sleep audio & grab exclusive alarm audio focus
                 PlaybackBridge.dispatch(PlaybackCommand.StopAll)
+                requestAlarmAudioFocus()
 
                 wakeLock?.acquire(10 * 60 * 1000L)
                 val notif = buildNotification()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } else {
-                    startForeground(NOTIF_ID, notif)
+                val fgOk = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                    } else {
+                        startForeground(NOTIF_ID, notif)
+                    }
+                    true
+                }.getOrDefault(false)
+                if (!fgOk) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    runCatching { nm.notify(NOTIF_ID, notif) }
                 }
+
                 startAlarmSound()
                 if (currentVibrate) startVibration()
 
@@ -249,8 +263,44 @@ class AlarmRingingService : Service() {
         runCatching { vibrator?.cancel() }
     }
 
+    private fun requestAlarmAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            }
+        }
+    }
+
+    private fun abandonAlarmAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        }
+    }
+
     private fun stopRingingAndSelf() {
         stopAudioOnly()
+        abandonAlarmAudioFocus()
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

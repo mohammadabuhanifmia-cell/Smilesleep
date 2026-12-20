@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.UserPreferences
@@ -73,6 +76,7 @@ import com.example.util.FormatUtils
 import com.example.util.PermissionStatusSummary
 import com.example.util.PrayerTimeCalculator
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
@@ -186,58 +190,77 @@ fun SettingsScreen(
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(smile.blueSoft),
-                                contentAlignment = Alignment.Center,
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountCircle,
-                                    contentDescription = "Signed in Google account",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.blueSoft),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Smilesleep Listener",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = "Signed in Google account",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp),
                                     )
-                                    if (isAdminUser) {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = smile.successSoft,
-                                        ) {
-                                            Text(
-                                                text = "ADMIN",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = smile.successIcon,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Smilesleep Listener",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (isAdminUser) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = smile.successSoft,
+                                            ) {
+                                                Text(
+                                                    text = "ADMIN",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = smile.successIcon,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
                                         }
                                     }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = userEmail ?: "Signed in with Google",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    text = userEmail ?: "Signed in with Google",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
-                            TextButton(
+                            androidx.compose.material3.OutlinedButton(
                                 onClick = onSignOut,
-                                modifier = Modifier.testTag("settings_sign_out_button"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, smile.coralIcon.copy(alpha = 0.35f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = smile.coralSoft.copy(alpha = 0.45f),
+                                    contentColor = smile.coralIcon,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_sign_out_button"),
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Logout,
@@ -245,8 +268,14 @@ fun SettingsScreen(
                                     tint = smile.coralIcon,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Sign Out", color = smile.coralIcon, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Sign Out",
+                                    color = smile.coralIcon,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }
@@ -326,17 +355,24 @@ fun SettingsScreen(
                         )
                     }
                     if (preferences.bedtimeReminderEnabled) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(21 to 30, 22 to 0, 22 to 30, 23 to 0).forEach { (h, m) ->
+                                val label = FormatUtils.formatAlarmTime(h, m).removePrefix("0")
                                 FilterChip(
                                     selected = preferences.bedtimeHour == h && preferences.bedtimeMinute == m,
                                     onClick = { onSetBedtimeTime(h, m) },
-                                    label = { Text(FormatUtils.formatAlarmTime(h, m).replace(" PM", "p")) },
-                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -426,15 +462,22 @@ fun SettingsScreen(
                         Text("Default timer length", style = MaterialTheme.typography.titleSmall)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf(15, 30, 45, 60, 90).forEach { min ->
                             FilterChip(
                                 selected = preferences.defaultTimerMinutes == min,
                                 onClick = { onSetDefaultTimerMinutes(min) },
-                                label = { Text("${min}m") },
+                                label = {
+                                    Text(
+                                        text = "${min}m",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
                             )
                         }
                     }
@@ -677,6 +720,8 @@ private fun ThemeOptionChip(
                 ),
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

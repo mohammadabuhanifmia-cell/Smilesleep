@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,25 +24,36 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +73,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.PlaybackSnapshot
 import com.example.data.CloudExploreTrack
+import com.example.data.MusicRecommendation
+import com.example.data.RECOMMENDATION_KINDS
 import com.example.data.SleepStory
+import com.example.data.firebase.FirestoreExploreRepository
 import com.example.ui.ExploreUiState
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.TrackArtworkThumb
@@ -79,11 +95,13 @@ val EXPLORE_CATEGORIES = listOf(
     "White Noise",
 )
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExploreScreen(
     exploreState: ExploreUiState,
     stories: List<SleepStory>,
     bookmarkedStoryIds: Set<String>,
+    myRecommendations: List<MusicRecommendation> = emptyList(),
     isSignedIn: Boolean,
     activeSection: Int,
     onSelectSection: (Int) -> Unit,
@@ -95,12 +113,14 @@ fun ExploreScreen(
     onToggleFavorite: (CloudExploreTrack) -> Unit,
     onOpenStory: (SleepStory) -> Unit,
     onToggleStoryBookmark: (SleepStory) -> Unit,
+    onSubmitRecommendation: (title: String, kind: String, mediaUrl: String?, note: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _ -> },
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var isSearchSettling by remember { mutableStateOf(false) }
+    var showRecommendSheet by remember { mutableStateOf(false) }
 
     // Subtle skeleton pulse when filtering/searching so UI feels alive and responsive
     LaunchedEffect(searchQuery) {
@@ -225,6 +245,22 @@ fun ExploreScreen(
                         }
                     }
                 }
+            }
+
+            // Music / Song / Ringtone Recommendation Banner
+            item {
+                MusicRecommendationBannerCard(
+                    myRecommendations = myRecommendations,
+                    isSignedIn = isSignedIn,
+                    onAddClick = {
+                        if (isSignedIn) {
+                            showRecommendSheet = true
+                        } else {
+                            onSignInClick()
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
 
             // Friendly Guest Sign-In Card when not signed in
@@ -436,6 +472,406 @@ fun ExploreScreen(
             }
             }
         }
+            }
+        }
+    }
+
+    if (showRecommendSheet) {
+        RecommendationSubmissionSheet(
+            myRecommendations = myRecommendations,
+            onSubmit = onSubmitRecommendation,
+            onDismiss = { showRecommendSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MusicRecommendationBannerCard(
+    myRecommendations: List<MusicRecommendation>,
+    isSignedIn: Boolean,
+    onAddClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val approvedCount = remember(myRecommendations) { myRecommendations.count { it.status == "approved" } }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = smile.cardSurface,
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onAddClick() }
+            .testTag("explore_recommend_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(smile.blueSoft.copy(alpha = 0.85f), smile.cardSurface),
+                    ),
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LibraryMusic,
+                        contentDescription = "Recommend music",
+                        tint = primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Have a recommendation?",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Suggest a song, sleep sound, ringtone, or YouTube link",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (myRecommendations.isNotEmpty()) {
+                    Text(
+                        text = if (approvedCount > 0) {
+                            "${myRecommendations.size} sent • $approvedCount approved"
+                        } else {
+                            "${myRecommendations.size} request(s) sent"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (approvedCount > 0) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text(
+                        text = if (isSignedIn) "Get notified if approved" else "Sign in to send a request",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onAddClick,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("explore_add_recommendation_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RecommendationSubmissionSheet(
+    myRecommendations: List<MusicRecommendation>,
+    onSubmit: (title: String, kind: String, mediaUrl: String?, note: String?, onDone: (Boolean, String) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var title by remember { mutableStateOf("") }
+    var selectedKind by remember { mutableStateOf(RECOMMENDATION_KINDS.first()) }
+    var mediaUrl by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackSuccess by remember { mutableStateOf(false) }
+
+    val urlIsValid = mediaUrl.isBlank() || FirestoreExploreRepository.isValidHttpsUrl(mediaUrl.trim())
+    val canSubmit = !isSubmitting && title.trim().length >= 2 && urlIsValid
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = smile.cardSurface,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(smile.blueSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Recommend Music or Sound",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "We'll thank & notify you if we approve it!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (feedbackMessage != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (feedbackSuccess) smile.successSoft else smile.coralSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (feedbackSuccess) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = smile.successIcon, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = feedbackMessage ?: "",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (feedbackSuccess) smile.successIcon else smile.coralIcon,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Song, Sound, or Ringtone Name *") },
+                    placeholder = { Text("e.g., Soft Midnight Piano Rain") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("recommend_title_input"),
+                )
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Type",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RECOMMENDATION_KINDS.forEach { kind ->
+                            FilterChip(
+                                selected = selectedKind == kind,
+                                onClick = { selectedKind = kind },
+                                label = {
+                                    Text(
+                                        text = kind,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = mediaUrl,
+                    onValueChange = { mediaUrl = it },
+                    label = { Text("YouTube or Helpful Link (optional)") },
+                    placeholder = { Text("https://youtu.be/...") },
+                    leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    isError = !urlIsValid,
+                    supportingText = if (!urlIsValid) {
+                        { Text("Please enter a valid https:// link.") }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth().testTag("recommend_url_input"),
+                )
+            }
+
+            item {
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Why you love it (optional)") },
+                    placeholder = { Text("Great for drifting off gently…") },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            item {
+                Button(
+                    onClick = {
+                        isSubmitting = true
+                        feedbackMessage = null
+                        onSubmit(
+                            title.trim(),
+                            selectedKind,
+                            mediaUrl.trim().takeIf { it.isNotBlank() },
+                            note.trim().takeIf { it.isNotBlank() },
+                        ) { ok, msg ->
+                            isSubmitting = false
+                            feedbackSuccess = ok
+                            feedbackMessage = msg
+                            if (ok) {
+                                title = ""
+                                mediaUrl = ""
+                                note = ""
+                            }
+                        }
+                    },
+                    enabled = canSubmit,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("recommend_submit_button"),
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Send Recommendation", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (myRecommendations.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Your Requests (${myRecommendations.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                items(myRecommendations.take(10), key = { it.id }) { rec ->
+                    val (badgeText, badgeBg, badgeFg) = when (rec.status.lowercase()) {
+                        "approved" -> Triple("Approved", smile.successSoft, smile.successIcon)
+                        "declined" -> Triple("Reviewed", smile.mutedPill, MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> Triple("Pending", smile.amberSoft, smile.amberIcon)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        border = BorderStroke(1.dp, smile.divider),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = rec.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Surface(shape = RoundedCornerShape(50), color = badgeBg) {
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = rec.kind,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (!rec.adminMessage.isNullOrBlank()) {
+                                Text(
+                                    text = rec.adminMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (rec.status == "approved") smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -33,6 +33,7 @@ data class UserPreferences(
     val fajrReminderEnabled: Boolean = true,
     val lastSeenStoryMs: Long = 0L,
     val bookmarkedStoryIds: Set<String> = emptySet(),
+    val notifiedApprovedRecIds: Set<String> = emptySet(),
 )
 
 class PreferencesStore(private val context: Context) {
@@ -56,6 +57,7 @@ class PreferencesStore(private val context: Context) {
         val FAJR_REMINDER_ENABLED = booleanPreferencesKey("fajr_reminder_enabled")
         val LAST_SEEN_STORY_MS = longPreferencesKey("last_seen_story_ms")
         val BOOKMARKED_STORY_IDS = stringPreferencesKey("bookmarked_story_ids")
+        val NOTIFIED_APPROVED_REC_IDS = stringPreferencesKey("notified_approved_rec_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -82,6 +84,11 @@ class PreferencesStore(private val context: Context) {
             fajrReminderEnabled = prefs[Keys.FAJR_REMINDER_ENABLED] ?: true,
             lastSeenStoryMs = prefs[Keys.LAST_SEEN_STORY_MS] ?: 0L,
             bookmarkedStoryIds = prefs[Keys.BOOKMARKED_STORY_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            notifiedApprovedRecIds = prefs[Keys.NOTIFIED_APPROVED_REC_IDS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
@@ -167,4 +174,17 @@ class PreferencesStore(private val context: Context) {
             prefs[Keys.BOOKMARKED_STORY_IDS] = current.joinToString(",")
         }
     }
+
+    suspend fun markRecommendationNotified(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_APPROVED_REC_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.NOTIFIED_APPROVED_REC_IDS] = current.joinToString(",")
+        }
+    }
 }
+

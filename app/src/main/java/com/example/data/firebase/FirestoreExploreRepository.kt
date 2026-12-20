@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.CloudExploreTrack
+import com.example.data.MusicRecommendation
 import com.example.data.SleepStory
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -120,8 +121,16 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_ADMINS = "admins"
         const val COLLECTION_EXPLORE = "explore_tracks"
         const val COLLECTION_STORIES = "sleep_stories"
+        const val COLLECTION_RECOMMENDATIONS = "music_recommendations"
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_FAVORITES = "favorites"
+
+        val ALLOWED_REC_KINDS = listOf(
+            "Song",
+            "Sleep Sound",
+            "Ringtone",
+            "YouTube Link",
+        )
 
         val ALLOWED_CATEGORIES = listOf(
             "Sleep Music",
@@ -504,4 +513,154 @@ class FirestoreExploreRepository(context: Context) {
         val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_STORIES/$storyId")
         Result.failure(Exception(msg, e))
     }
+
+    // --- User Music / Song / Ringtone Recommendations ---
+
+    private fun DocumentSnapshot.toRecommendationOrNull(): MusicRecommendation? {
+        val title = getString("title")?.takeIf { it.isNotBlank() } ?: return null
+        val kind = getString("kind") ?: "Song"
+        val submittedByUid = getString("submittedByUid") ?: return null
+        val submittedByName = getString("submittedByName") ?: "Listener"
+        val status = getString("status") ?: "pending"
+        val mediaUrl = getString("mediaUrl")?.takeIf { it.isNotBlank() }
+        val note = getString("note")?.takeIf { it.isNotBlank() }
+        val adminMessage = getString("adminMessage")?.takeIf { it.isNotBlank() }
+        val createdAtMs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: System.currentTimeMillis()
+        val updatedAtMs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: createdAtMs
+        return MusicRecommendation(
+            id = id,
+            title = title,
+            kind = kind,
+            mediaUrl = mediaUrl,
+            note = note,
+            submittedByUid = submittedByUid,
+            submittedByName = submittedByName,
+            status = status,
+            adminMessage = adminMessage,
+            createdAt = createdAtMs,
+            updatedAt = updatedAtMs,
+        )
+    }
+
+    fun observeMyRecommendations(userId: String): Flow<Result<List<MusicRecommendation>>> =
+        db.collection(COLLECTION_RECOMMENDATIONS)
+            .whereEqualTo("submittedByUid", userId)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents
+                    .mapNotNull { it.toRecommendationOrNull() }
+                    .sortedByDescending { it.createdAt }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_RECOMMENDATIONS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    fun observeAllRecommendations(): Flow<Result<List<MusicRecommendation>>> =
+        db.collection(COLLECTION_RECOMMENDATIONS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents.mapNotNull { it.toRecommendationOrNull() }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_RECOMMENDATIONS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    suspend fun submitRecommendation(
+        title: String,
+        kind: String,
+        mediaUrl: String?,
+        note: String?,
+        submittedByName: String,
+    ): Result<MusicRecommendation> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim()
+        val cleanKind = if (kind in ALLOWED_REC_KINDS) kind else ALLOWED_REC_KINDS.first()
+        val cleanUrl = mediaUrl?.trim()?.takeIf { it.isNotBlank() }
+        val cleanNote = note?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+        val cleanName = submittedByName.trim().ifBlank { "Smilesleep Listener" }.take(100)
+
+        require(cleanTitle.length in 1..160) { "Please enter a name for the song, sound, or ringtone." }
+        if (cleanUrl != null) {
+            require(isValidHttpsUrl(cleanUrl)) { "Helpful link must start with https://" }
+        }
+
+        val docId = "rec_${System.currentTimeMillis()}_${(uid.hashCode() and 0xFFFF)}"
+        val payload = hashMapOf<String, Any?>(
+            "title" to cleanTitle,
+            "kind" to cleanKind,
+            "mediaUrl" to cleanUrl,
+            "note" to cleanNote,
+            "submittedByUid" to uid,
+            "submittedByName" to cleanName,
+            "status" to "pending",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }
+
+        db.collection(COLLECTION_RECOMMENDATIONS).document(docId).set(payload).await()
+        Result.success(
+            MusicRecommendation(
+                id = docId,
+                title = cleanTitle,
+                kind = cleanKind,
+                mediaUrl = cleanUrl,
+                note = cleanNote,
+                submittedByUid = uid,
+                submittedByName = cleanName,
+                status = "pending",
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.CREATE, COLLECTION_RECOMMENDATIONS)
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun reviewRecommendation(
+        recId: String,
+        status: String,
+        adminMessage: String?,
+    ): Result<Unit> = try {
+        requireUid()
+        val safeStatus = if (status in listOf("pending", "approved", "declined")) status else "approved"
+        val cleanMsg = adminMessage?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+        val updates = hashMapOf<String, Any>(
+            "status" to safeStatus,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (cleanMsg != null) {
+            updates["adminMessage"] = cleanMsg
+        }
+        db.collection(COLLECTION_RECOMMENDATIONS).document(recId).update(updates).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_RECOMMENDATIONS/$recId")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun deleteRecommendation(recId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_RECOMMENDATIONS).document(recId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_RECOMMENDATIONS/$recId")
+        Result.failure(Exception(msg, e))
+    }
 }
+

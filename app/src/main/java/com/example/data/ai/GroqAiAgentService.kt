@@ -1,0 +1,259 @@
+package com.example.data.ai
+
+import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+data class AiToolAction(
+    val name: String,
+    val args: JSONObject,
+)
+
+data class AiAgentResponse(
+    val content: String,
+    val reasoning: String? = null,
+    val toolActions: List<AiToolAction> = emptyList(),
+)
+
+/**
+ * Clean OkHttp client calling Groq's OpenAI-compatible chat completions API
+ * using BuildConfig.GROQ_API_KEY (injected via .env / Secrets Gradle Plugin).
+ * Zero API keys are hardcoded in source code.
+ */
+class GroqAiAgentService {
+    companion object {
+        const val ENDPOINT_URL = "https://api.groq.com/openai/v1/chat/completions"
+        const val MODEL_ID = "openai/gpt-oss-120b"
+    }
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    val isConfigured: Boolean
+        get() = BuildConfig.GROQ_API_KEY.isNotBlank()
+
+    suspend fun sendAgentMessage(
+        userMessage: String,
+        history: List<Pair<String, String>>,
+        appContextSummary: String,
+    ): Result<AiAgentResponse> = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GROQ_API_KEY.trim()
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "GROQ_API_KEY is not configured yet. Add GROQ_API_KEY in AI Studio Secrets (or GitHub Actions Secrets) and rebuild the APK.",
+                ),
+            )
+        }
+
+        val nowText = SimpleDateFormat("EEEE, MMM d, yyyy h:mm a", Locale.getDefault()).format(Date())
+
+        val systemPrompt = """
+            You are Smilesleep AI, a calm, helpful, intelligent sleep companion and hands-free app agent inside the Smilesleep Android app.
+            Current device local time: $nowText.
+
+            Live Smilesleep app state:
+            $appContextSummary
+
+            You can help users sleep better, answer questions about their latest Nightly Reads stories, Explore songs, local tracks, alarms, and perform REAL actions using tool calls!
+            Available tools:
+            - play_ambient_sound: start/adjust built-in sleep audio (sound_id: rain, storm, brown, pink, white, ocean, fan, fireplace; level: 0.1..1.0)
+            - play_track: search local library and Explore songs and play a match (query: string)
+            - stop_or_pause_audio: control playback (command: pause, resume, stop)
+            - start_sleep_timer: start fade-out sleep timer (minutes: 1..240)
+            - set_alarm: create & schedule a real exact wake-up alarm (hour: 0..23, minute: 0..59, label: string)
+            - schedule_task: schedule a cron-like task for a future time (title, description, action_type in [PLAY_AMBIENT, STOP_AUDIO, START_TIMER, SET_ALARM, REMINDER], action_payload JSON string, delay_minutes OR target_hour & target_minute, repeat_daily: bool)
+
+            Always respond warmly, clearly, and concisely in plain text (avoid raw JSON in your reply text).
+            When you perform or schedule an action, confirm clearly when it runs and what it does.
+        """.trimIndent()
+
+        try {
+            val messages = JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", systemPrompt))
+                history.takeLast(10).forEach { (role, text) ->
+                    put(JSONObject().put("role", role).put("content", text))
+                }
+                put(JSONObject().put("role", "user").put("content", userMessage))
+            }
+
+            val bodyJson = JSONObject().apply {
+                put("model", MODEL_ID)
+                put("messages", messages)
+                put("temperature", 0.5)
+                put("max_tokens", 1200)
+                put("tools", buildToolsSchema())
+                put("tool_choice", "auto")
+            }
+
+            val request = Request.Builder()
+                .url(ENDPOINT_URL)
+                .header("Authorization", "Bearer $apiKey")
+                .header("Content-Type", "application/json")
+                .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching {
+                        JSONObject(raw).optJSONObject("error")?.optString("message")
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        ?: "AI service returned HTTP ${resp.code}"
+                    return@withContext Result.failure(Exception(errMsg))
+                }
+
+                val root = JSONObject(raw)
+                val messageObj = root.optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?: return@withContext Result.failure(Exception("AI returned an empty response."))
+
+                val rawReasoning = messageObj.optString("reasoning", "")
+                    .ifBlank { messageObj.optString("reasoning_content", "") }
+                    .trim()
+                val rawContent = messageObj.optString("content", "").trim()
+
+                // Also extract <think>...</think> blocks if model emits inline tags
+                val thinkRegex = Regex("(?s)<think>(.*?)</think>")
+                val thinkMatches = thinkRegex.findAll(rawContent).map { it.groupValues[1].trim() }.toList()
+                val cleanedContent = rawContent.replace(thinkRegex, "").trim()
+                val combinedReasoning = listOfNotNull(
+                    rawReasoning.takeIf { it.isNotBlank() },
+                    thinkMatches.joinToString("\n\n").takeIf { it.isNotBlank() },
+                ).joinToString("\n\n").takeIf { it.isNotBlank() }
+
+                val actions = mutableListOf<AiToolAction>()
+                val toolCalls = messageObj.optJSONArray("tool_calls")
+                if (toolCalls != null) {
+                    for (i in 0 until toolCalls.length()) {
+                        val fn = toolCalls.optJSONObject(i)?.optJSONObject("function") ?: continue
+                        val name = fn.optString("name", "").trim()
+                        val argStr = fn.optString("arguments", "{}").ifBlank { "{}" }
+                        val args = runCatching { JSONObject(argStr) }.getOrDefault(JSONObject())
+                        if (name.isNotBlank()) actions += AiToolAction(name = name, args = args)
+                    }
+                }
+
+                val finalReply = cleanedContent.ifBlank {
+                    if (actions.isNotEmpty()) {
+                        "All set! I've handled that for you inside Smilesleep."
+                    } else {
+                        "I'm here and ready to help you relax, play sounds, set alarms, or schedule sleep tasks."
+                    }
+                }
+
+                Result.success(
+                    AiAgentResponse(
+                        content = finalReply,
+                        reasoning = combinedReasoning,
+                        toolActions = actions,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Could not reach Smilesleep AI. Check your internet connection."))
+        }
+    }
+
+    private fun buildToolsSchema(): JSONArray = JSONArray().apply {
+        put(
+            toolDef(
+                name = "play_ambient_sound",
+                description = "Start or adjust a built-in Smilesleep ambient sleep sound.",
+                properties = JSONObject()
+                    .put("sound_id", JSONObject().put("type", "string").put("description", "One of: rain, storm, brown, pink, white, ocean, fan, fireplace"))
+                    .put("level", JSONObject().put("type", "number").put("description", "Volume 0.1 to 1.0")),
+                required = listOf("sound_id"),
+            ),
+        )
+        put(
+            toolDef(
+                name = "play_track",
+                description = "Search the user's library and Explore songs by name or artist and play the best match.",
+                properties = JSONObject()
+                    .put("query", JSONObject().put("type", "string").put("description", "Song title, artist, or mood keyword")),
+                required = listOf("query"),
+            ),
+        )
+        put(
+            toolDef(
+                name = "stop_or_pause_audio",
+                description = "Pause, resume, or stop currently playing Smilesleep audio.",
+                properties = JSONObject()
+                    .put("command", JSONObject().put("type", "string").put("description", "One of: pause, resume, stop")),
+                required = listOf("command"),
+            ),
+        )
+        put(
+            toolDef(
+                name = "start_sleep_timer",
+                description = "Start a gentle fade-out sleep timer in minutes.",
+                properties = JSONObject()
+                    .put("minutes", JSONObject().put("type", "integer").put("description", "Timer length in minutes (1-240)")),
+                required = listOf("minutes"),
+            ),
+        )
+        put(
+            toolDef(
+                name = "set_alarm",
+                description = "Create and schedule a real exact wake-up alarm on the phone.",
+                properties = JSONObject()
+                    .put("hour", JSONObject().put("type", "integer").put("description", "Hour in 24h format 0-23"))
+                    .put("minute", JSONObject().put("type", "integer").put("description", "Minute 0-59"))
+                    .put("label", JSONObject().put("type", "string").put("description", "Alarm label")),
+                required = listOf("hour", "minute"),
+            ),
+        )
+        put(
+            toolDef(
+                name = "schedule_task",
+                description = "Schedule a future automated Smilesleep cron-like task that executes at the specified time and sends a notification when complete.",
+                properties = JSONObject()
+                    .put("title", JSONObject().put("type", "string").put("description", "Short task name"))
+                    .put("description", JSONObject().put("type", "string").put("description", "What the task will do"))
+                    .put("action_type", JSONObject().put("type", "string").put("description", "One of: PLAY_AMBIENT, STOP_AUDIO, START_TIMER, SET_ALARM, REMINDER"))
+                    .put("action_payload", JSONObject().put("type", "string").put("description", "JSON string with params like {\"sound_id\":\"rain\",\"level\":0.6} or {\"minutes\":30} or {\"message\":\"Time to unwind\"}"))
+                    .put("delay_minutes", JSONObject().put("type", "integer").put("description", "Optional minutes from now (use if user says 'in 30 minutes')"))
+                    .put("target_hour", JSONObject().put("type", "integer").put("description", "Optional 24h hour 0-23 (use if user specifies a clock time like 10 PM)"))
+                    .put("target_minute", JSONObject().put("type", "integer").put("description", "Optional minute 0-59"))
+                    .put("repeat_daily", JSONObject().put("type", "boolean").put("description", "True if this task should repeat every day")),
+                required = listOf("title", "action_type"),
+            ),
+        )
+    }
+
+    private fun toolDef(
+        name: String,
+        description: String,
+        properties: JSONObject,
+        required: List<String>,
+    ): JSONObject = JSONObject()
+        .put("type", "function")
+        .put(
+            "function",
+            JSONObject()
+                .put("name", name)
+                .put("description", description)
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "object")
+                        .put("properties", properties)
+                        .put("required", JSONArray(required)),
+                ),
+        )
+}

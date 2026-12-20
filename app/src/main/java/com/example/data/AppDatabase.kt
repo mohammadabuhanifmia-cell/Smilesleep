@@ -17,8 +17,10 @@ import kotlinx.coroutines.launch
         AlarmEntity::class,
         SleepSessionLogEntity::class,
         AppNotificationEntity::class,
+        ScheduledAiTaskEntity::class,
+        AiChatMessageEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +29,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun alarmDao(): AlarmDao
     abstract fun sleepLogDao(): SleepSessionLogDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun scheduledAiTaskDao(): ScheduledAiTaskDao
+    abstract fun aiChatMessageDao(): AiChatMessageDao
 
     companion object {
         @Volatile
@@ -49,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -67,6 +71,39 @@ abstract class AppDatabase : RoomDatabase() {
                         `type` TEXT NOT NULL,
                         `targetScreen` TEXT NOT NULL,
                         `isRead` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `scheduled_ai_tasks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `actionType` TEXT NOT NULL,
+                        `actionPayloadJson` TEXT NOT NULL,
+                        `scheduledAtMs` INTEGER NOT NULL,
+                        `repeatDaily` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `lastRunAtMs` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_chat_messages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `reasoning` TEXT,
+                        `actionSummary` TEXT,
                         `createdAt` INTEGER NOT NULL
                     )
                     """.trimIndent(),

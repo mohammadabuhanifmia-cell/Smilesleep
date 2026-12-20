@@ -80,6 +80,8 @@ enum class NotificationTarget(val label: String) {
     EXPLORE("Explore Songs"),
     NIGHTLY("Nightly Reads"),
     ALARMS("Open Alarms"),
+    AI_ASSISTANT("Smilesleep AI"),
+    RECOMMENDATIONS("View Requests"),
     HOME("Go Home"),
 }
 
@@ -88,7 +90,7 @@ data class AppNotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val body: String,
-    val type: String = "INFO", // WELCOME, BEDTIME, FAJR, EXPLORE_NEW, SYSTEM
+    val type: String = "INFO", // WELCOME, BEDTIME, FAJR, EXPLORE_NEW, AI_TASK, REC_APPROVED, SYSTEM
     val targetScreen: String = NotificationTarget.SETTINGS.name,
     val isRead: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
@@ -146,3 +148,49 @@ val NIGHTLY_CATEGORIES = listOf(
     "Spiritual Peace",
     "Quick Tip",
 )
+
+data class MusicRecommendation(
+    val id: String,
+    val title: String,
+    val kind: String = "Song",
+    val mediaUrl: String? = null,
+    val note: String? = null,
+    val submittedByUid: String,
+    val submittedByName: String,
+    val status: String = "pending", // pending, approved, declined
+    val adminMessage: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+val RECOMMENDATION_KINDS = listOf(
+    "Song",
+    "Sleep Sound",
+    "Ringtone",
+    "YouTube Link",
+)
+
+@Entity(tableName = "scheduled_ai_tasks")
+data class ScheduledAiTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val description: String,
+    val actionType: String, // PLAY_AMBIENT, PLAY_TRACK, STOP_AUDIO, START_TIMER, SET_ALARM, REMINDER
+    val actionPayloadJson: String = "{}",
+    val scheduledAtMs: Long,
+    val repeatDaily: Boolean = false,
+    val status: String = "ACTIVE", // ACTIVE, COMPLETED, CANCELLED
+    val lastRunAtMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "ai_chat_messages")
+data class AiChatMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val role: String, // user, assistant
+    val content: String,
+    val reasoning: String? = null,
+    val actionSummary: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+

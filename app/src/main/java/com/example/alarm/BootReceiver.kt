@@ -24,6 +24,9 @@ class BootReceiver : BroadcastReceiver() {
                     repo?.getEnabledAlarms()?.forEach { alarm ->
                         AlarmScheduler.scheduleAlarm(context, alarm)
                     }
+                    repo?.getActiveAiTasks()?.forEach { task ->
+                        AiTaskScheduler.scheduleTask(context, task)
+                    }
                     repo?.preferencesFlow?.first()?.let { prefs ->
                         ReminderScheduler.scheduleBedtimeReminder(
                             context,

@@ -13,24 +13,40 @@ import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackCommand
 import com.example.audio.PlaybackSnapshot
 import com.example.audio.SmilesleepPlaybackService
+import android.content.Context
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
+import com.example.alarm.AiTaskScheduler
 import com.example.alarm.ReminderScheduler
+import com.example.data.AiChatMessageEntity
 import com.example.data.AlarmEntity
+import com.example.data.AmbientTemplates
 import com.example.data.AppNotificationEntity
 import com.example.data.CloudExploreTrack
 import com.example.data.DownloadState
 import com.example.data.LoopMode
 import com.example.data.MixPresetEntity
+import com.example.data.MusicRecommendation
 import com.example.data.NotificationTarget
+import com.example.data.ScheduledAiTaskEntity
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
+import com.example.data.ai.AiToolAction
+import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.util.FormatUtils
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 import com.example.ui.theme.ThemeMode
 import com.example.util.PermissionHelper
 import com.example.util.PermissionStatusSummary
@@ -46,7 +62,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.Calendar
 
 data class RingtoneOption(
     val uri: String,
@@ -151,9 +166,39 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _isScanningDevice = MutableStateFlow(false)
     val isScanningDevice: StateFlow<Boolean> = _isScanningDevice.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _myRecommendations = MutableStateFlow<List<MusicRecommendation>>(emptyList())
+    val myRecommendations: StateFlow<List<MusicRecommendation>> = _myRecommendations.asStateFlow()
+
+    private val _allRecommendations = MutableStateFlow<List<MusicRecommendation>>(emptyList())
+    val allRecommendations: StateFlow<List<MusicRecommendation>> = _allRecommendations.asStateFlow()
+
+    val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiMessages: StateFlow<List<AiChatMessageEntity>> = repo.aiMessagesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val groqAgent = GroqAiAgentService()
+    val isAiConfigured: Boolean get() = groqAgent.isConfigured
+
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+
+    private val _aiError = MutableStateFlow<String?>(null)
+    val aiError: StateFlow<String?> = _aiError.asStateFlow()
+
+    private val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val _mediaVolumePercent = MutableStateFlow(readMediaVolumePercent())
+    val mediaVolumePercent: StateFlow<Int> = _mediaVolumePercent.asStateFlow()
+
     private var exploreListenerJob: Job? = null
     private var favoritesListenerJob: Job? = null
     private var storiesListenerJob: Job? = null
+    private var myRecsListenerJob: Job? = null
+    private var allRecsListenerJob: Job? = null
     private var activeCloudUid: String? = null
 
     init {
@@ -702,8 +747,46 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             repo.ensureCloudUserProfile(user)
-            val adminFlag = repo.checkIsCloudAdmin(user)
-            _isAdminUser.value = adminFlag || GoogleAuthHelper.isPrimaryAdmin(user)
+            val adminFlag = repo.checkIsCloudAdmin(user) || GoogleAuthHelper.isPrimaryAdmin(user)
+            _isAdminUser.value = adminFlag
+            if (adminFlag) {
+                allRecsListenerJob?.cancel()
+                allRecsListenerJob = viewModelScope.launch {
+                    repo.observeAllRecommendations().collect { res ->
+                        res.onSuccess { _allRecommendations.value = it }
+                    }
+                }
+            }
+        }
+
+        myRecsListenerJob = viewModelScope.launch {
+            repo.observeMyRecommendations(user.uid).collect { res ->
+                res.onSuccess { list ->
+                    _myRecommendations.value = list
+                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedRecIds
+                    list.filter { it.status == "approved" && it.id !in notifiedIds }.forEach { rec ->
+                        repo.markRecommendationNotified(rec.id)
+                        val title = "Recommendation Approved! 🎉"
+                        val body = rec.adminMessage?.takeIf { it.isNotBlank() }
+                            ?: "Thank you for suggesting \"${rec.title}\"! We loved it and plan to add it soon."
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = title,
+                                body = body,
+                                type = "REC_APPROVED",
+                                targetScreen = NotificationTarget.RECOMMENDATIONS.name,
+                            ),
+                        )
+                        ReminderScheduler.postSystemNotification(
+                            context = app,
+                            notificationId = 8700 + (rec.id.hashCode() and 0xFF),
+                            title = title,
+                            body = body,
+                            target = NotificationTarget.RECOMMENDATIONS,
+                        )
+                    }
+                }
+            }
         }
 
         _exploreState.value = _exploreState.value.copy(
@@ -788,13 +871,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         exploreListenerJob?.cancel()
         favoritesListenerJob?.cancel()
         storiesListenerJob?.cancel()
+        myRecsListenerJob?.cancel()
+        allRecsListenerJob?.cancel()
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
+        myRecsListenerJob = null
+        allRecsListenerJob = null
         activeCloudUid = null
         _isAdminUser.value = false
         _cloudStories.value = emptyList()
         _allStories.value = emptyList()
+        _myRecommendations.value = emptyList()
+        _allRecommendations.value = emptyList()
         _exploreState.value = ExploreUiState(
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
@@ -1010,4 +1099,345 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun clearPlaybackError() {
         ensureServiceAndRun(PlaybackCommand.ClearError)
     }
+
+    // --- System Media Volume Check ---
+    private fun readMediaVolumePercent(): Int {
+        val am = audioManager ?: return 100
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return ((current * 100f) / max).toInt()
+    }
+
+    fun refreshMediaVolume() {
+        _mediaVolumePercent.value = readMediaVolumePercent()
+    }
+
+    fun raiseMediaVolumeToComfortable() {
+        val am = audioManager ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (max * 0.5f).toInt().coerceIn(1, max)
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+        }
+        refreshMediaVolume()
+    }
+
+    // --- Pull-to-Refresh Across Screens ---
+    fun refreshAllData() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                refreshPermissions()
+                refreshMediaVolume()
+                _downloadedBytes.value = repo.getDownloadStorageBytes()
+                if (Firebase.auth.currentUser != null) {
+                    refreshExploreTracks()
+                }
+                delay(450L)
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
+    }
+
+    // --- Music / Song / Ringtone Recommendations ---
+    fun submitRecommendation(
+        title: String,
+        kind: String,
+        mediaUrl: String?,
+        note: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            onDone(false, "Please sign in with Google to send recommendations.")
+            return
+        }
+        viewModelScope.launch {
+            val res = repo.submitRecommendation(
+                title = title,
+                kind = kind,
+                mediaUrl = mediaUrl,
+                note = note,
+                submittedByName = user.displayName?.takeIf { it.isNotBlank() }
+                    ?: user.email?.substringBefore("@")
+                    ?: "Smilesleep Listener",
+            )
+            res.onSuccess {
+                showMessage("Sent \"${it.title}\" to Smilesleep Admin!")
+                onDone(true, "Recommendation sent! You'll get a notification if it's approved.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not submit recommendation.")
+            }
+        }
+    }
+
+    fun adminApproveRecommendation(rec: MusicRecommendation, thankYouMessage: String? = null) {
+        viewModelScope.launch {
+            val msg = thankYouMessage?.trim()?.takeIf { it.isNotBlank() }
+                ?: "Thank you for suggesting \"${rec.title}\"! We love it and plan to add it soon."
+            val res = repo.reviewRecommendation(rec.id, "approved", msg)
+            res.onSuccess {
+                showMessage("Approved \"${rec.title}\" & notified ${rec.submittedByName}!")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not approve recommendation.")
+            }
+        }
+    }
+
+    fun adminDeclineRecommendation(rec: MusicRecommendation) {
+        viewModelScope.launch {
+            val res = repo.reviewRecommendation(rec.id, "declined", "Thanks for sharing! We'll keep this in mind for later.")
+            res.onSuccess { showMessage("Updated \"${rec.title}\"") }
+                .onFailure { showMessage(it.message ?: "Update failed.") }
+        }
+    }
+
+    fun adminDeleteRecommendation(rec: MusicRecommendation) {
+        viewModelScope.launch {
+            val res = repo.deleteRecommendation(rec.id)
+            res.onSuccess { showMessage("Removed request \"${rec.title}\"") }
+                .onFailure { showMessage(it.message ?: "Delete failed.") }
+        }
+    }
+
+    // --- Smilesleep AI Agent (Groq openai/gpt-oss-120b + Real Actions + Scheduled Tasks) ---
+    fun clearAiError() {
+        _aiError.value = null
+    }
+
+    fun clearAiChat() {
+        viewModelScope.launch { repo.clearAiMessages() }
+    }
+
+    fun sendAiMessage(userPrompt: String) {
+        val clean = userPrompt.trim()
+        if (clean.isEmpty() || _aiBusy.value) return
+        viewModelScope.launch {
+            _aiBusy.value = true
+            _aiError.value = null
+            repo.insertAiMessage(AiChatMessageEntity(role = "user", content = clean))
+
+            val history = aiMessages.value.takeLast(10).map { it.role to it.content }
+            val appSummary = buildAiContextSummary()
+            val result = groqAgent.sendAgentMessage(clean, history, appSummary)
+
+            result.onSuccess { response ->
+                val actionResults = mutableListOf<String>()
+                for (action in response.toolActions) {
+                    val outcome = executeAgentTool(action)
+                    if (outcome.isNotBlank()) actionResults += outcome
+                }
+                val actionSummary = actionResults.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                repo.insertAiMessage(
+                    AiChatMessageEntity(
+                        role = "assistant",
+                        content = response.content,
+                        reasoning = response.reasoning,
+                        actionSummary = actionSummary,
+                    ),
+                )
+            }.onFailure { err ->
+                val msg = err.message ?: "Something went wrong reaching Smilesleep AI."
+                _aiError.value = msg
+                repo.insertAiMessage(
+                    AiChatMessageEntity(
+                        role = "assistant",
+                        content = msg,
+                    ),
+                )
+            }
+            _aiBusy.value = false
+        }
+    }
+
+    private fun buildAiContextSummary(): String {
+        val pb = playback.value
+        val activeMix = pb.activeAmbientLevels.entries.joinToString(", ") { "${it.key}=${(it.value * 100).toInt()}%" }
+            .ifBlank { "none" }
+        val localTrackNames = tracks.value.take(12).joinToString(", ") { "\"${it.title}\"" }
+            .ifBlank { "none" }
+        val exploreNames = _exploreState.value.tracks.take(15).joinToString(", ") { "\"${it.title}\" (${it.category})" }
+            .ifBlank { "none loaded (user may be in Guest Mode)" }
+        val storyNames = _allStories.value.take(8).joinToString("; ") { "\"${it.title}\" — ${it.subtitle}" }
+            .ifBlank { "none published yet" }
+        val alarmNames = alarms.value.joinToString(", ") {
+            "${FormatUtils.formatAlarmTime(it.hour, it.minute)} \"${it.label}\" (${if (it.enabled) "ON" else "OFF"})"
+        }.ifBlank { "none" }
+        val activeTasksSummary = aiTasks.value.filter { it.status == "ACTIVE" }.joinToString("; ") {
+            val t = SimpleDateFormat("MMM d h:mm a", Locale.getDefault()).format(Date(it.scheduledAtMs))
+            "\"${it.title}\" at $t${if (it.repeatDaily) " (daily)" else ""}"
+        }.ifBlank { "none" }
+
+        return """
+            - Currently playing: ${if (pb.isPlaying) pb.displayTitle else "nothing"} (mix: $activeMix)
+            - Sleep timer active: ${if (pb.isTimerActive) FormatUtils.formatTimerCountdown(pb.sleepTimerRemainingMs) else "no"}
+            - Media volume: ${_mediaVolumePercent.value}%
+            - Local songs: $localTrackNames
+            - Explore catalog tracks: $exploreNames
+            - Latest Nightly Reads stories: $storyNames
+            - Alarms: $alarmNames
+            - Active AI scheduled tasks: $activeTasksSummary
+        """.trimIndent()
+    }
+
+    private suspend fun executeAgentTool(action: AiToolAction): String {
+        val args = action.args
+        return when (action.name) {
+            "play_ambient_sound" -> {
+                val id = args.optString("sound_id", "rain").lowercase().trim()
+                val validId = if (AmbientTemplates.byId(id) != null) id else "rain"
+                val level = args.optDouble("level", 0.65).toFloat().coerceIn(0.1f, 1.0f)
+                toggleAmbientSound(validId, level)
+                "Started ${AmbientTemplates.byId(validId)?.title ?: validId} at ${(level * 100).toInt()}%"
+            }
+
+            "play_track" -> {
+                val q = args.optString("query", "").trim().lowercase()
+                val localMatch = tracks.value.firstOrNull {
+                    it.isPlayableInApp && (it.title.lowercase().contains(q) || it.artist.lowercase().contains(q))
+                }
+                if (localMatch != null) {
+                    playTrack(localMatch)
+                    "Playing \"${localMatch.title}\" from Library"
+                } else {
+                    val cloudMatch = _exploreState.value.tracks.firstOrNull {
+                        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) || it.category.lowercase().contains(q)
+                    }
+                    if (cloudMatch != null) {
+                        playExploreTrack(cloudMatch)
+                        "Playing \"${cloudMatch.title}\" from Explore"
+                    } else {
+                        "No track matched \"$q\" — try adding it or playing rain/ocean sounds"
+                    }
+                }
+            }
+
+            "stop_or_pause_audio" -> {
+                when (args.optString("command", "stop").lowercase()) {
+                    "pause" -> {
+                        if (playback.value.isPlaying) togglePlayPause()
+                        "Paused audio"
+                    }
+                    "resume" -> {
+                        if (!playback.value.isPlaying) togglePlayPause()
+                        "Resumed audio"
+                    }
+                    else -> {
+                        closePlayer()
+                        "Stopped playback"
+                    }
+                }
+            }
+
+            "start_sleep_timer" -> {
+                val mins = args.optInt("minutes", 30).coerceIn(1, 240)
+                startSleepTimer(mins, preferences.value.defaultFadeOutSeconds, false)
+                "Started ${mins}-minute sleep timer"
+            }
+
+            "set_alarm" -> {
+                val h = args.optInt("hour", 7).coerceIn(0, 23)
+                val m = args.optInt("minute", 0).coerceIn(0, 59)
+                val label = args.optString("label", "Wake Up").ifBlank { "Wake Up" }
+                saveAlarm(AlarmEntity(label = label, hour = h, minute = m, enabled = true))
+                "Alarm set for ${FormatUtils.formatAlarmTime(h, m)} (\"$label\")"
+            }
+
+            "schedule_task" -> {
+                val title = args.optString("title", "Scheduled Sleep Task").ifBlank { "Scheduled Sleep Task" }
+                val desc = args.optString("description", title).ifBlank { title }
+                val actionType = args.optString("action_type", "REMINDER").uppercase()
+                val payload = args.optString("action_payload", "{}").ifBlank { "{}" }
+                val repeatDaily = args.optBoolean("repeat_daily", false)
+
+                val triggerMs = if (args.has("delay_minutes") && args.optInt("delay_minutes", 0) > 0) {
+                    System.currentTimeMillis() + args.optInt("delay_minutes").coerceIn(1, 1440) * 60_000L
+                } else if (args.has("target_hour")) {
+                    val h = args.optInt("target_hour", 22).coerceIn(0, 23)
+                    val m = args.optInt("target_minute", 0).coerceIn(0, 59)
+                    Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, h)
+                        set(Calendar.MINUTE, m)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                        if (timeInMillis <= System.currentTimeMillis() + 5_000L) {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                        }
+                    }.timeInMillis
+                } else {
+                    System.currentTimeMillis() + 15 * 60_000L
+                }
+
+                val entity = ScheduledAiTaskEntity(
+                    title = title,
+                    description = desc,
+                    actionType = actionType,
+                    actionPayloadJson = payload,
+                    scheduledAtMs = triggerMs,
+                    repeatDaily = repeatDaily,
+                    status = "ACTIVE",
+                )
+                val id = repo.insertAiTask(entity)
+                AiTaskScheduler.scheduleTask(app, entity.copy(id = id))
+                val whenStr = SimpleDateFormat("EEE h:mm a", Locale.getDefault()).format(Date(triggerMs))
+                "Scheduled \"$title\" for $whenStr${if (repeatDaily) " (daily)" else ""}"
+            }
+
+            else -> ""
+        }
+    }
+
+    fun cancelAiTask(task: ScheduledAiTaskEntity) {
+        viewModelScope.launch {
+            AiTaskScheduler.cancelTask(app, task.id)
+            repo.updateAiTaskStatus(task.id, "CANCELLED", System.currentTimeMillis())
+            showMessage("Cancelled \"${task.title}\"")
+        }
+    }
+
+    fun deleteAiTask(task: ScheduledAiTaskEntity) {
+        viewModelScope.launch {
+            AiTaskScheduler.cancelTask(app, task.id)
+            repo.deleteAiTask(task)
+            showMessage("Deleted \"${task.title}\"")
+        }
+    }
+
+    fun runAiTaskNow(task: ScheduledAiTaskEntity) {
+        viewModelScope.launch {
+            val json = runCatching { JSONObject(task.actionPayloadJson) }.getOrNull() ?: JSONObject()
+            when (task.actionType.uppercase()) {
+                "PLAY_AMBIENT" -> {
+                    val soundId = json.optString("sound_id", "rain").ifBlank { "rain" }
+                    val level = json.optDouble("level", 0.65).toFloat().coerceIn(0.1f, 1f)
+                    toggleAmbientSound(soundId, level)
+                }
+                "STOP_AUDIO" -> closePlayer()
+                "START_TIMER" -> {
+                    val mins = json.optInt("minutes", 30).coerceIn(1, 240)
+                    startSleepTimer(mins, preferences.value.defaultFadeOutSeconds, false)
+                }
+                "SET_ALARM" -> {
+                    val h = json.optInt("hour", 7).coerceIn(0, 23)
+                    val m = json.optInt("minute", 0).coerceIn(0, 59)
+                    val label = json.optString("label", "AI Wake-Up")
+                    saveAlarm(AlarmEntity(label = label, hour = h, minute = m, enabled = true))
+                }
+            }
+            val now = System.currentTimeMillis()
+            repo.updateAiTaskStatus(task.id, if (task.repeatDaily) "ACTIVE" else "COMPLETED", now)
+            repo.insertNotification(
+                AppNotificationEntity(
+                    title = "Scheduled Task Done: ${task.title}",
+                    body = task.description,
+                    type = "AI_TASK",
+                    targetScreen = NotificationTarget.AI_ASSISTANT.name,
+                ),
+            )
+            showMessage("Ran \"${task.title}\"")
+        }
+    }
 }
+

@@ -22,25 +22,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.CloudExploreTrack
+import com.example.data.MusicRecommendation
 import com.example.data.SleepStory
 import com.example.data.firebase.FirestoreExploreRepository
 import com.example.data.firebase.GoogleAuthHelper
@@ -96,6 +106,7 @@ fun AdminScreen(
     isAdminUser: Boolean,
     exploreState: ExploreUiState,
     cloudStories: List<SleepStory>,
+    allRecommendations: List<MusicRecommendation> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -107,6 +118,9 @@ fun AdminScreen(
     onPublishStory: (title: String, subtitle: String, body: String, category: String, authorName: String, coverImageUrl: String?, readMinutes: Int) -> Unit,
     onDeleteStory: (SleepStory) -> Unit,
     onClearStoryState: () -> Unit,
+    onApproveRecommendation: (MusicRecommendation) -> Unit = {},
+    onDeclineRecommendation: (MusicRecommendation) -> Unit = {},
+    onDeleteRecommendation: (MusicRecommendation) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -114,7 +128,8 @@ fun AdminScreen(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Manage
+    val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -262,32 +277,40 @@ fun AdminScreen(
                     }
                 }
 
-                // 4-tab section bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                // Horizontally scrollable 5-tab section bar (zero wrapping/truncation)
+                val tabs = listOf(
+                    "Overview",
+                    "Audio",
+                    "Nightly",
+                    if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
+                    "Manage",
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("Overview", "Audio", "Nightly", "Manage").forEachIndexed { idx, label ->
+                    itemsIndexed(tabs) { idx, label ->
                         val selected = activeSection == idx
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (selected) primary else smile.mutedPill,
                             modifier = Modifier
-                                .weight(1f)
                                 .height(42.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { activeSection = idx }
                                 .testTag("admin_tab_$idx"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -303,7 +326,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
                         onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 3 },
+                        onGoManage = { activeSection = 4 },
                     )
 
                     1 -> AdminPublishSection(
@@ -323,7 +346,14 @@ fun AdminScreen(
                         onClearStoryState = onClearStoryState,
                     )
 
-                    3 -> AdminManageSection(
+                    3 -> AdminRequestsSection(
+                        recommendations = allRecommendations,
+                        onApprove = onApproveRecommendation,
+                        onDecline = onDeclineRecommendation,
+                        onDelete = onDeleteRecommendation,
+                    )
+
+                    4 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -1250,8 +1280,205 @@ private fun ModuleStatusRow(title: String, badge: String, bg: Color, fg: Color) 
                 text = badge,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = fg,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminRequestsSection(
+    recommendations: List<MusicRecommendation>,
+    onApprove: (MusicRecommendation) -> Unit,
+    onDecline: (MusicRecommendation) -> Unit,
+    onDelete: (MusicRecommendation) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val context = LocalContext.current
+
+    if (recommendations.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(smile.blueSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "No Music Recommendations Yet",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "When listeners submit songs, sleep sounds, ringtones, or YouTube links from Explore, they will appear here for approval.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(recommendations, key = { it.id }) { rec ->
+            val (badgeText, badgeBg, badgeFg) = when (rec.status.lowercase()) {
+                "approved" -> Triple("Approved", smile.successSoft, smile.successIcon)
+                "declined" -> Triple("Declined", smile.mutedPill, MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Triple("Pending", smile.amberSoft, smile.amberIcon)
+            }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (rec.status == "pending") primary.copy(alpha = 0.3f) else smile.divider,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = rec.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Surface(shape = RoundedCornerShape(50), color = badgeBg) {
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "${rec.kind} • Suggested by ${rec.submittedByName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(rec) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete recommendation",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (!rec.note.isNullOrBlank()) {
+                        Text(
+                            text = rec.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+
+                    if (!rec.mediaUrl.isNullOrBlank() && FirestoreExploreRepository.isValidHttpsUrl(rec.mediaUrl)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rec.mediaUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Open Link",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    if (rec.status == "pending") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { onApprove(rec) },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp),
+                            ) {
+                                Icon(Icons.Rounded.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Approve & Thank",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onDecline(rec) },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.height(44.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Decline",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = smile.coralIcon,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

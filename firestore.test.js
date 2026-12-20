@@ -335,3 +335,49 @@ test("sleep_stories allows signed-in reads and admin-only validated writes", asy
   await assertSucceeds(admin.collection("sleep_stories").doc("s1").delete());
 });
 
+test("music_recommendations allows user create/read-own and admin review/approve", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const rec = {
+    title: "Ocean Piano Lullaby",
+    kind: "YouTube Link",
+    mediaUrl: "https://youtu.be/abc123xyz",
+    note: "So peaceful for sleep!",
+    submittedByUid: "alice-1",
+    submittedByName: "Alice",
+    status: "pending",
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertFails(unauth.collection("music_recommendations").doc("r1").set(rec));
+  await assertSucceeds(alice.collection("music_recommendations").doc("r1").set(rec));
+  await assertFails(bob.collection("music_recommendations").doc("r1").get());
+  await assertSucceeds(alice.collection("music_recommendations").doc("r1").get());
+  await assertSucceeds(admin.collection("music_recommendations").get());
+  await assertFails(
+    alice.collection("music_recommendations").doc("r1").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    admin.collection("music_recommendations").doc("r1").update({
+      status: "approved",
+      adminMessage: "Thank you! Adding this soon.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.collection("music_recommendations").doc("r1").delete());
+  await assertSucceeds(admin.collection("music_recommendations").doc("r1").delete());
+});

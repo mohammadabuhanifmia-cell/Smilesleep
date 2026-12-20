@@ -21,6 +21,8 @@ class SmilesleepRepository(
     val sleepLogsFlow: Flow<List<SleepSessionLogEntity>> = db.sleepLogDao().observeRecent()
     val notificationsFlow: Flow<List<AppNotificationEntity>> = db.notificationDao().observeAll()
     val unreadNotificationsCountFlow: Flow<Int> = db.notificationDao().observeUnreadCount()
+    val aiTasksFlow: Flow<List<ScheduledAiTaskEntity>> = db.scheduledAiTaskDao().observeAll()
+    val aiMessagesFlow: Flow<List<AiChatMessageEntity>> = db.aiChatMessageDao().observeAll()
     val preferencesFlow: Flow<UserPreferences> = preferencesStore.preferencesFlow
     val downloadStateFlow: StateFlow<DownloadState> = downloadManager.state
 
@@ -279,4 +281,48 @@ class SmilesleepRepository(
 
     suspend fun setLastSeenStoryMs(ms: Long) = preferencesStore.setLastSeenStoryMs(ms)
     suspend fun toggleBookmarkedStoryId(id: String) = preferencesStore.toggleBookmarkedStoryId(id)
+    suspend fun markRecommendationNotified(id: String) = preferencesStore.markRecommendationNotified(id)
+
+    // --- Music / Song / Ringtone Recommendations ---
+    fun observeMyRecommendations(userId: String): Flow<Result<List<MusicRecommendation>>> =
+        cloudExplore.observeMyRecommendations(userId)
+
+    fun observeAllRecommendations(): Flow<Result<List<MusicRecommendation>>> =
+        cloudExplore.observeAllRecommendations()
+
+    suspend fun submitRecommendation(
+        title: String,
+        kind: String,
+        mediaUrl: String?,
+        note: String?,
+        submittedByName: String,
+    ): Result<MusicRecommendation> = cloudExplore.submitRecommendation(
+        title = title,
+        kind = kind,
+        mediaUrl = mediaUrl,
+        note = note,
+        submittedByName = submittedByName,
+    )
+
+    suspend fun reviewRecommendation(
+        recId: String,
+        status: String,
+        adminMessage: String?,
+    ): Result<Unit> = cloudExplore.reviewRecommendation(recId, status, adminMessage)
+
+    suspend fun deleteRecommendation(recId: String): Result<Unit> =
+        cloudExplore.deleteRecommendation(recId)
+
+    // --- Smilesleep AI Scheduled Tasks & Chat Messages ---
+    suspend fun getActiveAiTasks(): List<ScheduledAiTaskEntity> = db.scheduledAiTaskDao().getActiveTasks()
+    suspend fun getAiTaskById(id: Long): ScheduledAiTaskEntity? = db.scheduledAiTaskDao().getById(id)
+    suspend fun insertAiTask(task: ScheduledAiTaskEntity): Long = db.scheduledAiTaskDao().insert(task)
+    suspend fun updateAiTask(task: ScheduledAiTaskEntity) = db.scheduledAiTaskDao().update(task)
+    suspend fun deleteAiTask(task: ScheduledAiTaskEntity) = db.scheduledAiTaskDao().delete(task)
+    suspend fun updateAiTaskStatus(id: Long, status: String, lastRunAtMs: Long) =
+        db.scheduledAiTaskDao().updateStatus(id, status, lastRunAtMs)
+
+    suspend fun insertAiMessage(message: AiChatMessageEntity): Long = db.aiChatMessageDao().insert(message)
+    suspend fun clearAiMessages() = db.aiChatMessageDao().clearAll()
 }
+

@@ -74,6 +74,24 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
       "required": ["title", "subtitle", "body", "category", "authorName", "readMinutes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MusicRecommendation": {
+      "title": "Music Recommendation",
+      "description": "User-submitted suggestion for a song, sleep sound, ringtone, or YouTube link reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Suggested track/ringtone name (1-160 chars)." },
+        "kind": { "type": "string", "enum": ["Song", "Sleep Sound", "Ringtone", "YouTube Link"] },
+        "mediaUrl": { "type": "string", "description": "Optional HTTPS helpful link or YouTube URL." },
+        "note": { "type": "string", "description": "Optional user note (0-500 chars)." },
+        "submittedByUid": { "type": "string", "description": "Firebase Auth UID of submitting user." },
+        "submittedByName": { "type": "string", "description": "Display name of submitting user." },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "adminMessage": { "type": "string", "description": "Optional thank-you note from admin." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "kind", "submittedByUid", "submittedByName", "status", "createdAt", "updatedAt"]
     }
   },
   "auth": {
@@ -91,6 +109,10 @@
     "/sleep_stories/{storyId}": {
       "schema": "SleepStory",
       "description": "Shared Nightly editorial journal readable by signed-in users and writable only by verified admins."
+    },
+    "/music_recommendations/{recId}": {
+      "schema": "MusicRecommendation",
+      "description": "User-submitted song/sound/ringtone requests; readable by owner and admins, approvable by admins."
     },
     "/users/{userId}": {
       "schema": "UserProfile",

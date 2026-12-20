@@ -67,6 +67,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.alarm.ReminderScheduler
 import com.example.data.NotificationTarget
@@ -84,6 +102,7 @@ import com.example.ui.screens.NightlyReaderScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
 import com.example.ui.theme.SmileTheme
@@ -93,6 +112,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -230,6 +250,7 @@ private fun SmilesleepRootApp(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SmilesleepMainApp(
     currentUser: FirebaseUser?,
@@ -265,6 +286,13 @@ private fun SmilesleepMainApp(
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
     val downloadedBytes by vm.downloadedBytes.collectAsStateWithLifecycle()
     val isScanning by vm.isScanningDevice.collectAsStateWithLifecycle()
+    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+    val myRecommendations by vm.myRecommendations.collectAsStateWithLifecycle()
+    val allRecommendations by vm.allRecommendations.collectAsStateWithLifecycle()
+    val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
+    val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
+    val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
+    val mediaVolumePercent by vm.mediaVolumePercent.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
     var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
@@ -279,7 +307,25 @@ private fun SmilesleepMainApp(
     var showBedsideClock by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
+    var showAiAssistant by remember { mutableStateOf(false) }
+    var dismissLowVolBanner by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(showSplashInitially) }
+
+    // Keep system media volume indicator accurate while playing
+    LaunchedEffect(playback.isPlaying) {
+        vm.refreshMediaVolume()
+        if (playback.isPlaying) {
+            while (true) {
+                delay(1500L)
+                vm.refreshMediaVolume()
+            }
+        }
+    }
+    LaunchedEffect(mediaVolumePercent) {
+        if (mediaVolumePercent > 15) {
+            dismissLowVolBanner = false
+        }
+    }
 
     LaunchedEffect(pendingNavTarget) {
         if (!pendingNavTarget.isNullOrBlank()) {
@@ -294,6 +340,11 @@ private fun SmilesleepMainApp(
                     exploreSection = 1
                 }
                 NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
+                NotificationTarget.AI_ASSISTANT -> showAiAssistant = true
+                NotificationTarget.RECOMMENDATIONS -> {
+                    currentTab = AppDestination.EXPLORE
+                    exploreSection = 0
+                }
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -305,11 +356,12 @@ private fun SmilesleepMainApp(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Refresh permissions every time user returns from system settings
+    // Refresh permissions & volume every time user returns from system settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshPermissions()
+                vm.refreshMediaVolume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -397,9 +449,45 @@ private fun SmilesleepMainApp(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                floatingActionButton = {
+                    if (currentTab == AppDestination.HOME || currentTab == AppDestination.EXPLORE) {
+                        ExtendedFloatingActionButton(
+                            onClick = { showAiAssistant = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White,
+                            shape = RoundedCornerShape(50),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Open Smilesleep AI",
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Smilesleep AI",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            modifier = Modifier.testTag("fab_smilesleep_ai"),
+                        )
+                    }
+                },
                 bottomBar = {
                     if (!useRail) {
                         Column {
+                            AnimatedVisibility(
+                                visible = playback.isPlaying && mediaVolumePercent <= 15 && !dismissLowVolBanner,
+                                enter = slideInVertically { it } + fadeIn(),
+                                exit = slideOutVertically { it } + fadeOut(),
+                            ) {
+                                LowVolumeNoticeBanner(
+                                    volumePercent = mediaVolumePercent,
+                                    onRaise = vm::raiseMediaVolumeToComfortable,
+                                    onDismiss = { dismissLowVolBanner = true },
+                                )
+                            }
                             PersistentMiniPlayer(
                                 snapshot = playback,
                                 onTogglePlayPause = { vm.togglePlayPause() },
@@ -430,6 +518,11 @@ private fun SmilesleepMainApp(
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
+                        PullToRefreshBox(
+                            isRefreshing = isRefreshing,
+                            onRefresh = vm::refreshAllData,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                         when (currentTab) {
                             AppDestination.HOME -> HomeScreen(
                                 playback = playback,
@@ -457,6 +550,7 @@ private fun SmilesleepMainApp(
                                 onOpenBreathing = { showBreathingSheet = true },
                                 onOpenBedsideClock = { showBedsideClock = true },
                                 onOpenCredits = { showCredits = true },
+                                onOpenAiAssistant = { showAiAssistant = true },
                                 onPlayTrack = { track ->
                                     vm.playTrack(track)
                                     showNowPlaying = true
@@ -468,6 +562,7 @@ private fun SmilesleepMainApp(
                                 exploreState = exploreState,
                                 stories = allStories,
                                 bookmarkedStoryIds = prefs.bookmarkedStoryIds,
+                                myRecommendations = myRecommendations,
                                 isSignedIn = currentUser != null,
                                 activeSection = exploreSection,
                                 onSelectSection = { exploreSection = it },
@@ -482,6 +577,7 @@ private fun SmilesleepMainApp(
                                 onToggleFavorite = vm::toggleExploreFavorite,
                                 onOpenStory = { story -> activeReaderStory = story },
                                 onToggleStoryBookmark = vm::toggleStoryBookmark,
+                                onSubmitRecommendation = vm::submitRecommendation,
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -602,15 +698,28 @@ private fun SmilesleepMainApp(
                                 onVersionTapHint = vm::showMessage,
                             )
                         }
+                        }
 
                         if (useRail) {
-                            PersistentMiniPlayer(
-                                snapshot = playback,
-                                onTogglePlayPause = { vm.togglePlayPause() },
-                                onStop = { vm.closePlayer() },
-                                onOpenTimerSheet = { showNowPlaying = true },
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                            )
+                            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                AnimatedVisibility(
+                                    visible = playback.isPlaying && mediaVolumePercent <= 15 && !dismissLowVolBanner,
+                                    enter = slideInVertically { it } + fadeIn(),
+                                    exit = slideOutVertically { it } + fadeOut(),
+                                ) {
+                                    LowVolumeNoticeBanner(
+                                        volumePercent = mediaVolumePercent,
+                                        onRaise = vm::raiseMediaVolumeToComfortable,
+                                        onDismiss = { dismissLowVolBanner = true },
+                                    )
+                                }
+                                PersistentMiniPlayer(
+                                    snapshot = playback,
+                                    onTogglePlayPause = { vm.togglePlayPause() },
+                                    onStop = { vm.closePlayer() },
+                                    onOpenTimerSheet = { showNowPlaying = true },
+                                )
+                            }
                         }
                     }
                 }
@@ -711,6 +820,11 @@ private fun SmilesleepMainApp(
                                 exploreSection = 1
                             }
                             NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
+                            NotificationTarget.AI_ASSISTANT -> showAiAssistant = true
+                            NotificationTarget.RECOMMENDATIONS -> {
+                                currentTab = AppDestination.EXPLORE
+                                exploreSection = 0
+                            }
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -749,6 +863,26 @@ private fun SmilesleepMainApp(
                 }
             }
 
+            // Smilesleep AI Agent Overlay
+            AnimatedVisibility(
+                visible = showAiAssistant,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SmilesleepAiScreen(
+                    messages = aiMessages,
+                    tasks = aiTasks,
+                    isBusy = aiBusy,
+                    isConfigured = vm.isAiConfigured,
+                    onSendMessage = vm::sendAiMessage,
+                    onClearChat = vm::clearAiChat,
+                    onCancelTask = vm::cancelAiTask,
+                    onRunTaskNow = vm::runAiTaskNow,
+                    onDeleteTask = vm::deleteAiTask,
+                    onDismiss = { showAiAssistant = false },
+                )
+            }
+
             // Secret Admin Studio Overlay (10 taps on Version in Settings)
             AnimatedVisibility(
                 visible = showAdmin,
@@ -760,6 +894,7 @@ private fun SmilesleepMainApp(
                     isAdminUser = isAdminUser,
                     exploreState = exploreState,
                     cloudStories = cloudStories,
+                    allRecommendations = allRecommendations,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -774,6 +909,9 @@ private fun SmilesleepMainApp(
                     onPublishStory = vm::adminPublishStory,
                     onDeleteStory = vm::adminDeleteStory,
                     onClearStoryState = vm::clearAdminStoryState,
+                    onApproveRecommendation = vm::adminApproveRecommendation,
+                    onDeclineRecommendation = vm::adminDeclineRecommendation,
+                    onDeleteRecommendation = vm::adminDeleteRecommendation,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },
@@ -833,6 +971,65 @@ private fun SmilesleepMainApp(
                 onStreamDirectUrl = vm::addStreamAudio,
                 onDownloadDirectUrl = { url, title, thumb -> vm.downloadDirectAudio(url, title, thumb) },
             )
+        }
+    }
+}
+
+@Composable
+private fun LowVolumeNoticeBanner(
+    volumePercent: Int,
+    onRaise: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val isMuted = volumePercent <= 0
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = smile.amberSoft,
+        border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("low_volume_notice_banner"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                contentDescription = "Low media volume",
+                tint = smile.amberIcon,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isMuted) "Media volume is muted (0%)" else "Media volume is very low ($volumePercent%)",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRaise) {
+                Text(
+                    text = "Raise",
+                    color = smile.amberIcon,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss volume notice",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

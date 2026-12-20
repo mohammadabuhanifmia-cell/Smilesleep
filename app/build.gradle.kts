@@ -20,6 +20,22 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envFile = rootProject.file(".env")
+    val groqKeyFromEnvFile = if (envFile.exists()) {
+      envFile.readLines()
+        .firstOrNull { it.trim().startsWith("GROQ_API_KEY=") }
+        ?.substringAfter("=")
+        ?.trim()
+        ?.trim('"')
+        ?.trim('\'')
+        .orEmpty()
+    } else ""
+    val groqApiKey = groqKeyFromEnvFile
+      .ifBlank { System.getenv("GROQ_API_KEY").orEmpty() }
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
+    buildConfigField("String", "GROQ_API_KEY", "\"$groqApiKey\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +92,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GROQ_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

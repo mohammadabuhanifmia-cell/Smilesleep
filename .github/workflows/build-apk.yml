@@ -54,7 +54,7 @@ jobs:
                 echo "Restoring debug.keystore from $FOUND_KS_B64"
                 tr -d '\r\n ' < "$FOUND_KS_B64" | base64 --decode > "$PROJECT_DIR/debug.keystore"
               else
-                echo "::warning::debug.keystore.base64 not found! Using newly generated debug.keystore. For Google Sign-In, upload debug.keystore.base64 OR add GitHub Secret DEBUG_KEYSTORE_BASE64."
+                echo "::warning::debug.keystore.base64 not found — generating a new debug.keystore. Register its SHA-1 (shown in the Summary below) in Firebase Console so Google Sign-In works."
                 keytool -genkeypair -v \
                   -keystore "$PROJECT_DIR/debug.keystore" \
                   -storepass android \
@@ -66,6 +66,16 @@ jobs:
                   -dname "CN=Android Debug,O=Android,C=US"
               fi
             fi
+          fi
+
+          KS_SHA1=$(keytool -list -v -keystore "$PROJECT_DIR/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep "SHA1:" | awk '{print $2}' || true)
+          if [ -n "$KS_SHA1" ]; then
+            echo "Debug keystore SHA-1: $KS_SHA1"
+            {
+              echo "### Smilesleep APK Signing Fingerprint"
+              echo "- **SHA-1:** \`$KS_SHA1\`"
+              echo "- If Google Sign-In ever says Developer Error, add this SHA-1 in **Firebase Console → Project Settings → Android App → Add fingerprint**."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
           # Ensure app/google-services.json is present if provided (Gradle uses MissingGoogleServicesStrategy.WARN so build still succeeds without it)

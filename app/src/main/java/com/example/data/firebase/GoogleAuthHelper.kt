@@ -9,7 +9,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -39,6 +38,18 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 object GoogleAuthHelper {
     const val PRIMARY_ADMIN_EMAIL = "fatimabegumhanif@gmail.com"
 
+    private fun resolveWebClientId(context: Context): String? {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        if (resId == 0) return null
+        return runCatching { context.getString(resId) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
     /**
      * Silent auto sign-in attempt using already-authorized Google accounts on device.
      */
@@ -47,10 +58,10 @@ object GoogleAuthHelper {
         if (current != null) return AuthAttemptResult.Success(current)
 
         val activity = context.findActivity() ?: return AuthAttemptResult.NoSavedCredential
-        val serverClientId = runCatching { context.getString(R.string.default_web_client_id) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: return AuthAttemptResult.Failure("Google Sign-In client ID is missing from build configuration.")
+        val serverClientId = resolveWebClientId(context)
+            ?: return AuthAttemptResult.Failure(
+                "Missing Firebase config (app/google-services.json). Rebuild with google-services.json included.",
+            )
 
         return try {
             val credentialManager = CredentialManager.create(activity)
@@ -81,10 +92,10 @@ object GoogleAuthHelper {
     suspend fun signInInteractive(context: Context): AuthAttemptResult {
         val activity = context.findActivity()
             ?: return AuthAttemptResult.Failure("Could not open Google Sign-In dialog from this context.")
-        val serverClientId = runCatching { context.getString(R.string.default_web_client_id) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: return AuthAttemptResult.Failure("Google Sign-In client ID is missing from build configuration.")
+        val serverClientId = resolveWebClientId(context)
+            ?: return AuthAttemptResult.Failure(
+                "Missing Firebase config (app/google-services.json). Rebuild with google-services.json included.",
+            )
 
         return try {
             val credentialManager = CredentialManager.create(activity)

@@ -43,13 +43,16 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Building Android project in: $PROJECT_DIR"
 
-          # Ensure debug.keystore exists (it is normally gitignored)
+          # Ensure debug.keystore exists and matches the SHA-1 registered in Firebase
           if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
-            if [ -f "$PROJECT_DIR/debug.keystore.base64" ]; then
+            if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+              echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+              echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$PROJECT_DIR/debug.keystore"
+            elif [ -f "$PROJECT_DIR/debug.keystore.base64" ]; then
               echo "Restoring debug.keystore from debug.keystore.base64"
               tr -d '\r\n ' < "$PROJECT_DIR/debug.keystore.base64" | base64 --decode > "$PROJECT_DIR/debug.keystore"
             else
-              echo "Generating standard debug.keystore with keytool"
+              echo "::warning::Using newly generated debug.keystore. Google Sign-In requires SHA-1 matching Firebase Console."
               keytool -genkeypair -v \
                 -keystore "$PROJECT_DIR/debug.keystore" \
                 -storepass android \
@@ -61,6 +64,21 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+
+          # Ensure app/google-services.json is present so Firebase Auth + Firestore work in the APK
+          if [ ! -f "$PROJECT_DIR/app/google-services.json" ]; then
+            if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+              echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret"
+              mkdir -p "$PROJECT_DIR/app"
+              printf '%s' "$GOOGLE_SERVICES_JSON" > "$PROJECT_DIR/app/google-services.json"
+            else
+              echo "::error::Missing $PROJECT_DIR/app/google-services.json! Push/upload app/google-services.json to this repo OR add it as a GitHub Secret named GOOGLE_SERVICES_JSON so Firebase Auth and Firestore work."
+              exit 1
+            fi
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
 
       - name: Build Debug APK
         working-directory: ${{ steps.prep.outputs.project_dir }}

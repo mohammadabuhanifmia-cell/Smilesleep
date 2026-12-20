@@ -133,12 +133,16 @@ private fun SmilesleepRootApp(
     var showSplash by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
-        val auth = Firebase.auth
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        if (auth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(Unit) {

@@ -114,7 +114,7 @@ data class CloudCatalogStats(
 class FirestoreExploreRepository(context: Context) {
     private val appContext = context.applicationContext
     val databaseId: String = appContext.getString(R.string.firestore_database_id)
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(databaseId)
+    private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance(databaseId) }
 
     companion object {
         const val COLLECTION_ADMINS = "admins"

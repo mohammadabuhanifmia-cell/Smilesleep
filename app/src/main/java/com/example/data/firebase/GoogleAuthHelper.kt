@@ -54,14 +54,12 @@ object GoogleAuthHelper {
      * Silent auto sign-in attempt using already-authorized Google accounts on device.
      */
     suspend fun attemptAutoSignIn(context: Context): AuthAttemptResult {
-        val current = Firebase.auth.currentUser
+        val current = runCatching { Firebase.auth.currentUser }.getOrNull()
         if (current != null) return AuthAttemptResult.Success(current)
 
         val activity = context.findActivity() ?: return AuthAttemptResult.NoSavedCredential
         val serverClientId = resolveWebClientId(context)
-            ?: return AuthAttemptResult.Failure(
-                "Missing Firebase config (app/google-services.json). Rebuild with google-services.json included.",
-            )
+            ?: return AuthAttemptResult.NoSavedCredential
 
         return try {
             val credentialManager = CredentialManager.create(activity)

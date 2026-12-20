@@ -68,7 +68,7 @@ jobs:
             fi
           fi
 
-          # Ensure app/google-services.json is present so Firebase Auth + Firestore work in the APK
+          # Ensure app/google-services.json is present if provided (Gradle uses MissingGoogleServicesStrategy.WARN so build still succeeds without it)
           if [ ! -f "$PROJECT_DIR/app/google-services.json" ]; then
             if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
               echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret"
@@ -81,17 +81,18 @@ jobs:
                 mkdir -p "$PROJECT_DIR/app"
                 cp "$FOUND_GS" "$PROJECT_DIR/app/google-services.json"
               else
-                echo "::error::Missing app/google-services.json! Re-upload the exported ZIP (including app/google-services.json and debug.keystore.base64), OR add GitHub Secret GOOGLE_SERVICES_JSON in Settings -> Secrets and variables -> Actions."
-                exit 1
+                echo "::warning::app/google-services.json not found! APK will still build cleanly in Guest Mode, but Google Sign-In & live Firestore sync require uploading app/google-services.json or setting the GOOGLE_SERVICES_JSON GitHub Secret."
               fi
             fi
           fi
 
-          python3 -m json.tool "$PROJECT_DIR/app/google-services.json" > /dev/null || {
-            echo "::error::$PROJECT_DIR/app/google-services.json is not valid JSON!"
-            exit 1
-          }
-          echo "Verified app/google-services.json and debug.keystore are ready."
+          if [ -f "$PROJECT_DIR/app/google-services.json" ]; then
+            python3 -m json.tool "$PROJECT_DIR/app/google-services.json" > /dev/null || {
+              echo "::error::$PROJECT_DIR/app/google-services.json is not valid JSON!"
+              exit 1
+            }
+            echo "Verified app/google-services.json and debug.keystore — full Firebase Auth + Firestore enabled!"
+          fi
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}

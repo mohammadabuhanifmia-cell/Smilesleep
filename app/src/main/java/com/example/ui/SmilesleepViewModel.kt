@@ -22,7 +22,6 @@ import com.example.data.DownloadState
 import com.example.data.LoopMode
 import com.example.data.MixPresetEntity
 import com.example.data.NotificationTarget
-import com.example.data.STARTER_SLEEP_STORIES
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
@@ -131,7 +130,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _cloudStories = MutableStateFlow<List<SleepStory>>(emptyList())
     val cloudStories: StateFlow<List<SleepStory>> = _cloudStories.asStateFlow()
 
-    private val _allStories = MutableStateFlow<List<SleepStory>>(STARTER_SLEEP_STORIES)
+    private val _allStories = MutableStateFlow<List<SleepStory>>(emptyList())
     val allStories: StateFlow<List<SleepStory>> = _allStories.asStateFlow()
 
     private val _isAdminUser = MutableStateFlow(false)
@@ -749,7 +748,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeSleepStories().collect { result ->
                 result.onSuccess { remoteList ->
                     _cloudStories.value = remoteList
-                    _allStories.value = remoteList + STARTER_SLEEP_STORIES
+                    _allStories.value = remoteList
                     _exploreState.value = _exploreState.value.copy(
                         stats = _exploreState.value.stats.copy(storyCount = remoteList.size),
                     )
@@ -795,7 +794,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         activeCloudUid = null
         _isAdminUser.value = false
         _cloudStories.value = emptyList()
-        _allStories.value = STARTER_SLEEP_STORIES
+        _allStories.value = emptyList()
         _exploreState.value = ExploreUiState(
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),

@@ -294,18 +294,25 @@ fun NightlyFeedContent(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (selectedCategory == "Saved") "No saved guides yet" else "No stories in this category",
+                            text = when {
+                                selectedCategory == "Saved" -> "No saved reads yet"
+                                !isSignedIn -> "Sign in to read Nightly posts"
+                                stories.isEmpty() -> "No Nightly reads yet"
+                                else -> "No stories in this category"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = if (selectedCategory == "Saved") {
-                                "Tap the bookmark icon on any Nightly read to keep it ready for bedtime."
-                            } else {
-                                "Check back soon for new calming guides."
+                            text = when {
+                                selectedCategory == "Saved" -> "Tap the bookmark icon on any Nightly read to keep it ready for bedtime."
+                                !isSignedIn -> "Sign in with Google to view live bedtime stories, sleep tips, and calm guides."
+                                stories.isEmpty() -> "Fresh calming stories and bedtime tips published from Smilesleep Admin will appear right here."
+                                else -> "Try another category or check back tonight."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
                 }
@@ -392,7 +399,8 @@ private fun NightlyStoryCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
-                if (!story.isBundledStarter) {
+                val isRecent = (System.currentTimeMillis() - story.createdAt) < 7L * 24 * 60 * 60 * 1000L
+                if (isRecent) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = primary,

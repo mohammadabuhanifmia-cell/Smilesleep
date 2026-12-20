@@ -1047,12 +1047,12 @@ private fun AdminNightlySection(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = "No cloud posts yet",
+                            text = "No Nightly posts yet",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Built-in starter guides are already visible to guests. Publish your first post above to notify listeners live!",
+                            text = "Publish your first real story or sleep guide above to share it live and notify signed-in listeners.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,

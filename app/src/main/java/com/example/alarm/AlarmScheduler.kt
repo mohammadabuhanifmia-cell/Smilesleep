@@ -113,6 +113,12 @@ object AlarmScheduler {
         vibrate: Boolean,
         isAiReminder: Boolean = false,
         reminderBody: String? = null,
+        isPrayerAdhan: Boolean = false,
+        prayerKey: String? = null,
+        prayerTimeText: String? = null,
+        prayerLocation: String? = null,
+        prayerHijri: String? = null,
+        reciterName: String? = null,
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -129,6 +135,12 @@ object AlarmScheduler {
             if (!reminderBody.isNullOrBlank()) {
                 putExtra(EXTRA_REMINDER_BODY, reminderBody)
             }
+            putExtra(EXTRA_IS_PRAYER_ADHAN, isPrayerAdhan)
+            if (!prayerKey.isNullOrBlank()) putExtra(EXTRA_PRAYER_KEY, prayerKey)
+            if (!prayerTimeText.isNullOrBlank()) putExtra(EXTRA_PRAYER_TIME_TEXT, prayerTimeText)
+            if (!prayerLocation.isNullOrBlank()) putExtra(EXTRA_PRAYER_LOCATION, prayerLocation)
+            if (!prayerHijri.isNullOrBlank()) putExtra(EXTRA_PRAYER_HIJRI, prayerHijri)
+            if (!reciterName.isNullOrBlank()) putExtra(EXTRA_RECITER_NAME, reciterName)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -178,4 +190,10 @@ object AlarmScheduler {
     const val EXTRA_MINUTE = "extra_minute"
     const val EXTRA_IS_AI_REMINDER = "extra_is_ai_reminder"
     const val EXTRA_REMINDER_BODY = "extra_reminder_body"
+    const val EXTRA_IS_PRAYER_ADHAN = "extra_is_prayer_adhan"
+    const val EXTRA_PRAYER_KEY = "extra_prayer_key"
+    const val EXTRA_PRAYER_TIME_TEXT = "extra_prayer_time_text"
+    const val EXTRA_PRAYER_LOCATION = "extra_prayer_location"
+    const val EXTRA_PRAYER_HIJRI = "extra_prayer_hijri"
+    const val EXTRA_RECITER_NAME = "extra_reciter_name"
 }

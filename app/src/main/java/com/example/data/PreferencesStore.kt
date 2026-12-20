@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -41,6 +42,18 @@ data class UserPreferences(
     val lastKnownRank: Int = 0,
     val lastKnownLevel: Int = 1,
     val hasSeenNavGuide: Boolean = false,
+    val prayerMasterEnabled: Boolean = false,
+    val prayerAdhanEnabledSet: Set<String> = emptySet(),
+    val prayerUseAutoLocation: Boolean = true,
+    val prayerLatitude: Double? = null,
+    val prayerLongitude: Double? = null,
+    val prayerCityName: String = "",
+    val prayerCalcMethodId: String = "MWL",
+    val prayerAsrSchoolId: String = "SHAFI",
+    val prayerReciterId: String = "alafasy",
+    val prayerCustomAudioPath: String = "",
+    val prayerCustomAudioTitle: String = "",
+    val prayerVibrate: Boolean = true,
 )
 
 class PreferencesStore(private val context: Context) {
@@ -72,6 +85,18 @@ class PreferencesStore(private val context: Context) {
         val LAST_KNOWN_RANK = intPreferencesKey("last_known_rank")
         val LAST_KNOWN_LEVEL = intPreferencesKey("last_known_level")
         val HAS_SEEN_NAV_GUIDE = booleanPreferencesKey("has_seen_nav_guide")
+        val PRAYER_MASTER_ENABLED = booleanPreferencesKey("prayer_master_enabled")
+        val PRAYER_ADHAN_SET = stringPreferencesKey("prayer_adhan_set")
+        val PRAYER_USE_AUTO_LOCATION = booleanPreferencesKey("prayer_use_auto_location")
+        val PRAYER_LATITUDE = doublePreferencesKey("prayer_latitude")
+        val PRAYER_LONGITUDE = doublePreferencesKey("prayer_longitude")
+        val PRAYER_CITY_NAME = stringPreferencesKey("prayer_city_name")
+        val PRAYER_CALC_METHOD = stringPreferencesKey("prayer_calc_method")
+        val PRAYER_ASR_SCHOOL = stringPreferencesKey("prayer_asr_school")
+        val PRAYER_RECITER_ID = stringPreferencesKey("prayer_reciter_id")
+        val PRAYER_CUSTOM_AUDIO_PATH = stringPreferencesKey("prayer_custom_audio_path")
+        val PRAYER_CUSTOM_AUDIO_TITLE = stringPreferencesKey("prayer_custom_audio_title")
+        val PRAYER_VIBRATE = booleanPreferencesKey("prayer_vibrate")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -122,6 +147,22 @@ class PreferencesStore(private val context: Context) {
             lastKnownRank = prefs[Keys.LAST_KNOWN_RANK] ?: 0,
             lastKnownLevel = prefs[Keys.LAST_KNOWN_LEVEL] ?: 1,
             hasSeenNavGuide = prefs[Keys.HAS_SEEN_NAV_GUIDE] ?: false,
+            prayerMasterEnabled = prefs[Keys.PRAYER_MASTER_ENABLED] ?: false,
+            prayerAdhanEnabledSet = prefs[Keys.PRAYER_ADHAN_SET]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            prayerUseAutoLocation = prefs[Keys.PRAYER_USE_AUTO_LOCATION] ?: true,
+            prayerLatitude = prefs[Keys.PRAYER_LATITUDE],
+            prayerLongitude = prefs[Keys.PRAYER_LONGITUDE],
+            prayerCityName = prefs[Keys.PRAYER_CITY_NAME] ?: "",
+            prayerCalcMethodId = prefs[Keys.PRAYER_CALC_METHOD] ?: "MWL",
+            prayerAsrSchoolId = prefs[Keys.PRAYER_ASR_SCHOOL] ?: "SHAFI",
+            prayerReciterId = prefs[Keys.PRAYER_RECITER_ID] ?: AdhanReciters.DEFAULT_RECITER_ID,
+            prayerCustomAudioPath = prefs[Keys.PRAYER_CUSTOM_AUDIO_PATH] ?: "",
+            prayerCustomAudioTitle = prefs[Keys.PRAYER_CUSTOM_AUDIO_TITLE] ?: "",
+            prayerVibrate = prefs[Keys.PRAYER_VIBRATE] ?: true,
         )
     }
 
@@ -259,5 +300,51 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setHasSeenNavGuide(seen: Boolean) {
         context.dataStore.edit { it[Keys.HAS_SEEN_NAV_GUIDE] = seen }
+    }
+
+    suspend fun setPrayerMasterEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRAYER_MASTER_ENABLED] = enabled }
+    }
+
+    suspend fun setPrayerAdhanEnabledSet(keys: Set<String>) {
+        context.dataStore.edit { it[Keys.PRAYER_ADHAN_SET] = keys.joinToString(",") }
+    }
+
+    suspend fun setPrayerLocation(
+        latitude: Double,
+        longitude: Double,
+        cityName: String,
+        useAutoLocation: Boolean,
+    ) {
+        context.dataStore.edit {
+            it[Keys.PRAYER_LATITUDE] = latitude
+            it[Keys.PRAYER_LONGITUDE] = longitude
+            it[Keys.PRAYER_CITY_NAME] = cityName.trim()
+            it[Keys.PRAYER_USE_AUTO_LOCATION] = useAutoLocation
+        }
+    }
+
+    suspend fun setPrayerCalcMethod(methodId: String) {
+        context.dataStore.edit { it[Keys.PRAYER_CALC_METHOD] = methodId }
+    }
+
+    suspend fun setPrayerAsrSchool(schoolId: String) {
+        context.dataStore.edit { it[Keys.PRAYER_ASR_SCHOOL] = schoolId }
+    }
+
+    suspend fun setPrayerReciterId(reciterId: String) {
+        context.dataStore.edit { it[Keys.PRAYER_RECITER_ID] = reciterId }
+    }
+
+    suspend fun setPrayerCustomAudio(path: String, title: String) {
+        context.dataStore.edit {
+            it[Keys.PRAYER_CUSTOM_AUDIO_PATH] = path
+            it[Keys.PRAYER_CUSTOM_AUDIO_TITLE] = title
+            it[Keys.PRAYER_RECITER_ID] = AdhanReciters.CUSTOM_RECITER_ID
+        }
+    }
+
+    suspend fun setPrayerVibrate(vibrate: Boolean) {
+        context.dataStore.edit { it[Keys.PRAYER_VIBRATE] = vibrate }
     }
 }

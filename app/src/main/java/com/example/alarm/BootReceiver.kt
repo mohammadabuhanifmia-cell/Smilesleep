@@ -38,6 +38,7 @@ class BootReceiver : BroadcastReceiver() {
                             context,
                             enabled = prefs.fajrReminderEnabled,
                         )
+                        PrayerAdhanScheduler.syncAll(context, prefs)
                     }
                 } finally {
                     pending.finish()

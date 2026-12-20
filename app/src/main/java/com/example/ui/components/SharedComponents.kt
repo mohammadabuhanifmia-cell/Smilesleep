@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -167,6 +168,7 @@ fun SmilesleepTopBar(
     onAiClick: (() -> Unit)? = null,
     onCommunityClick: (() -> Unit)? = null,
     onNightlyClick: (() -> Unit)? = null,
+    onPrayerClick: (() -> Unit)? = null,
     circleMemberCount: Int = 0,
     myCircleRank: Int = 0,
     openNavMenuTrigger: Int = 0,
@@ -306,7 +308,7 @@ fun SmilesleepTopBar(
             }
         }
 
-        val hasExtraPages = onAiClick != null || onCommunityClick != null || onNightlyClick != null
+        val hasExtraPages = onAiClick != null || onCommunityClick != null || onNightlyClick != null || onPrayerClick != null
         if (hasExtraPages) {
             Box {
                 Surface(
@@ -500,6 +502,54 @@ fun SmilesleepTopBar(
                                 onNightlyClick()
                             },
                             modifier = Modifier.testTag("nav_menu_nightly"),
+                        )
+                    }
+
+                    if (onPrayerClick != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "Prayer & Adhan",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "Salah times, Hijri date & Ajan alarm",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.successSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NightsStay,
+                                        contentDescription = null,
+                                        tint = smile.successIcon,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = smile.successIcon,
+                                )
+                            },
+                            onClick = {
+                                navMenuExpanded = false
+                                onPrayerClick()
+                            },
+                            modifier = Modifier.testTag("nav_menu_prayer"),
                         )
                     }
 

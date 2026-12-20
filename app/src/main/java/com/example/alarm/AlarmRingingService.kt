@@ -58,6 +58,12 @@ class AlarmRingingService : Service() {
     private var currentVibrate: Boolean = true
     private var currentIsAiReminder: Boolean = false
     private var currentReminderBody: String = ""
+    private var currentIsPrayerAdhan: Boolean = false
+    private var currentPrayerKey: String = ""
+    private var currentPrayerTimeText: String = ""
+    private var currentPrayerLocation: String = ""
+    private var currentPrayerHijri: String = ""
+    private var currentReciterName: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -94,6 +100,12 @@ class AlarmRingingService : Service() {
                     vibrate = currentVibrate,
                     isAiReminder = currentIsAiReminder,
                     reminderBody = currentReminderBody,
+                    isPrayerAdhan = currentIsPrayerAdhan,
+                    prayerKey = currentPrayerKey,
+                    prayerTimeText = currentPrayerTimeText,
+                    prayerLocation = currentPrayerLocation,
+                    prayerHijri = currentPrayerHijri,
+                    reciterName = currentReciterName,
                 )
                 stopRingingAndSelf()
                 return START_NOT_STICKY
@@ -107,13 +119,23 @@ class AlarmRingingService : Service() {
                 currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
                 currentIsAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
                 currentReminderBody = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
+                currentIsPrayerAdhan = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
+                currentPrayerKey = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_KEY).orEmpty()
+                currentPrayerTimeText = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT).orEmpty()
+                currentPrayerLocation = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION).orEmpty()
+                currentPrayerHijri = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI).orEmpty()
+                currentReciterName = intent?.getStringExtra(AlarmScheduler.EXTRA_RECITER_NAME).orEmpty()
 
                 // Immediately stop sleep audio & grab exclusive alarm audio focus
                 PlaybackBridge.dispatch(PlaybackCommand.StopAll)
                 requestAlarmAudioFocus()
 
                 wakeLock?.acquire(10 * 60 * 1000L)
-                val notifId = if (currentIsAiReminder) NOTIF_ID_AI_REMINDER else NOTIF_ID
+                val notifId = when {
+                    currentIsPrayerAdhan -> NOTIF_ID_PRAYER_ADHAN
+                    currentIsAiReminder -> NOTIF_ID_AI_REMINDER
+                    else -> NOTIF_ID
+                }
                 val notif = buildNotification()
                 val fgOk = runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -154,17 +176,40 @@ class AlarmRingingService : Service() {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setContentType(
+                            if (currentIsPrayerAdhan) AudioAttributes.CONTENT_TYPE_MUSIC
+                            else AudioAttributes.CONTENT_TYPE_SONIFICATION,
+                        )
                         .build(),
                 )
                 setDataSource(this@AlarmRingingService, uri)
-                isLooping = true
-                setVolume(if (currentFadeSec > 0) 0.12f else 1f, if (currentFadeSec > 0) 0.12f else 1f)
-                prepare()
-                start()
+                isLooping = !currentIsPrayerAdhan
+                val initVol = if (currentIsPrayerAdhan) 0.95f else if (currentFadeSec > 0) 0.12f else 1f
+                setVolume(initVol, initVol)
+                setOnPreparedListener { player ->
+                    if (mediaPlayer === player) {
+                        runCatching {
+                            player.start()
+                            if (!currentIsPrayerAdhan) {
+                                startVolumeRamp { vol -> runCatching { player.setVolume(vol, vol) } }
+                            }
+                        }.onFailure {
+                            startBuiltInChime("chime:bell")
+                        }
+                    } else {
+                        runCatching { player.release() }
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    if (mediaPlayer != null) {
+                        mediaPlayer = null
+                        startBuiltInChime("chime:bell")
+                    }
+                    true
+                }
+                prepareAsync()
             }
             mediaPlayer = mp
-            startVolumeRamp { vol -> runCatching { mp.setVolume(vol, vol) } }
             true
         }.getOrDefault(false)
 
@@ -323,11 +368,21 @@ class AlarmRingingService : Service() {
             if (currentReminderBody.isNotBlank()) {
                 putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, currentReminderBody)
             }
+            putExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, currentIsPrayerAdhan)
+            if (currentPrayerKey.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_KEY, currentPrayerKey)
+            if (currentPrayerTimeText.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT, currentPrayerTimeText)
+            if (currentPrayerLocation.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, currentPrayerLocation)
+            if (currentPrayerHijri.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, currentPrayerHijri)
+            if (currentReciterName.isNotBlank()) putExtra(AlarmScheduler.EXTRA_RECITER_NAME, currentReciterName)
         }
     }
 
     private fun buildNotification(): Notification {
-        val reqOffset = if (currentIsAiReminder) 100 else 0
+        val reqOffset = when {
+            currentIsPrayerAdhan -> 200
+            currentIsAiReminder -> 100
+            else -> 0
+        }
         val fullScreenPi = PendingIntent.getActivity(
             this, 501 + reqOffset, buildRingingActivityIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -342,15 +397,15 @@ class AlarmRingingService : Service() {
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_SNOOZE_RINGING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = if (currentIsAiReminder) {
-            "Smilesleep AI Notice • $currentLabel"
-        } else {
-            "Smilesleep Alarm • $currentLabel"
+        val title = when {
+            currentIsPrayerAdhan -> "Adhan • $currentLabel"
+            currentIsAiReminder -> "Smilesleep AI Notice • $currentLabel"
+            else -> "Smilesleep Alarm • $currentLabel"
         }
-        val body = if (currentIsAiReminder && currentReminderBody.isNotBlank()) {
-            currentReminderBody
-        } else {
-            "Tap to stop or snooze for $currentSnoozeMin min"
+        val body = when {
+            currentIsPrayerAdhan -> "${currentPrayerTimeText.ifBlank { "Prayer time" }} • ${currentReciterName.ifBlank { "Adhan" }}"
+            currentIsAiReminder && currentReminderBody.isNotBlank() -> currentReminderBody
+            else -> "Tap to stop or snooze for $currentSnoozeMin min"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -364,12 +419,20 @@ class AlarmRingingService : Service() {
             .setContentIntent(fullScreenPi)
             .addAction(
                 android.R.drawable.ic_media_pause,
-                if (currentIsAiReminder) "Remind ${currentSnoozeMin}m" else "Snooze",
+                when {
+                    currentIsPrayerAdhan -> "Follow Up ${currentSnoozeMin}m"
+                    currentIsAiReminder -> "Remind ${currentSnoozeMin}m"
+                    else -> "Snooze"
+                },
                 snoozePi,
             )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                if (currentIsAiReminder) "Dismiss" else "Stop",
+                when {
+                    currentIsPrayerAdhan -> "I Got It"
+                    currentIsAiReminder -> "Dismiss"
+                    else -> "Stop"
+                },
                 stopPi,
             )
             .build()
@@ -403,6 +466,7 @@ class AlarmRingingService : Service() {
         const val CHANNEL_ID = "smilesleep_alarms"
         const val NOTIF_ID = 2001
         const val NOTIF_ID_AI_REMINDER = 2002
+        const val NOTIF_ID_PRAYER_ADHAN = 2003
         const val ACTION_START_RINGING = "com.example.action.START_ALARM_RINGING"
         const val ACTION_STOP_RINGING = "com.example.action.STOP_ALARM_RINGING"
         const val ACTION_SNOOZE_RINGING = "com.example.action.SNOOZE_ALARM_RINGING"

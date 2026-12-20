@@ -83,6 +83,7 @@ enum class NotificationTarget(val label: String) {
     AI_ASSISTANT("Smilesleep AI"),
     RECOMMENDATIONS("View Requests"),
     COMMUNITY("Sleep Circle"),
+    PRAYER_ADHAN("Prayer & Adhan"),
     HOME("Go Home"),
 }
 

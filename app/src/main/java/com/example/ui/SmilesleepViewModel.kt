@@ -14,10 +14,14 @@ import com.example.audio.PlaybackCommand
 import com.example.audio.PlaybackSnapshot
 import com.example.audio.SmilesleepPlaybackService
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import com.example.alarm.AiTaskScheduler
+import com.example.alarm.PrayerAdhanScheduler
 import com.example.alarm.ReminderScheduler
+import com.example.data.AdhanReciters
 import com.example.data.AiChatMessageEntity
 import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
@@ -45,6 +49,7 @@ import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.util.AsrSchool
 import com.example.util.FormatUtils
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -55,6 +60,10 @@ import kotlinx.coroutines.delay
 import com.example.ui.theme.ThemeMode
 import com.example.util.PermissionHelper
 import com.example.util.PermissionStatusSummary
+import com.example.util.PrayerCalcMethod
+import com.example.util.PrayerCityPreset
+import com.example.util.PrayerLocationHelper
+import com.example.util.PrayerName
 import com.example.util.PrayerTimeCalculator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -220,6 +229,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _circleError = MutableStateFlow<String?>(null)
     val circleError: StateFlow<String?> = _circleError.asStateFlow()
 
+    private val _prayerDetectingLocation = MutableStateFlow(false)
+    val prayerDetectingLocation: StateFlow<Boolean> = _prayerDetectingLocation.asStateFlow()
+
+    private val _prayerPreviewReciterId = MutableStateFlow<String?>(null)
+    val prayerPreviewReciterId: StateFlow<String?> = _prayerPreviewReciterId.asStateFlow()
+
+    private val _prayerCachingReciterId = MutableStateFlow<String?>(null)
+    val prayerCachingReciterId: StateFlow<String?> = _prayerCachingReciterId.asStateFlow()
+
+    private val _adhanCacheVersion = MutableStateFlow(0)
+    val adhanCacheVersion: StateFlow<Int> = _adhanCacheVersion.asStateFlow()
+
+    private var previewPlayer: MediaPlayer? = null
+
     init {
         viewModelScope.launch {
             ReminderScheduler.ensureChannel(app)
@@ -259,6 +282,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 app,
                 enabled = initialPrefs.fajrReminderEnabled,
             )
+            PrayerAdhanScheduler.syncAll(app, initialPrefs)
         }
 
         viewModelScope.launch {
@@ -1811,6 +1835,275 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             )
             showMessage("Ran \"${task.title}\"")
         }
+    }
+
+    // --- Prayer & Adhan Times + Reminder Control ---
+    private suspend fun syncPrayerAdhanSchedulerFromPrefs() {
+        val current = repo.preferencesFlow.first()
+        PrayerAdhanScheduler.syncAll(app, current)
+    }
+
+    fun detectAndSavePrayerLocation(silent: Boolean = false) {
+        if (_prayerDetectingLocation.value) return
+        viewModelScope.launch {
+            _prayerDetectingLocation.value = true
+            try {
+                val detected = PrayerLocationHelper.detectCurrentPlace(app)
+                repo.setPrayerLocation(
+                    lat = detected.latitude,
+                    lon = detected.longitude,
+                    cityName = detected.cityName,
+                    useAutoLocation = true,
+                )
+                syncPrayerAdhanSchedulerFromPrefs()
+                if (!silent) {
+                    showMessage(
+                        if (detected.fromGps) "Location detected: ${detected.cityName}"
+                        else "Using local timezone: ${detected.cityName}",
+                    )
+                }
+            } finally {
+                _prayerDetectingLocation.value = false
+            }
+        }
+    }
+
+    fun selectPrayerCityPreset(preset: PrayerCityPreset) {
+        viewModelScope.launch {
+            repo.setPrayerLocation(
+                lat = preset.latitude,
+                lon = preset.longitude,
+                cityName = preset.name,
+                useAutoLocation = false,
+            )
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage("Prayer times updated for ${preset.name}")
+        }
+    }
+
+    fun setPrayerMasterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setPrayerMasterEnabled(enabled)
+            syncPrayerAdhanSchedulerFromPrefs()
+            if (enabled) {
+                val count = repo.preferencesFlow.first().prayerAdhanEnabledSet.size
+                if (count == 0) {
+                    showMessage("Adhan reminders activated — turn on the prayers you want below")
+                } else {
+                    showMessage("Adhan reminders ON ($count prayer${if (count == 1) "" else "s"} active)")
+                }
+            } else {
+                showMessage("Prayer Adhan reminders turned off")
+            }
+        }
+    }
+
+    fun togglePrayerReminder(prayer: PrayerName, enabled: Boolean) {
+        if (!prayer.isFard) return
+        viewModelScope.launch {
+            val prefsNow = repo.preferencesFlow.first()
+            val updated = prefsNow.prayerAdhanEnabledSet.toMutableSet()
+            if (enabled) updated.add(prayer.key) else updated.remove(prayer.key)
+            repo.setPrayerAdhanEnabledSet(updated)
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage(
+                if (enabled) "${prayer.englishName} Adhan reminder ON"
+                else "${prayer.englishName} Adhan reminder OFF",
+            )
+        }
+    }
+
+    fun enableAllFivePrayerAdhans() {
+        viewModelScope.launch {
+            repo.setPrayerMasterEnabled(true)
+            repo.setPrayerAdhanEnabledSet(PrayerName.fardPrayers.map { it.key }.toSet())
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage("All 5 daily prayer Adhan reminders enabled")
+        }
+    }
+
+    fun setPrayerCalcMethod(method: PrayerCalcMethod) {
+        viewModelScope.launch {
+            repo.setPrayerCalcMethod(method.id)
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage("Method: ${method.displayName}")
+        }
+    }
+
+    fun setPrayerAsrSchool(school: AsrSchool) {
+        viewModelScope.launch {
+            repo.setPrayerAsrSchool(school.id)
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage("Asr calculation: ${school.displayName}")
+        }
+    }
+
+    fun setPrayerVibrate(vibrate: Boolean) {
+        viewModelScope.launch {
+            repo.setPrayerVibrate(vibrate)
+            syncPrayerAdhanSchedulerFromPrefs()
+        }
+    }
+
+    fun selectAdhanReciter(reciterId: String) {
+        viewModelScope.launch {
+            repo.setPrayerReciterId(reciterId)
+            syncPrayerAdhanSchedulerFromPrefs()
+            val reciterName = AdhanReciters.displayNameFor(reciterId, preferences.value.prayerCustomAudioTitle)
+            if (reciterId != AdhanReciters.CHIME_RECITER_ID &&
+                reciterId != AdhanReciters.CUSTOM_RECITER_ID &&
+                !AdhanReciters.isCached(app, reciterId)
+            ) {
+                _prayerCachingReciterId.value = reciterId
+                val res = AdhanReciters.ensureReciterCached(app, reciterId)
+                _prayerCachingReciterId.value = null
+                _adhanCacheVersion.value++
+                syncPrayerAdhanSchedulerFromPrefs()
+                res.onSuccess {
+                    showMessage("Selected & saved $reciterName offline")
+                }.onFailure {
+                    showMessage("Selected $reciterName (will stream if online)")
+                }
+            } else {
+                showMessage("Adhan reciter set to $reciterName")
+            }
+        }
+    }
+
+    fun importCustomAdhanAudio(uri: Uri) {
+        viewModelScope.launch {
+            _prayerCachingReciterId.value = AdhanReciters.CUSTOM_RECITER_ID
+            val res = AdhanReciters.importCustomAdhanUri(app, uri)
+            _prayerCachingReciterId.value = null
+            res.onSuccess { (path, title) ->
+                repo.setPrayerCustomAudio(path, title)
+                _adhanCacheVersion.value++
+                syncPrayerAdhanSchedulerFromPrefs()
+                showMessage("Custom Adhan uploaded: $title")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not import selected Adhan audio.")
+            }
+        }
+    }
+
+    fun stopReciterPreview() {
+        previewPlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+        }
+        previewPlayer = null
+        _prayerPreviewReciterId.value = null
+    }
+
+    fun toggleReciterPreview(reciterId: String) {
+        if (_prayerPreviewReciterId.value == reciterId) {
+            stopReciterPreview()
+            return
+        }
+        stopReciterPreview()
+        val prefsNow = preferences.value
+        if (reciterId == AdhanReciters.CHIME_RECITER_ID) {
+            testPrayerAdhanNow()
+            return
+        }
+        viewModelScope.launch {
+            _prayerPreviewReciterId.value = reciterId
+            if (reciterId != AdhanReciters.CUSTOM_RECITER_ID && !AdhanReciters.isCached(app, reciterId)) {
+                _prayerCachingReciterId.value = reciterId
+                AdhanReciters.ensureReciterCached(app, reciterId)
+                _prayerCachingReciterId.value = null
+                _adhanCacheVersion.value++
+            }
+            val uriStr = AdhanReciters.resolvePlaybackUri(app, reciterId, prefsNow.prayerCustomAudioPath)
+            if (uriStr == AdhanReciters.CHIME_RECITER_ID) {
+                _prayerPreviewReciterId.value = null
+                showMessage("Please upload an audio file or select an Adhan reciter.")
+                return@launch
+            }
+            // Pause active sleep audio cleanly while auditioning Adhan
+            if (playback.value.isPlaying) {
+                ensureServiceAndRun(PlaybackCommand.TogglePlayPause)
+            }
+            runCatching {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build(),
+                    )
+                    setDataSource(app, Uri.parse(uriStr))
+                    setOnPreparedListener { player ->
+                        if (_prayerPreviewReciterId.value == reciterId) {
+                            player.start()
+                        } else {
+                            runCatching { player.release() }
+                        }
+                    }
+                    setOnCompletionListener {
+                        stopReciterPreview()
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        stopReciterPreview()
+                        showMessage("Could not play Adhan preview right now.")
+                        true
+                    }
+                    prepareAsync()
+                }
+                previewPlayer = mp
+            }.onFailure {
+                stopReciterPreview()
+                showMessage("Unable to preview Adhan audio.")
+            }
+        }
+    }
+
+    fun testPrayerAdhanNow(prayer: PrayerName? = null) {
+        stopReciterPreview()
+        val prefsNow = preferences.value
+        val method = PrayerCalcMethod.fromId(prefsNow.prayerCalcMethodId)
+        val asrSchool = AsrSchool.fromId(prefsNow.prayerAsrSchoolId)
+        val schedule = PrayerTimeCalculator.computeSchedule(
+            latitude = prefsNow.prayerLatitude,
+            longitude = prefsNow.prayerLongitude,
+            cityName = prefsNow.prayerCityName.takeIf { it.isNotBlank() },
+            method = method,
+            asrSchool = asrSchool,
+        )
+        val targetEntry = if (prayer != null) {
+            schedule.entries.firstOrNull { it.prayer == prayer } ?: schedule.nextPrayer
+        } else {
+            val nextFard = schedule.entries.firstOrNull { it.prayer == schedule.nextPrayer.prayer && it.prayer.isFard }
+            nextFard ?: schedule.entries.first { it.prayer == PrayerName.FAJR }
+        }
+        val targetPrayer = targetEntry.prayer
+        val soundUri = AdhanReciters.resolvePlaybackUri(app, prefsNow.prayerReciterId, prefsNow.prayerCustomAudioPath)
+        val reciterName = AdhanReciters.displayNameFor(prefsNow.prayerReciterId, prefsNow.prayerCustomAudioTitle)
+        val timeText = FormatUtils.formatAlarmTime(targetEntry.hour, targetEntry.minute)
+
+        val intent = Intent(app, AlarmRingingService::class.java).apply {
+            action = AlarmRingingService.ACTION_START_RINGING
+            putExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, true)
+            putExtra(AlarmScheduler.EXTRA_PRAYER_KEY, targetPrayer.key)
+            putExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT, timeText)
+            putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, schedule.locationLabel)
+            putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, schedule.hijri.formattedEnglish)
+            putExtra(AlarmScheduler.EXTRA_RECITER_NAME, reciterName)
+            putExtra(AlarmScheduler.EXTRA_ALARM_ID, -3900L)
+            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, "${targetPrayer.englishName} Adhan")
+            putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, soundUri)
+            putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 4)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 5)
+            putExtra(AlarmScheduler.EXTRA_VIBRATE, prefsNow.prayerVibrate)
+        }
+        androidx.core.content.ContextCompat.startForegroundService(app, intent)
+    }
+
+    override fun onCleared() {
+        stopReciterPreview()
+        super.onCleared()
     }
 }
 

@@ -15,12 +15,19 @@ import com.example.R
 import com.example.SmilesleepApplication
 import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackCommand
+import com.example.data.AdhanReciters
 import com.example.data.AlarmEntity
 import com.example.data.AppNotificationEntity
 import com.example.data.NotificationTarget
 import com.example.data.ScheduledAiTaskEntity
+import com.example.util.AsrSchool
+import com.example.util.FormatUtils
+import com.example.util.PrayerCalcMethod
+import com.example.util.PrayerName
+import com.example.util.PrayerTimeCalculator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Calendar
@@ -37,6 +44,10 @@ class AlarmReceiver : BroadcastReceiver() {
             handleAiTaskTrigger(context, intent, wakeLock)
             return
         }
+        if (intent?.action == ACTION_PRAYER_ADHAN_TRIGGER) {
+            handlePrayerAdhanTrigger(context, intent, wakeLock)
+            return
+        }
 
         // Immediately silence any playing sleep music/ambient audio before launching alarm UI
         PlaybackBridge.dispatch(PlaybackCommand.StopAll)
@@ -49,6 +60,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val vibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
         val isAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
         val reminderBody = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
+        val isPrayerAdhan = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
+        val prayerKey = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_KEY).orEmpty()
+        val prayerTimeText = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT).orEmpty()
+        val prayerLocation = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION).orEmpty()
+        val prayerHijri = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI).orEmpty()
+        val reciterName = intent?.getStringExtra(AlarmScheduler.EXTRA_RECITER_NAME).orEmpty()
 
         val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
             action = AlarmRingingService.ACTION_START_RINGING
@@ -62,6 +79,12 @@ class AlarmReceiver : BroadcastReceiver() {
             if (reminderBody.isNotBlank()) {
                 putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, reminderBody)
             }
+            putExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, isPrayerAdhan)
+            if (prayerKey.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_KEY, prayerKey)
+            if (prayerTimeText.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT, prayerTimeText)
+            if (prayerLocation.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, prayerLocation)
+            if (prayerHijri.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, prayerHijri)
+            if (reciterName.isNotBlank()) putExtra(AlarmScheduler.EXTRA_RECITER_NAME, reciterName)
         }
 
         val started = runCatching {
@@ -70,7 +93,20 @@ class AlarmReceiver : BroadcastReceiver() {
         }.getOrDefault(false)
 
         if (!started) {
-            postFallbackAlarmNotification(context, alarmId, label, snoozeMin, isAiReminder, reminderBody)
+            postFallbackAlarmNotification(
+                context = context,
+                alarmId = alarmId,
+                label = label,
+                snoozeMin = snoozeMin,
+                isAiReminder = isAiReminder,
+                reminderBody = reminderBody,
+                isPrayerAdhan = isPrayerAdhan,
+                prayerKey = prayerKey,
+                prayerTimeText = prayerTimeText,
+                prayerLocation = prayerLocation,
+                prayerHijri = prayerHijri,
+                reciterName = reciterName,
+            )
         }
 
         // Also reschedule repeating alarm or disable one-shot alarm
@@ -233,6 +269,99 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun handlePrayerAdhanTrigger(
+        context: Context,
+        intent: Intent,
+        wakeLock: PowerManager.WakeLock?,
+    ) {
+        val prayerKey = intent.getStringExtra(AlarmScheduler.EXTRA_PRAYER_KEY).orEmpty()
+        val prayer = PrayerName.fromKey(prayerKey)
+        if (prayer == null) {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+            return
+        }
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val repo = (context.applicationContext as? SmilesleepApplication)?.repository ?: return@launch
+                val prefs = repo.preferencesFlow.first()
+                if (!prefs.prayerMasterEnabled || prayer.key !in prefs.prayerAdhanEnabledSet) {
+                    return@launch
+                }
+
+                // Pause any playing sleep music immediately so the Adhan rings clearly
+                PlaybackBridge.dispatch(PlaybackCommand.StopAll)
+
+                val schedule = PrayerTimeCalculator.computeSchedule(
+                    latitude = prefs.prayerLatitude,
+                    longitude = prefs.prayerLongitude,
+                    cityName = prefs.prayerCityName.takeIf { it.isNotBlank() },
+                    method = PrayerCalcMethod.fromId(prefs.prayerCalcMethodId),
+                    asrSchool = AsrSchool.fromId(prefs.prayerAsrSchoolId),
+                )
+                val todayEntry = schedule.entries.firstOrNull { it.prayer == prayer }
+                val timeText = todayEntry?.let { FormatUtils.formatAlarmTime(it.hour, it.minute) }
+                    ?: intent.getStringExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT).orEmpty()
+                val locationLabel = schedule.locationLabel
+                val hijriText = schedule.hijri.formattedEnglish
+                val soundUri = AdhanReciters.resolvePlaybackUri(context, prefs.prayerReciterId, prefs.prayerCustomAudioPath)
+                val reciterName = AdhanReciters.displayNameFor(prefs.prayerReciterId, prefs.prayerCustomAudioTitle)
+                val alarmId = -(3000L + prayer.ordinal)
+
+                val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
+                    action = AlarmRingingService.ACTION_START_RINGING
+                    putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
+                    putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, "${prayer.englishName} Adhan")
+                    putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, soundUri)
+                    putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 4)
+                    putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 5)
+                    putExtra(AlarmScheduler.EXTRA_VIBRATE, prefs.prayerVibrate)
+                    putExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, true)
+                    putExtra(AlarmScheduler.EXTRA_PRAYER_KEY, prayer.key)
+                    putExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT, timeText)
+                    putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, locationLabel)
+                    putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, hijriText)
+                    putExtra(AlarmScheduler.EXTRA_RECITER_NAME, reciterName)
+                }
+
+                val started = runCatching {
+                    ContextCompat.startForegroundService(context, serviceIntent)
+                    true
+                }.getOrDefault(false)
+
+                if (!started) {
+                    postFallbackAlarmNotification(
+                        context = context,
+                        alarmId = alarmId,
+                        label = "${prayer.englishName} Adhan",
+                        snoozeMin = 5,
+                        isPrayerAdhan = true,
+                        prayerKey = prayer.key,
+                        prayerTimeText = timeText,
+                        prayerLocation = locationLabel,
+                        prayerHijri = hijriText,
+                        reciterName = reciterName,
+                    )
+                }
+
+                repo.insertNotification(
+                    AppNotificationEntity(
+                        title = "${prayer.englishName} (${prayer.arabicName}) Adhan",
+                        body = "$timeText in $locationLabel • Reciter: $reciterName",
+                        type = "PRAYER_ADHAN",
+                        targetScreen = NotificationTarget.PRAYER_ADHAN.name,
+                    ),
+                )
+
+                // Schedule tomorrow's Adhan automatically
+                PrayerAdhanScheduler.syncAll(context, prefs)
+            } finally {
+                runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+                pendingResult.finish()
+            }
+        }
+    }
+
     private fun postFallbackAlarmNotification(
         context: Context,
         alarmId: Long,
@@ -240,6 +369,12 @@ class AlarmReceiver : BroadcastReceiver() {
         snoozeMin: Int,
         isAiReminder: Boolean = false,
         reminderBody: String = "",
+        isPrayerAdhan: Boolean = false,
+        prayerKey: String = "",
+        prayerTimeText: String = "",
+        prayerLocation: String = "",
+        prayerHijri: String = "",
+        reciterName: String = "",
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -253,7 +388,11 @@ class AlarmReceiver : BroadcastReceiver() {
             }
             nm.createNotificationChannel(ch)
         }
-        val reqCode = if (isAiReminder) 610 else 510
+        val reqCode = when {
+            isPrayerAdhan -> 710
+            isAiReminder -> 610
+            else -> 510
+        }
         val openPi = PendingIntent.getActivity(
             context,
             reqCode,
@@ -266,15 +405,30 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (reminderBody.isNotBlank()) {
                     putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, reminderBody)
                 }
+                putExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, isPrayerAdhan)
+                if (prayerKey.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_KEY, prayerKey)
+                if (prayerTimeText.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT, prayerTimeText)
+                if (prayerLocation.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, prayerLocation)
+                if (prayerHijri.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, prayerHijri)
+                if (reciterName.isNotBlank()) putExtra(AlarmScheduler.EXTRA_RECITER_NAME, reciterName)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notif = NotificationCompat.Builder(context, AlarmRingingService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(if (isAiReminder) "Smilesleep AI Notice • $label" else "Smilesleep Alarm • $label")
+            .setContentTitle(
+                when {
+                    isPrayerAdhan -> "Adhan • $label"
+                    isAiReminder -> "Smilesleep AI Notice • $label"
+                    else -> "Smilesleep Alarm • $label"
+                },
+            )
             .setContentText(
-                if (isAiReminder && reminderBody.isNotBlank()) reminderBody
-                else "Tap to open, stop, or snooze",
+                when {
+                    isPrayerAdhan -> "$prayerTimeText • $prayerLocation"
+                    isAiReminder && reminderBody.isNotBlank() -> reminderBody
+                    else -> "Tap to open, stop, or snooze"
+                },
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -282,12 +436,17 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .build()
-        val notifId = if (isAiReminder) AlarmRingingService.NOTIF_ID_AI_REMINDER else AlarmRingingService.NOTIF_ID
+        val notifId = when {
+            isPrayerAdhan -> AlarmRingingService.NOTIF_ID_PRAYER_ADHAN
+            isAiReminder -> AlarmRingingService.NOTIF_ID_AI_REMINDER
+            else -> AlarmRingingService.NOTIF_ID
+        }
         runCatching { nm.notify(notifId, notif) }
     }
 
     companion object {
         const val ACTION_ALARM_TRIGGER = "com.example.action.ALARM_TRIGGER"
         const val ACTION_AI_TASK_TRIGGER = "com.example.action.AI_TASK_TRIGGER"
+        const val ACTION_PRAYER_ADHAN_TRIGGER = "com.example.action.PRAYER_ADHAN_TRIGGER"
     }
 }

@@ -102,6 +102,7 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NightlyReaderScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SleepCircleScreen
 import com.example.ui.screens.SmilesleepAiScreen
@@ -320,6 +321,11 @@ private fun SmilesleepMainApp(
     var showAdmin by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
     var showSleepCircle by remember { mutableStateOf(false) }
+    var showPrayerAdhan by remember { mutableStateOf(false) }
+    val isDetectingPrayerLocation by vm.prayerDetectingLocation.collectAsStateWithLifecycle()
+    val prayerPreviewReciterId by vm.prayerPreviewReciterId.collectAsStateWithLifecycle()
+    val prayerCachingReciterId by vm.prayerCachingReciterId.collectAsStateWithLifecycle()
+    val adhanCacheVersion by vm.adhanCacheVersion.collectAsStateWithLifecycle()
     var dismissLowVolBanner by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(showSplashInitially) }
     var navButtonBounds by remember { mutableStateOf<Rect?>(null) }
@@ -360,6 +366,7 @@ private fun SmilesleepMainApp(
                     exploreSection = 0
                 }
                 NotificationTarget.COMMUNITY -> showSleepCircle = true
+                NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -552,6 +559,7 @@ private fun SmilesleepMainApp(
                                     currentTab = AppDestination.EXPLORE
                                     exploreSection = 1
                                 },
+                                onOpenPrayerAdhan = { showPrayerAdhan = true },
                                 circleMemberCount = circleMembers.size,
                                 myCircleRank = myCircleRank,
                                 openNavMenuTrigger = openNavMenuTrigger,
@@ -834,6 +842,7 @@ private fun SmilesleepMainApp(
                                 exploreSection = 0
                             }
                             NotificationTarget.COMMUNITY -> showSleepCircle = true
+                            NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -915,6 +924,40 @@ private fun SmilesleepMainApp(
                 )
             }
 
+            // Prayer & Adhan Times + Reminder Overlay
+            AnimatedVisibility(
+                visible = showPrayerAdhan,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                PrayerAdhanScreen(
+                    preferences = prefs,
+                    permissions = permissions,
+                    isDetectingLocation = isDetectingPrayerLocation,
+                    previewReciterId = prayerPreviewReciterId,
+                    cachingReciterId = prayerCachingReciterId,
+                    adhanCacheVersion = adhanCacheVersion,
+                    onDetectLocation = vm::detectAndSavePrayerLocation,
+                    onSelectCityPreset = vm::selectPrayerCityPreset,
+                    onSetMasterEnabled = vm::setPrayerMasterEnabled,
+                    onTogglePrayerReminder = vm::togglePrayerReminder,
+                    onEnableAllFive = vm::enableAllFivePrayerAdhans,
+                    onSetCalcMethod = vm::setPrayerCalcMethod,
+                    onSetAsrSchool = vm::setPrayerAsrSchool,
+                    onSetVibrate = vm::setPrayerVibrate,
+                    onSelectReciter = vm::selectAdhanReciter,
+                    onImportCustomAudio = vm::importCustomAdhanAudio,
+                    onTogglePreviewReciter = vm::toggleReciterPreview,
+                    onTestAdhanAlarm = vm::testPrayerAdhanNow,
+                    onRequestExactAlarm = requestExactAlarm,
+                    onRequestNotifications = requestNotifications,
+                    onDismiss = {
+                        vm.stopReciterPreview()
+                        showPrayerAdhan = false
+                    },
+                )
+            }
+
             // Secret Admin Studio Overlay (10 taps on Version in Settings)
             AnimatedVisibility(
                 visible = showAdmin,
@@ -970,6 +1013,7 @@ private fun SmilesleepMainApp(
                 !showNotifications &&
                 !showNowPlaying &&
                 !showSleepCircle &&
+                !showPrayerAdhan &&
                 !showAiAssistant &&
                 !showAdmin &&
                 !showCredits &&

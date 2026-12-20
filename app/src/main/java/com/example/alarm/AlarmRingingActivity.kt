@@ -37,6 +37,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.Button
@@ -74,6 +77,8 @@ import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
+import com.example.util.PrayerName
+import com.example.util.PrayerTimeCalculator
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -82,6 +87,12 @@ class AlarmRingingActivity : ComponentActivity() {
     private val snoozeMinutesState = mutableIntStateOf(9)
     private val isAiReminderState = mutableStateOf(false)
     private val reminderBodyState = mutableStateOf("")
+    private val isPrayerAdhanState = mutableStateOf(false)
+    private val prayerKeyState = mutableStateOf("")
+    private val prayerTimeTextState = mutableStateOf("")
+    private val prayerLocationState = mutableStateOf("")
+    private val prayerHijriState = mutableStateOf("")
+    private val reciterNameState = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,8 +147,19 @@ class AlarmRingingActivity : ComponentActivity() {
                     finish()
                 }
 
-                if (isAiReminderState.value) {
-                    AiReminderNoticeScreen(
+                when {
+                    isPrayerAdhanState.value -> PrayerAdhanRingingScreen(
+                        currentTimeText = timeText,
+                        prayer = PrayerName.fromKey(prayerKeyState.value) ?: PrayerName.FAJR,
+                        prayerTimeText = prayerTimeTextState.value.ifBlank { timeText },
+                        locationLabel = prayerLocationState.value,
+                        hijriText = prayerHijriState.value,
+                        reciterName = reciterNameState.value,
+                        followUpMinutes = snoozeMinutesState.intValue,
+                        onGotIt = onDismissAction,
+                        onFollowUp = onSnoozeAction,
+                    )
+                    isAiReminderState.value -> AiReminderNoticeScreen(
                         timeText = timeText,
                         title = labelState.value,
                         message = reminderBodyState.value,
@@ -145,8 +167,7 @@ class AlarmRingingActivity : ComponentActivity() {
                         onDismiss = onDismissAction,
                         onSnooze = onSnoozeAction,
                     )
-                } else {
-                    WakeUpAlarmScreen(
+                    else -> WakeUpAlarmScreen(
                         timeText = timeText,
                         label = labelState.value,
                         snoozeMinutes = snoozeMinutesState.intValue,
@@ -165,16 +186,324 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     private fun applyIntentExtras(intent: Intent?) {
+        val isPrayer = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
         val isReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
-        isAiReminderState.value = isReminder
+        isPrayerAdhanState.value = isPrayer
+        isAiReminderState.value = isReminder && !isPrayer
+        prayerKeyState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_KEY).orEmpty()
+        prayerTimeTextState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT).orEmpty()
+        prayerLocationState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION).orEmpty()
+        prayerHijriState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI).orEmpty()
+        reciterNameState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_RECITER_NAME).orEmpty()
+
         labelState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL)
             ?.takeIf { it.isNotBlank() }
-            ?: if (isReminder) "Scheduled Sleep Notice" else "Good Morning"
+            ?: when {
+                isPrayer -> "${PrayerName.fromKey(prayerKeyState.value)?.englishName ?: "Prayer"} Adhan"
+                isReminder -> "Scheduled Sleep Notice"
+                else -> "Good Morning"
+            }
         snoozeMinutesState.intValue = intent?.getIntExtra(
             AlarmScheduler.EXTRA_SNOOZE_MIN,
-            if (isReminder) 10 else 9,
-        ) ?: if (isReminder) 10 else 9
+            when {
+                isPrayer -> 5
+                isReminder -> 10
+                else -> 9
+            },
+        ) ?: if (isPrayer) 5 else if (isReminder) 10 else 9
         reminderBodyState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
+    }
+}
+
+@Composable
+private fun PrayerAdhanRingingScreen(
+    currentTimeText: String,
+    prayer: PrayerName,
+    prayerTimeText: String,
+    locationLabel: String,
+    hijriText: String,
+    reciterName: String,
+    followUpMinutes: Int,
+    onGotIt: () -> Unit,
+    onFollowUp: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val hijriFallback = remember { PrayerTimeCalculator.getHijriDate() }
+    val pulse = rememberInfiniteTransition(label = "adhan_pulse")
+    val artScale by pulse.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.025f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "adhan_scale",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFE5F0FF),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background,
+                    ),
+                ),
+            )
+            .safeDrawingPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 500.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    color = smile.blueSoft,
+                    border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NightsStay,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "HAYYA 'ALA AS-SALAH • ADHAN",
+                            color = primary,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .scale(artScale)
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(26.dp),
+                            ambientColor = primary.copy(alpha = 0.2f),
+                            spotColor = primary.copy(alpha = 0.25f),
+                        )
+                        .clip(RoundedCornerShape(26.dp)),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_prayer_hero),
+                        contentDescription = "Mosque Adhan illustration",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color(0xAA06152B)),
+                                ),
+                            ),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.92f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = reciterName.ifBlank { "Adhan Reciter" },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        if (locationLabel.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xCC0C2447),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFE082),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = locationLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "${prayer.englishName} • ${prayer.arabicName}",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = currentTimeText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = primary,
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "${prayer.englishName} Time: $prayerTimeText  •  ${hijriText.ifBlank { hijriFallback.formattedEnglish }}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.2.dp, primary.copy(alpha = 0.22f)),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = smile.successSoft,
+                        ) {
+                            Text(
+                                text = prayer.rakaatInfo,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = smile.successIcon,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = smile.divider)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = prayer.reminderReflection,
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onGotIt,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("prayer_adhan_got_it_button"),
+                    shape = RoundedCornerShape(30.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "I Got It • Praying Now",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onFollowUp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("prayer_adhan_follow_up_button"),
+                    shape = RoundedCornerShape(28.dp),
+                ) {
+                    Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Follow Up in $followUpMinutes min",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
     }
 }
 

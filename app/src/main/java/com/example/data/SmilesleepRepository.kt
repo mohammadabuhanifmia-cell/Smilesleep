@@ -351,4 +351,15 @@ class SmilesleepRepository(
     suspend fun setLastKnownRank(rank: Int) = preferencesStore.setLastKnownRank(rank)
     suspend fun setLastKnownLevel(level: Int) = preferencesStore.setLastKnownLevel(level)
     suspend fun setHasSeenNavGuide(seen: Boolean) = preferencesStore.setHasSeenNavGuide(seen)
+
+    // --- Prayer & Adhan Settings ---
+    suspend fun setPrayerMasterEnabled(enabled: Boolean) = preferencesStore.setPrayerMasterEnabled(enabled)
+    suspend fun setPrayerAdhanEnabledSet(keys: Set<String>) = preferencesStore.setPrayerAdhanEnabledSet(keys)
+    suspend fun setPrayerLocation(lat: Double, lon: Double, cityName: String, useAutoLocation: Boolean) =
+        preferencesStore.setPrayerLocation(lat, lon, cityName, useAutoLocation)
+    suspend fun setPrayerCalcMethod(methodId: String) = preferencesStore.setPrayerCalcMethod(methodId)
+    suspend fun setPrayerAsrSchool(schoolId: String) = preferencesStore.setPrayerAsrSchool(schoolId)
+    suspend fun setPrayerReciterId(reciterId: String) = preferencesStore.setPrayerReciterId(reciterId)
+    suspend fun setPrayerCustomAudio(path: String, title: String) = preferencesStore.setPrayerCustomAudio(path, title)
+    suspend fun setPrayerVibrate(vibrate: Boolean) = preferencesStore.setPrayerVibrate(vibrate)
 }

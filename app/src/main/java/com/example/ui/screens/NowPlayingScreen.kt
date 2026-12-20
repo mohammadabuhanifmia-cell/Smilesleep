@@ -233,10 +233,13 @@ fun NowPlayingScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (activeTrack != null) {
-                        IconButton(onClick = { onToggleFavorite(activeTrack) }) {
+                        IconButton(
+                            onClick = { onToggleFavorite(activeTrack) },
+                            modifier = Modifier.testTag("player_favorite_button"),
+                        ) {
                             Icon(
                                 imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = "Toggle favorite",
+                                contentDescription = if (isFav) "Remove from favorites" else "Save to favorites",
                                 tint = if (isFav) smile.coralIcon else MaterialTheme.colorScheme.onSurface,
                             )
                         }

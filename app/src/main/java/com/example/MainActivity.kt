@@ -56,6 +56,8 @@ import com.example.ui.components.PersistentMiniPlayer
 import com.example.ui.components.SmilesleepBottomBar
 import com.example.ui.components.SmilesleepNavRail
 import com.example.ui.components.TimerLoopSheet
+import com.example.ui.components.TopNavSpotlightOverlay
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -320,6 +322,8 @@ private fun SmilesleepMainApp(
     var showSleepCircle by remember { mutableStateOf(false) }
     var dismissLowVolBanner by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(showSplashInitially) }
+    var navButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    var openNavMenuTrigger by remember { mutableIntStateOf(0) }
 
     // Keep system media volume indicator accurate while playing
     LaunchedEffect(playback.isPlaying) {
@@ -363,7 +367,13 @@ private fun SmilesleepMainApp(
         }
     }
 
-    val favoriteIds = remember(tracks) { tracks.filter { it.isFavorite }.map { it.id }.toSet() }
+    val favoriteIds = remember(tracks, exploreState.tracks, exploreState.favoriteIds) {
+        val localFavs = tracks.filter { it.isFavorite }.map { it.id }
+        val exploreFavs = exploreState.tracks
+            .filter { it.id in exploreState.favoriteIds }
+            .map { it.toPlayableTrackEntity().id }
+        (localFavs + exploreFavs).toSet()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -538,8 +548,14 @@ private fun SmilesleepMainApp(
                                 onOpenCredits = { showCredits = true },
                                 onOpenAiAssistant = { showAiAssistant = true },
                                 onOpenCommunity = { showSleepCircle = true },
+                                onOpenNightlyReads = {
+                                    currentTab = AppDestination.EXPLORE
+                                    exploreSection = 1
+                                },
                                 circleMemberCount = circleMembers.size,
                                 myCircleRank = myCircleRank,
+                                openNavMenuTrigger = openNavMenuTrigger,
+                                onNavButtonBoundsChanged = { navButtonBounds = it },
                                 onPlayTrack = { track ->
                                     vm.playTrack(track)
                                     showNowPlaying = true
@@ -734,7 +750,7 @@ private fun SmilesleepMainApp(
                     onCycleLoopMode = vm::cycleLoopMode,
                     onClosePlayer = vm::closePlayer,
                     onCompleteSleep = vm::completeSleepSession,
-                    onToggleFavorite = vm::toggleFavorite,
+                    onToggleFavorite = vm::toggleAnyFavorite,
                     onSetMusicVolume = vm::setMusicVolume,
                     onSetAmbientLevel = vm::setAmbientLevel,
                     onToggleAmbient = vm::toggleAmbientSound,
@@ -944,6 +960,43 @@ private fun SmilesleepMainApp(
                     showSplash = false
                     onSplashFinished()
                 })
+            }
+
+            // First-Time Pixel-Accurate Spotlight Guide for the Top-Right Nav Button
+            val canShowNavGuide = !showSplash &&
+                currentTab == AppDestination.HOME &&
+                !prefs.hasSeenNavGuide &&
+                navButtonBounds != null &&
+                !showNotifications &&
+                !showNowPlaying &&
+                !showSleepCircle &&
+                !showAiAssistant &&
+                !showAdmin &&
+                !showCredits &&
+                !showBedsideClock &&
+                activeReaderStory == null &&
+                !showTimerSheet &&
+                !showPermissionsSheet &&
+                !showAddAudioSheet &&
+                !showBreathingSheet
+
+            AnimatedVisibility(
+                visible = canShowNavGuide,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                navButtonBounds?.let { bounds ->
+                    TopNavSpotlightOverlay(
+                        targetBounds = bounds,
+                        onOpenNav = {
+                            vm.markNavGuideSeen()
+                            openNavMenuTrigger++
+                        },
+                        onDismiss = {
+                            vm.markNavGuideSeen()
+                        },
+                    )
+                }
             }
         }
 

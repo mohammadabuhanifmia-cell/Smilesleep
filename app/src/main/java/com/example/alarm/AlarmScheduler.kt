@@ -111,17 +111,24 @@ object AlarmScheduler {
         fadeInSeconds: Int,
         snoozeMinutes: Int,
         vibrate: Boolean,
+        isAiReminder: Boolean = false,
+        reminderBody: String? = null,
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val cleanLabel = if (label.endsWith("(Snoozed)")) label else "$label (Snoozed)"
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_ALARM_TRIGGER
             putExtra(EXTRA_ALARM_ID, alarmId)
-            putExtra(EXTRA_ALARM_LABEL, "$label (Snoozed)")
+            putExtra(EXTRA_ALARM_LABEL, cleanLabel)
             putExtra(EXTRA_RINGTONE_URI, ringtoneUri)
             putExtra(EXTRA_FADE_IN_SEC, fadeInSeconds)
             putExtra(EXTRA_SNOOZE_MIN, snoozeMinutes)
             putExtra(EXTRA_VIBRATE, vibrate)
+            putExtra(EXTRA_IS_AI_REMINDER, isAiReminder)
+            if (!reminderBody.isNullOrBlank()) {
+                putExtra(EXTRA_REMINDER_BODY, reminderBody)
+            }
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -169,4 +176,6 @@ object AlarmScheduler {
     const val EXTRA_VIBRATE = "extra_vibrate"
     const val EXTRA_HOUR = "extra_hour"
     const val EXTRA_MINUTE = "extra_minute"
+    const val EXTRA_IS_AI_REMINDER = "extra_is_ai_reminder"
+    const val EXTRA_REMINDER_BODY = "extra_reminder_body"
 }

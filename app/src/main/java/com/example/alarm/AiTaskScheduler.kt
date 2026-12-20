@@ -29,7 +29,15 @@ object AiTaskScheduler {
         val triggerAt = task.scheduledAtMs.coerceAtLeast(System.currentTimeMillis() + 5_000L)
         runCatching {
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-            if (canExact) {
+            if (canExact && task.actionType.uppercase() == "REMINDER") {
+                val showPi = PendingIntent.getActivity(
+                    context,
+                    45_000 + (task.id.toInt() and 0x7FFF),
+                    Intent(context, com.example.MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pi)
+            } else if (canExact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)

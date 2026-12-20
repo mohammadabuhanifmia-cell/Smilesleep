@@ -56,6 +56,8 @@ class AlarmRingingService : Service() {
     private var currentFadeSec: Int = 30
     private var currentSnoozeMin: Int = 9
     private var currentVibrate: Boolean = true
+    private var currentIsAiReminder: Boolean = false
+    private var currentReminderBody: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,6 +92,8 @@ class AlarmRingingService : Service() {
                     fadeInSeconds = currentFadeSec,
                     snoozeMinutes = currentSnoozeMin,
                     vibrate = currentVibrate,
+                    isAiReminder = currentIsAiReminder,
+                    reminderBody = currentReminderBody,
                 )
                 stopRingingAndSelf()
                 return START_NOT_STICKY
@@ -101,24 +105,27 @@ class AlarmRingingService : Service() {
                 currentFadeSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 30) ?: 30
                 currentSnoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
                 currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
+                currentIsAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
+                currentReminderBody = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
 
                 // Immediately stop sleep audio & grab exclusive alarm audio focus
                 PlaybackBridge.dispatch(PlaybackCommand.StopAll)
                 requestAlarmAudioFocus()
 
                 wakeLock?.acquire(10 * 60 * 1000L)
+                val notifId = if (currentIsAiReminder) NOTIF_ID_AI_REMINDER else NOTIF_ID
                 val notif = buildNotification()
                 val fgOk = runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                        startForeground(notifId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
                     } else {
-                        startForeground(NOTIF_ID, notif)
+                        startForeground(notifId, notif)
                     }
                     true
                 }.getOrDefault(false)
                 if (!fgOk) {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    runCatching { nm.notify(NOTIF_ID, notif) }
+                    runCatching { nm.notify(notifId, notif) }
                 }
 
                 startAlarmSound()
@@ -312,36 +319,59 @@ class AlarmRingingService : Service() {
             putExtra(AlarmScheduler.EXTRA_ALARM_ID, currentAlarmId)
             putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, currentLabel)
             putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, currentSnoozeMin)
+            putExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, currentIsAiReminder)
+            if (currentReminderBody.isNotBlank()) {
+                putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, currentReminderBody)
+            }
         }
     }
 
     private fun buildNotification(): Notification {
+        val reqOffset = if (currentIsAiReminder) 100 else 0
         val fullScreenPi = PendingIntent.getActivity(
-            this, 501, buildRingingActivityIntent(),
+            this, 501 + reqOffset, buildRingingActivityIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val stopPi = PendingIntent.getService(
-            this, 502,
+            this, 502 + reqOffset,
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_STOP_RINGING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val snoozePi = PendingIntent.getService(
-            this, 503,
+            this, 503 + reqOffset,
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_SNOOZE_RINGING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val title = if (currentIsAiReminder) {
+            "Smilesleep AI Notice • $currentLabel"
+        } else {
+            "Smilesleep Alarm • $currentLabel"
+        }
+        val body = if (currentIsAiReminder && currentReminderBody.isNotBlank()) {
+            currentReminderBody
+        } else {
+            "Tap to stop or snooze for $currentSnoozeMin min"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Smilesleep Alarm • $currentLabel")
-            .setContentText("Tap to stop or snooze for $currentSnoozeMin min")
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
-            .addAction(android.R.drawable.ic_media_pause, "Snooze", snoozePi)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                if (currentIsAiReminder) "Remind ${currentSnoozeMin}m" else "Snooze",
+                snoozePi,
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                if (currentIsAiReminder) "Dismiss" else "Stop",
+                stopPi,
+            )
             .build()
     }
 
@@ -372,6 +402,7 @@ class AlarmRingingService : Service() {
     companion object {
         const val CHANNEL_ID = "smilesleep_alarms"
         const val NOTIF_ID = 2001
+        const val NOTIF_ID_AI_REMINDER = 2002
         const val ACTION_START_RINGING = "com.example.action.START_ALARM_RINGING"
         const val ACTION_STOP_RINGING = "com.example.action.STOP_ALARM_RINGING"
         const val ACTION_SNOOZE_RINGING = "com.example.action.SNOOZE_ALARM_RINGING"

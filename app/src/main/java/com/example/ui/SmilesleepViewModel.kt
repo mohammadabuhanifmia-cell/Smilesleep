@@ -568,7 +568,40 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleFavorite(track: TrackEntity) {
-        viewModelScope.launch { repo.toggleFavorite(track) }
+        viewModelScope.launch {
+            val nowFav = repo.toggleFavorite(track)
+            if (PlaybackBridge.snapshot.value.activeTrack?.id == track.id) {
+                PlaybackBridge.update { snap ->
+                    snap.copy(activeTrack = snap.activeTrack?.copy(isFavorite = nowFav))
+                }
+            }
+            showMessage(
+                if (nowFav) "Saved \"${track.title}\" to favorites"
+                else "Removed \"${track.title}\" from favorites",
+            )
+        }
+    }
+
+    fun toggleAnyFavorite(track: TrackEntity) {
+        val localMatch = tracks.value.firstOrNull { it.id == track.id }
+            ?: tracks.value.firstOrNull { track.uri.isNotBlank() && it.uri == track.uri }
+        if (localMatch != null) {
+            toggleFavorite(localMatch)
+            return
+        }
+        val exploreMatch = _exploreState.value.tracks.firstOrNull {
+            it.toPlayableTrackEntity().id == track.id ||
+                (track.uri.isNotBlank() && it.audioUrl == track.uri)
+        }
+        if (exploreMatch != null) {
+            toggleExploreFavorite(exploreMatch)
+            return
+        }
+        if (track.id in 1L..999_999L) {
+            toggleFavorite(track)
+        } else {
+            showMessage("Sign in with Google to save Explore songs to favorites.")
+        }
     }
 
     fun deleteTrack(track: TrackEntity) {
@@ -736,6 +769,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage("Fajr reminder turned off")
             }
         }
+    }
+
+    fun markNavGuideSeen() {
+        viewModelScope.launch { repo.setHasSeenNavGuide(true) }
     }
 
     // --- Notifications Center ---
@@ -1317,6 +1354,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleExploreFavorite(track: CloudExploreTrack) {
         val currentlyFav = track.id in _exploreState.value.favoriteIds
+        val optimisticSet = _exploreState.value.favoriteIds.toMutableSet().apply {
+            if (currentlyFav) remove(track.id) else add(track.id)
+        }
+        _exploreState.value = _exploreState.value.copy(favoriteIds = optimisticSet)
         viewModelScope.launch {
             val res = repo.toggleExploreFavorite(track, currentlyFav)
             res.onSuccess { nowFav ->
@@ -1325,6 +1366,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     else "Removed \"${track.title}\" from favorites",
                 )
             }.onFailure { err ->
+                val reverted = _exploreState.value.favoriteIds.toMutableSet().apply {
+                    if (currentlyFav) add(track.id) else remove(track.id)
+                }
+                _exploreState.value = _exploreState.value.copy(favoriteIds = reverted)
                 showMessage(err.message ?: "Could not update favorite")
             }
         }
@@ -1733,6 +1778,25 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     val m = json.optInt("minute", 0).coerceIn(0, 59)
                     val label = json.optString("label", "AI Wake-Up")
                     saveAlarm(AlarmEntity(label = label, hour = h, minute = m, enabled = true))
+                }
+                "REMINDER" -> {
+                    val noticeMsg = json.optString("message", task.description)
+                        .ifBlank { task.description }
+                        .ifBlank { task.title }
+                    val alarmIntent = Intent(app, AlarmRingingService::class.java).apply {
+                        action = AlarmRingingService.ACTION_START_RINGING
+                        putExtra(AlarmScheduler.EXTRA_ALARM_ID, -(2000L + task.id))
+                        putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, task.title)
+                        putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, "chime:bell")
+                        putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 5)
+                        putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 10)
+                        putExtra(AlarmScheduler.EXTRA_VIBRATE, true)
+                        putExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, true)
+                        putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, noticeMsg)
+                    }
+                    runCatching {
+                        androidx.core.content.ContextCompat.startForegroundService(app, alarmIntent)
+                    }
                 }
             }
             val now = System.currentTimeMillis()

@@ -1,24 +1,38 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,7 +46,10 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
@@ -55,6 +72,8 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -67,10 +86,12 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,14 +100,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -94,6 +128,7 @@ import com.example.audio.PlaybackSnapshot
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
+import kotlin.math.roundToInt
 
 enum class AppDestination(
     val route: String,
@@ -131,10 +166,22 @@ fun SmilesleepTopBar(
     onOpenCredits: (() -> Unit)? = null,
     onAiClick: (() -> Unit)? = null,
     onCommunityClick: (() -> Unit)? = null,
+    onNightlyClick: (() -> Unit)? = null,
+    circleMemberCount: Int = 0,
+    myCircleRank: Int = 0,
+    openNavMenuTrigger: Int = 0,
+    onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
+    var navMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openNavMenuTrigger) {
+        if (openNavMenuTrigger > 0) {
+            navMenuExpanded = true
+        }
+    }
 
     Row(
         modifier = modifier
@@ -259,52 +306,230 @@ fun SmilesleepTopBar(
             }
         }
 
-        if (onCommunityClick != null) {
-            Surface(
-                shape = CircleShape,
-                color = smile.mutedPill,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable { onCommunityClick() }
-                    .testTag("top_community_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Groups,
-                        contentDescription = "Open Sleep Circle",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(21.dp),
+        val hasExtraPages = onAiClick != null || onCommunityClick != null || onNightlyClick != null
+        if (hasExtraPages) {
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = smile.blueSoft,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(50))
+                        .onGloballyPositioned { coords ->
+                            onNavButtonBoundsChanged?.invoke(coords.boundsInRoot())
+                        }
+                        .clickable { navMenuExpanded = true }
+                        .testTag("top_nav_menu_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = "Open navigation menu",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Nav",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = navMenuExpanded,
+                    onDismissRequest = { navMenuExpanded = false },
+                ) {
+                    Text(
+                        text = "SMILESLEEP PAGES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                    HorizontalDivider(color = smile.divider)
+
+                    if (onAiClick != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "Smilesleep AI",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "Sleep agent, music & scheduled notices",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_ai_logo),
+                                    contentDescription = "Smilesleep AI",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape),
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            onClick = {
+                                navMenuExpanded = false
+                                onAiClick()
+                            },
+                            modifier = Modifier.testTag("nav_menu_ai"),
+                        )
+                    }
+
+                    if (onCommunityClick != null) {
+                        val circleSub = when {
+                            myCircleRank > 0 -> "Rank #$myCircleRank • Live XP & cheers"
+                            circleMemberCount > 0 -> "$circleMemberCount real sleepers • Leaderboard"
+                            else -> "Live XP leaderboard & cheers"
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "Sleep Circle",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = circleSub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.amberSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Groups,
+                                        contentDescription = null,
+                                        tint = smile.amberIcon,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = smile.amberIcon,
+                                )
+                            },
+                            onClick = {
+                                navMenuExpanded = false
+                                onCommunityClick()
+                            },
+                            modifier = Modifier.testTag("nav_menu_community"),
+                        )
+                    }
+
+                    if (onNightlyClick != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "Nightly Reads",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "Calm bedtime stories & guides",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.blueSoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoStories,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            onClick = {
+                                navMenuExpanded = false
+                                onNightlyClick()
+                            },
+                            modifier = Modifier.testTag("nav_menu_nightly"),
+                        )
+                    }
+
+                    if (onOpenCredits != null) {
+                        HorizontalDivider(color = smile.divider)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Credits & Creator",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = {
+                                navMenuExpanded = false
+                                onOpenCredits()
+                            },
+                            modifier = Modifier.testTag("nav_menu_credits"),
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(4.dp))
-        }
-
-        if (onAiClick != null) {
-            Surface(
-                shape = CircleShape,
-                color = smile.blueSoft,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable { onAiClick() }
-                    .testTag("top_ai_button"),
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_ai_logo),
-                    contentDescription = "Open Smilesleep AI",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .padding(2.dp)
-                        .clip(CircleShape),
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(6.dp))
         }
 
         // Soft circular notification bell with red dot indicator
@@ -346,6 +571,196 @@ fun SmilesleepTopBar(
                         ),
                         color = Color.White,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TopNavSpotlightOverlay(
+    targetBounds: Rect,
+    onOpenNav: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler { onDismiss() }
+
+    val density = LocalDensity.current
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val pulse = rememberInfiniteTransition(label = "nav_guide_pulse")
+    val ringExpand by pulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ring_expand",
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onDismiss() }
+            .testTag("nav_spotlight_overlay"),
+    ) {
+        val padPx = with(density) { 7.dp.toPx() }
+        val cutout = Rect(
+            left = targetBounds.left - padPx,
+            top = targetBounds.top - padPx,
+            right = targetBounds.right + padPx,
+            bottom = targetBounds.bottom + padPx,
+        )
+        val cornerPx = cutout.height / 2f
+
+        // Pixel-accurate offscreen scrim with clear cutout over the real Nav button bounds
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen),
+        ) {
+            drawRect(color = Color(0xBD061326))
+            drawRoundRect(
+                color = Color.Transparent,
+                topLeft = Offset(cutout.left, cutout.top),
+                size = Size(cutout.width, cutout.height),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                blendMode = BlendMode.Clear,
+            )
+            // Static bright ring around target
+            drawRoundRect(
+                color = Color(0xFF7CB8FF),
+                topLeft = Offset(cutout.left, cutout.top),
+                size = Size(cutout.width, cutout.height),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = 2.5.dp.toPx()),
+            )
+            // Expanding gentle halo
+            val expandPx = 10.dp.toPx() * ringExpand
+            drawRoundRect(
+                color = Color(0xFF9AC9FF).copy(alpha = (1f - ringExpand) * 0.65f),
+                topLeft = Offset(cutout.left - expandPx, cutout.top - expandPx),
+                size = Size(cutout.width + expandPx * 2f, cutout.height + expandPx * 2f),
+                cornerRadius = CornerRadius(cornerPx + expandPx, cornerPx + expandPx),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        // Pointer triangle + Guide Coachmark Card anchored right beneath the exact Nav button
+        val topOffsetPx = (cutout.bottom + with(density) { 6.dp.toPx() }).roundToInt()
+        val arrowCenterX = cutout.center.x
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(0, topOffsetPx) },
+        ) {
+            // Upward triangle pointing directly to the center of the Nav button
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp),
+            ) {
+                val aw = 18.dp.toPx()
+                val ah = 12.dp.toPx()
+                val cx = arrowCenterX.coerceIn(28.dp.toPx(), size.width - 28.dp.toPx())
+                val path = Path().apply {
+                    moveTo(cx, 0f)
+                    lineTo(cx - aw / 2f, ah + 2f)
+                    lineTo(cx + aw / 2f, ah + 2f)
+                    close()
+                }
+                drawPath(path = path, color = smile.cardSurface)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.5.dp, primary.copy(alpha = 0.28f)),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .padding(top = 11.dp, start = 16.dp, end = 16.dp)
+                    .widthIn(max = 400.dp)
+                    .align(Alignment.TopEnd)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { /* consume clicks inside card */ },
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = smile.blueSoft,
+                    ) {
+                        Text(
+                            text = "QUICK GUIDE • NAVIGATION",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                            ),
+                            color = primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    Text(
+                        text = "More Pages Inside Nav",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    Text(
+                        text = "Tap the highlighted Nav button here anytime to open Smilesleep AI (music, alarms & scheduled notices), Sleep Circle leaderboard, and Nightly Reads.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("nav_guide_got_it"),
+                        ) {
+                            Text(
+                                text = "Got it",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Button(
+                            onClick = onOpenNav,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = primary),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("nav_guide_open_nav"),
+                        ) {
+                            Text(
+                                text = "Open Nav",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -40,6 +40,7 @@ data class UserPreferences(
     val notifiedCheerIds: Set<String> = emptySet(),
     val lastKnownRank: Int = 0,
     val lastKnownLevel: Int = 1,
+    val hasSeenNavGuide: Boolean = false,
 )
 
 class PreferencesStore(private val context: Context) {
@@ -70,6 +71,7 @@ class PreferencesStore(private val context: Context) {
         val NOTIFIED_CHEER_IDS = stringPreferencesKey("notified_cheer_ids")
         val LAST_KNOWN_RANK = intPreferencesKey("last_known_rank")
         val LAST_KNOWN_LEVEL = intPreferencesKey("last_known_level")
+        val HAS_SEEN_NAV_GUIDE = booleanPreferencesKey("has_seen_nav_guide")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -119,6 +121,7 @@ class PreferencesStore(private val context: Context) {
                 ?: emptySet(),
             lastKnownRank = prefs[Keys.LAST_KNOWN_RANK] ?: 0,
             lastKnownLevel = prefs[Keys.LAST_KNOWN_LEVEL] ?: 1,
+            hasSeenNavGuide = prefs[Keys.HAS_SEEN_NAV_GUIDE] ?: false,
         )
     }
 
@@ -252,5 +255,9 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setLastKnownLevel(level: Int) {
         context.dataStore.edit { it[Keys.LAST_KNOWN_LEVEL] = level }
+    }
+
+    suspend fun setHasSeenNavGuide(seen: Boolean) {
+        context.dataStore.edit { it[Keys.HAS_SEEN_NAV_GUIDE] = seen }
     }
 }

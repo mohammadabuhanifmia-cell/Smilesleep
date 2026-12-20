@@ -138,8 +138,11 @@ class SmilesleepRepository(
         return freed
     }
 
-    suspend fun toggleFavorite(track: TrackEntity) {
-        db.trackDao().setFavorite(track.id, !track.isFavorite)
+    suspend fun toggleFavorite(track: TrackEntity): Boolean {
+        val currentFav = db.trackDao().getById(track.id)?.isFavorite ?: track.isFavorite
+        val nextFav = !currentFav
+        db.trackDao().setFavorite(track.id, nextFav)
+        return nextFav
     }
 
     suspend fun markTrackPlayed(id: Long) {
@@ -347,4 +350,5 @@ class SmilesleepRepository(
     suspend fun markCheerNotified(cheerKey: String) = preferencesStore.markCheerNotified(cheerKey)
     suspend fun setLastKnownRank(rank: Int) = preferencesStore.setLastKnownRank(rank)
     suspend fun setLastKnownLevel(level: Int) = preferencesStore.setLastKnownLevel(level)
+    suspend fun setHasSeenNavGuide(seen: Boolean) = preferencesStore.setHasSeenNavGuide(seen)
 }

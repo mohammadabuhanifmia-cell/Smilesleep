@@ -75,7 +75,7 @@ class GroqAiAgentService {
             - stop_or_pause_audio: control playback (command: pause, resume, stop)
             - start_sleep_timer: start fade-out sleep timer (minutes: 1..240)
             - set_alarm: create & schedule a real exact wake-up alarm (hour: 0..23, minute: 0..59, label: string)
-            - schedule_task: schedule a cron-like task for a future time (title, description, action_type in [PLAY_AMBIENT, STOP_AUDIO, START_TIMER, SET_ALARM, REMINDER], action_payload JSON string, delay_minutes OR target_hour & target_minute, repeat_daily: bool)
+            - schedule_task: schedule a cron-like task for a future time (title, description, action_type in [PLAY_AMBIENT, STOP_AUDIO, START_TIMER, SET_ALARM, REMINDER], action_payload JSON string, delay_minutes OR target_hour & target_minute, repeat_daily: bool). For REMINDER notices, always include a helpful message inside action_payload like {"message":"..."} because Smilesleep presents REMINDER tasks as an illustrated alarm-style screen with gentle chime sound and your full note.
 
             Always respond warmly, clearly, and concisely in plain text (avoid raw JSON in your reply text).
             When you perform or schedule an action, confirm clearly when it runs and what it does.

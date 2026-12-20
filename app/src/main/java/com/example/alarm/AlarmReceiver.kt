@@ -11,6 +11,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.R
 import com.example.SmilesleepApplication
 import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackCommand
@@ -46,6 +47,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val fadeInSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 30) ?: 30
         val snoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
         val vibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
+        val isAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
+        val reminderBody = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
 
         val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
             action = AlarmRingingService.ACTION_START_RINGING
@@ -55,6 +58,10 @@ class AlarmReceiver : BroadcastReceiver() {
             putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, fadeInSec)
             putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, snoozeMin)
             putExtra(AlarmScheduler.EXTRA_VIBRATE, vibrate)
+            putExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, isAiReminder)
+            if (reminderBody.isNotBlank()) {
+                putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, reminderBody)
+            }
         }
 
         val started = runCatching {
@@ -63,7 +70,7 @@ class AlarmReceiver : BroadcastReceiver() {
         }.getOrDefault(false)
 
         if (!started) {
-            postFallbackAlarmNotification(context, alarmId, label, snoozeMin)
+            postFallbackAlarmNotification(context, alarmId, label, snoozeMin, isAiReminder, reminderBody)
         }
 
         // Also reschedule repeating alarm or disable one-shot alarm
@@ -130,8 +137,12 @@ class AlarmReceiver : BroadcastReceiver() {
                     repo.updateAiTaskStatus(task.id, "COMPLETED", now)
                 }
 
-                val notifTitle = "Scheduled Task Done: ${task.title}"
-                val notifBody = summary.ifBlank { task.description }
+                val notifTitle = if (task.actionType.uppercase() == "REMINDER") {
+                    "AI Notice: ${task.title}"
+                } else {
+                    "Scheduled Task Done: ${task.title}"
+                }
+                val notifBody = summary.ifBlank { task.description }.ifBlank { task.title }
                 repo.insertNotification(
                     AppNotificationEntity(
                         title = notifTitle,
@@ -140,13 +151,44 @@ class AlarmReceiver : BroadcastReceiver() {
                         targetScreen = NotificationTarget.AI_ASSISTANT.name,
                     ),
                 )
-                ReminderScheduler.postSystemNotification(
-                    context = context,
-                    notificationId = 8600 + (task.id.toInt() and 0xFF),
-                    title = notifTitle,
-                    body = notifBody,
-                    target = NotificationTarget.AI_ASSISTANT,
-                )
+
+                if (task.actionType.uppercase() == "REMINDER") {
+                    val reminderAlarmId = -(2000L + task.id)
+                    val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
+                        action = AlarmRingingService.ACTION_START_RINGING
+                        putExtra(AlarmScheduler.EXTRA_ALARM_ID, reminderAlarmId)
+                        putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, task.title)
+                        putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, "chime:bell")
+                        putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 5)
+                        putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 10)
+                        putExtra(AlarmScheduler.EXTRA_VIBRATE, true)
+                        putExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, true)
+                        putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, notifBody)
+                    }
+                    val started = runCatching {
+                        ContextCompat.startForegroundService(context, serviceIntent)
+                        true
+                    }.getOrDefault(false)
+                    if (!started) {
+                        postFallbackAlarmNotification(
+                            context = context,
+                            alarmId = reminderAlarmId,
+                            label = task.title,
+                            snoozeMin = 10,
+                            isAiReminder = true,
+                            reminderBody = notifBody,
+                        )
+                    }
+                } else {
+                    ReminderScheduler.postSystemNotification(
+                        context = context,
+                        notificationId = 8600 + (task.id.toInt() and 0xFF),
+                        title = notifTitle,
+                        body = notifBody,
+                        target = NotificationTarget.AI_ASSISTANT,
+                        imageRes = R.drawable.img_ai_reminder_hero,
+                    )
+                }
             } finally {
                 runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
                 pendingResult.finish()
@@ -196,6 +238,8 @@ class AlarmReceiver : BroadcastReceiver() {
         alarmId: Long,
         label: String,
         snoozeMin: Int,
+        isAiReminder: Boolean = false,
+        reminderBody: String = "",
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -209,28 +253,37 @@ class AlarmReceiver : BroadcastReceiver() {
             }
             nm.createNotificationChannel(ch)
         }
+        val reqCode = if (isAiReminder) 610 else 510
         val openPi = PendingIntent.getActivity(
             context,
-            510,
+            reqCode,
             Intent(context, AlarmRingingActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
                 putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, label)
                 putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, snoozeMin)
+                putExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, isAiReminder)
+                if (reminderBody.isNotBlank()) {
+                    putExtra(AlarmScheduler.EXTRA_REMINDER_BODY, reminderBody)
+                }
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notif = NotificationCompat.Builder(context, AlarmRingingService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Smilesleep Alarm • $label")
-            .setContentText("Tap to open, stop, or snooze")
+            .setContentTitle(if (isAiReminder) "Smilesleep AI Notice • $label" else "Smilesleep Alarm • $label")
+            .setContentText(
+                if (isAiReminder && reminderBody.isNotBlank()) reminderBody
+                else "Tap to open, stop, or snooze",
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setFullScreenIntent(openPi, true)
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .build()
-        runCatching { nm.notify(AlarmRingingService.NOTIF_ID, notif) }
+        val notifId = if (isAiReminder) AlarmRingingService.NOTIF_ID_AI_REMINDER else AlarmRingingService.NOTIF_ID
+        runCatching { nm.notify(notifId, notif) }
     }
 
     companion object {

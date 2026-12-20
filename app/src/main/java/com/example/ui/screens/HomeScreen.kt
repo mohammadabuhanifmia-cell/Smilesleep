@@ -26,14 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -55,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,8 +121,11 @@ fun HomeScreen(
     onOpenCredits: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
     onOpenCommunity: () -> Unit = {},
+    onOpenNightlyReads: () -> Unit = {},
     circleMemberCount: Int = 0,
     myCircleRank: Int = 0,
+    openNavMenuTrigger: Int = 0,
+    onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -270,6 +272,11 @@ fun HomeScreen(
                     onOpenCredits = onOpenCredits,
                     onAiClick = onOpenAiAssistant,
                     onCommunityClick = onOpenCommunity,
+                    onNightlyClick = onOpenNightlyReads,
+                    circleMemberCount = circleMemberCount,
+                    myCircleRank = myCircleRank,
+                    openNavMenuTrigger = openNavMenuTrigger,
+                    onNavButtonBoundsChanged = onNavButtonBoundsChanged,
                 )
             }
 
@@ -280,195 +287,6 @@ fun HomeScreen(
                     onQueryChange = onSearchQueryChange,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-            }
-
-            // Sleek Smilesleep AI Agent Card
-            if (searchQuery.isBlank()) {
-                item {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = smile.cardSurface,
-                        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.25f)),
-                        shadowElevation = if (smile.isNight) 0.dp else 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenAiAssistant() }
-                            .testTag("home_ai_assistant_card"),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            smile.blueSoft,
-                                            smile.cardSurface,
-                                        ),
-                                    ),
-                                )
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = smile.blueSoft,
-                                    border = BorderStroke(1.5.dp, primaryColor.copy(alpha = 0.4f)),
-                                    modifier = Modifier.size(46.dp),
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_ai_logo),
-                                        contentDescription = "Smilesleep AI",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .padding(2.dp)
-                                            .clip(CircleShape),
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = "Smilesleep AI",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = primaryColor.copy(alpha = 0.14f),
-                                        ) {
-                                            Text(
-                                                text = "AGENT",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 9.sp,
-                                                ),
-                                                color = primaryColor,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "Play sounds, set alarms & schedule tasks",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Open Smilesleep AI",
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Compact Sleep Circle Community Spotlight Card
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = smile.cardSurface,
-                        border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.30f)),
-                        shadowElevation = if (smile.isNight) 0.dp else 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenCommunity() }
-                            .testTag("home_sleep_circle_card"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(smile.amberSoft, smile.cardSurface),
-                                    ),
-                                )
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(smile.amberIcon.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Groups,
-                                    contentDescription = "Sleep Circle",
-                                    tint = smile.amberIcon,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "Sleep Circle",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = smile.amberIcon.copy(alpha = 0.16f),
-                                    ) {
-                                        Text(
-                                            text = if (myCircleRank > 0) "RANK #$myCircleRank" else "LIVE XP",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 9.sp,
-                                            ),
-                                            color = smile.amberIcon,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (circleMemberCount > 0) {
-                                        "$circleMemberCount real sleeper${if (circleMemberCount == 1) "" else "s"} • Streaks & cheers"
-                                    } else {
-                                        "Join real sleepers • Leaderboard & XP"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open Sleep Circle",
-                                tint = smile.amberIcon,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
             }
 
             // Inline live search results when typing on Home

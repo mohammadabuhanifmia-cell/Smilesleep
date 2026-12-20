@@ -6,8 +6,8 @@ import com.example.data.AudioDownloadManager
 import com.example.data.MediaStoreScanner
 import com.example.data.PreferencesStore
 import com.example.data.SmilesleepRepository
-import com.example.data.UploadThingService
 import com.example.data.YouTubeMetadataService
+import com.example.data.firebase.FirestoreExploreRepository
 
 class SmilesleepApplication : Application() {
     lateinit var repository: SmilesleepRepository
@@ -20,7 +20,7 @@ class SmilesleepApplication : Application() {
         val scanner = MediaStoreScanner(this)
         val ytService = YouTubeMetadataService()
         val downloader = AudioDownloadManager(this)
-        val uploadThing = UploadThingService()
-        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, uploadThing)
+        val cloudExplore = FirestoreExploreRepository(this)
+        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, cloudExplore)
     }
 }

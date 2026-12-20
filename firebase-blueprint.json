@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Presence of a document keyed by Firebase Auth UID grants Admin Studio write access to the Explore catalog.",
+      "type": "object",
+      "properties": {}
+    },
+    "ExploreTrack": {
+      "title": "Explore Track",
+      "description": "A shared sleep or ambient music track displayed in the Explore catalog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Track display title (1-160 chars)." },
+        "artist": { "type": "string", "description": "Artist or creator name (1-120 chars)." },
+        "category": {
+          "type": "string",
+          "enum": ["Sleep Music", "Rain & Nature", "Quran & Spiritual", "Lofi & Calm", "White Noise"],
+          "description": "Explore filter category."
+        },
+        "audioUrl": { "type": "string", "description": "Direct HTTPS audio stream URL." },
+        "thumbnailUrl": { "type": "string", "description": "Optional HTTPS cover artwork URL." },
+        "durationMs": { "type": "number", "description": "Track duration in milliseconds (0-86400000)." },
+        "createdBy": { "type": "string", "description": "Firebase Auth UID of the admin who published the track." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "artist", "category", "audioUrl", "durationMs", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private per-user profile metadata synced across devices.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "User display name (0-120 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["displayName", "createdAt", "updatedAt"]
+    },
+    "FavoriteTrack": {
+      "title": "Favorite Track",
+      "description": "A user-saved favorite track from the Explore catalog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Track display title (1-160 chars)." },
+        "artist": { "type": "string", "description": "Artist or creator name (1-120 chars)." },
+        "category": { "type": "string", "description": "Track category label." },
+        "audioUrl": { "type": "string", "description": "Direct HTTPS audio stream URL." },
+        "thumbnailUrl": { "type": "string", "description": "Optional HTTPS cover artwork URL." },
+        "durationMs": { "type": "number", "description": "Track duration in milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["title", "artist", "category", "audioUrl", "durationMs", "createdAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": "AdminRecord",
+      "description": "Admin role membership lookup; read-only to the matching UID, managed server-side/console."
+    },
+    "/explore_tracks/{trackId}": {
+      "schema": "ExploreTrack",
+      "description": "Shared Explore catalog readable by signed-in users and writable only by verified admins."
+    },
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Owner-only user profile document."
+    },
+    "/users/{userId}/favorites/{trackId}": {
+      "schema": "FavoriteTrack",
+      "description": "Owner-only synced Explore favorites."
+    }
+  }
+}

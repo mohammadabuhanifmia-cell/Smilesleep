@@ -1,0 +1,287 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ADMIN_EMAIL = "fatimabegumhanif@gmail.com";
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+function validTrack(createdBy, offsetMs = -5000) {
+  const ts = new Date(Date.now() + offsetMs);
+  return {
+    title: "Soft Night Rain",
+    artist: "Smilesleep Studio",
+    category: "Rain & Nature",
+    audioUrl: "https://cdn.example.com/audio/soft-rain.mp3",
+    thumbnailUrl: "https://cdn.example.com/images/soft-rain.jpg",
+    durationMs: 180000,
+    createdBy,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+test("unauthenticated users cannot read or write explore_tracks or users", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauth.collection("explore_tracks").doc("track-1").get());
+  await assertFails(unauth.collection("explore_tracks").get());
+  await assertFails(
+    unauth.collection("explore_tracks").doc("track-1").set(validTrack("anon"))
+  );
+  await assertFails(unauth.collection("users").doc("u1").get());
+});
+
+test("signed-in non-admin can read and list explore_tracks but cannot write", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx
+      .firestore()
+      .collection("explore_tracks")
+      .doc("track-1")
+      .set(validTrack("admin-uid"));
+  });
+
+  const user = testEnv
+    .authenticatedContext("user-1", {
+      email: "listener@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  await assertSucceeds(user.collection("explore_tracks").doc("track-1").get());
+  await assertSucceeds(user.collection("explore_tracks").get());
+  await assertFails(
+    user.collection("explore_tracks").doc("track-2").set(validTrack("user-1"))
+  );
+  await assertFails(
+    user.collection("explore_tracks").doc("track-1").update({
+      title: "Hijacked",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(user.collection("explore_tracks").doc("track-1").delete());
+});
+
+test("unverified admin email cannot write explore_tracks", async () => {
+  const spoofAdmin = testEnv
+    .authenticatedContext("spoof-1", {
+      email: ADMIN_EMAIL,
+      email_verified: false,
+    })
+    .firestore();
+
+  await assertFails(
+    spoofAdmin
+      .collection("explore_tracks")
+      .doc("track-1")
+      .set(validTrack("spoof-1"))
+  );
+});
+
+test("verified admin can create, partially update, and delete explore_tracks", async () => {
+  const admin = testEnv
+    .authenticatedContext("admin-1", {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const ref = admin.collection("explore_tracks").doc("track_01");
+  await assertSucceeds(ref.set(validTrack("admin-1", -10000)));
+
+  await assertSucceeds(
+    ref.update({
+      title: "Gentle Night Rain (Extended)",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Immutable createdBy / createdAt cannot be altered
+  await assertFails(
+    ref.update({
+      createdBy: "someone-else",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    ref.update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(ref.delete());
+});
+
+test("delegate admin via /admins/{uid} document can publish and delete tracks", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("admins").doc("delegate-admin").set({});
+  });
+
+  const delegate = testEnv
+    .authenticatedContext("delegate-admin", {
+      email: "helper@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  await assertSucceeds(
+    delegate.collection("admins").doc("delegate-admin").get()
+  );
+  await assertFails(delegate.collection("admins").doc("other-admin").get());
+  await assertFails(delegate.collection("admins").doc("new-admin").set({}));
+
+  const ref = delegate.collection("explore_tracks").doc("track_02");
+  const noThumb = validTrack("delegate-admin");
+  delete noThumb.thumbnailUrl;
+  await assertSucceeds(ref.set(noThumb));
+  await assertSucceeds(ref.delete());
+});
+
+test("rejects insecure URLs, invalid category, future timestamp, and extra id field", async () => {
+  const admin = testEnv
+    .authenticatedContext("admin-1", {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("bad-http").set({
+      ...validTrack("admin-1"),
+      audioUrl: "http://insecure.example.com/audio.mp3",
+    })
+  );
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("bad-cat").set({
+      ...validTrack("admin-1"),
+      category: "Unknown Category",
+    })
+  );
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("future-ts").set({
+      ...validTrack("admin-1", 60 * 60 * 1000),
+    })
+  );
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("extra-id").set({
+      ...validTrack("admin-1"),
+      id: "extra-id",
+    })
+  );
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("bad-thumb").set({
+      ...validTrack("admin-1"),
+      thumbnailUrl: "javascript:alert(1)",
+    })
+  );
+
+  await assertFails(
+    admin.collection("explore_tracks").doc("null-thumb").set({
+      ...validTrack("admin-1"),
+      thumbnailUrl: null,
+    })
+  );
+});
+
+test("user profile and favorites are strictly owner-isolated", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", {
+      email: "alice@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", {
+      email: "bob@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").set({
+      displayName: "Alice",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(alice.collection("users").doc("alice-1").get());
+  await assertFails(bob.collection("users").doc("alice-1").get());
+  await assertFails(alice.collection("users").get());
+
+  await assertSucceeds(
+    alice
+      .collection("users")
+      .doc("alice-1")
+      .collection("favorites")
+      .doc("track-1")
+      .set({
+        title: "Soft Night Rain",
+        artist: "Smilesleep Studio",
+        category: "Rain & Nature",
+        audioUrl: "https://cdn.example.com/audio/soft-rain.mp3",
+        durationMs: 180000,
+        createdAt: past,
+      })
+  );
+
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").collection("favorites").get()
+  );
+  await assertFails(
+    bob.collection("users").doc("alice-1").collection("favorites").get()
+  );
+  await assertFails(
+    bob
+      .collection("users")
+      .doc("alice-1")
+      .collection("favorites")
+      .doc("track-1")
+      .delete()
+  );
+  await assertSucceeds(
+    alice
+      .collection("users")
+      .doc("alice-1")
+      .collection("favorites")
+      .doc("track-1")
+      .delete()
+  );
+});

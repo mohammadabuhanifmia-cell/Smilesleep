@@ -67,10 +67,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.alarm.ReminderScheduler
 import com.example.data.NotificationTarget
+import com.example.data.firebase.AuthAttemptResult
+import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CreditsScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
@@ -83,6 +88,11 @@ import com.example.ui.screens.SplashLoadingScreen
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.util.PermissionHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingNavTarget = mutableStateOf<String?>(null)
@@ -110,10 +120,102 @@ class MainActivity : ComponentActivity() {
 private fun SmilesleepRootApp(
     pendingNavTarget: String? = null,
     onConsumedNavTarget: () -> Unit = {},
-    vm: SmilesleepViewModel = viewModel(),
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var showSplash by remember { mutableStateOf(true) }
+
+    DisposableEffect(Unit) {
+        val auth = Firebase.auth
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (currentUser == null) {
+            when (val res = GoogleAuthHelper.attemptAutoSignIn(context)) {
+                is AuthAttemptResult.Success -> {
+                    currentUser = res.user
+                    authError = null
+                }
+                is AuthAttemptResult.Failure -> authError = res.message
+                AuthAttemptResult.Cancelled,
+                AuthAttemptResult.NoSavedCredential,
+                -> Unit
+            }
+        }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        SmilesleepTheme(themeMode = com.example.ui.theme.ThemeMode.LIGHT) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AuthScreen(
+                    isLoading = authBusy,
+                    errorMessage = authError,
+                    onGoogleSignInClick = {
+                        scope.launch {
+                            authBusy = true
+                            authError = null
+                            when (val res = GoogleAuthHelper.signInInteractive(context)) {
+                                is AuthAttemptResult.Success -> {
+                                    currentUser = res.user
+                                    authError = null
+                                }
+                                AuthAttemptResult.Cancelled -> Unit
+                                AuthAttemptResult.NoSavedCredential ->
+                                    authError = "No saved Google account selected. Please try again."
+                                is AuthAttemptResult.Failure ->
+                                    authError = res.message
+                            }
+                            authBusy = false
+                        }
+                    },
+                )
+
+                AnimatedVisibility(
+                    visible = showSplash,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    SplashLoadingScreen(onFinished = { showSplash = false })
+                }
+            }
+        }
+    } else {
+        key(user.uid) {
+            val vm: SmilesleepViewModel = viewModel(key = user.uid)
+            SmilesleepAuthenticatedApp(
+                currentUser = user,
+                vm = vm,
+                showSplashInitially = showSplash,
+                onSplashFinished = { showSplash = false },
+                pendingNavTarget = pendingNavTarget,
+                onConsumedNavTarget = onConsumedNavTarget,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmilesleepAuthenticatedApp(
+    currentUser: FirebaseUser,
+    vm: SmilesleepViewModel,
+    showSplashInitially: Boolean,
+    onSplashFinished: () -> Unit,
+    pendingNavTarget: String? = null,
+    onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
 
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val presets by vm.mixPresets.collectAsStateWithLifecycle()
@@ -128,10 +230,15 @@ private fun SmilesleepRootApp(
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val ytState by vm.ytState.collectAsStateWithLifecycle()
     val exploreState by vm.exploreState.collectAsStateWithLifecycle()
+    val isAdminUser by vm.isAdminUser.collectAsStateWithLifecycle()
     val adminUploadState by vm.adminUploadState.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
     val downloadedBytes by vm.downloadedBytes.collectAsStateWithLifecycle()
     val isScanning by vm.isScanningDevice.collectAsStateWithLifecycle()
+
+    LaunchedEffect(currentUser.uid) {
+        vm.attachCloudListenersIfSignedIn()
+    }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
     var librarySubTab by remember { mutableIntStateOf(0) } // 0 = My Music, 1 = Sleep Sounds
@@ -144,7 +251,7 @@ private fun SmilesleepRootApp(
     var showBedsideClock by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by remember { mutableStateOf(showSplashInitially) }
 
     LaunchedEffect(pendingNavTarget) {
         if (!pendingNavTarget.isNullOrBlank()) {
@@ -325,12 +432,13 @@ private fun SmilesleepRootApp(
                             AppDestination.EXPLORE -> ExploreScreen(
                                 exploreState = exploreState,
                                 playback = playback,
-                                onRefresh = { vm.refreshExploreTracks(silentIfUnconfigured = false) },
+                                onRefresh = { vm.refreshExploreTracks() },
                                 onPlayTrack = { cloudTrack ->
                                     vm.playExploreTrack(cloudTrack)
                                     showNowPlaying = true
                                 },
                                 onDownloadOffline = vm::downloadExploreTrackOffline,
+                                onToggleFavorite = vm::toggleExploreFavorite,
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -421,6 +529,17 @@ private fun SmilesleepRootApp(
                                 preferences = prefs,
                                 permissions = permissions,
                                 downloadedBytes = downloadedBytes,
+                                userDisplayName = currentUser.displayName,
+                                userEmail = currentUser.email,
+                                isAdminUser = isAdminUser,
+                                onSignOut = {
+                                    scope.launch {
+                                        GoogleAuthHelper.signOut(context) {
+                                            vm.detachCloudListeners()
+                                            vm.closePlayer()
+                                        }
+                                    }
+                                },
                                 onSetThemeMode = vm::setThemeMode,
                                 onSetDefaultTimerMinutes = vm::setDefaultTimerMinutes,
                                 onSetDefaultFadeOutSeconds = vm::setDefaultFadeOutSeconds,
@@ -557,20 +676,20 @@ private fun SmilesleepRootApp(
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             ) {
                 AdminScreen(
+                    currentUserEmail = currentUser.email,
+                    isAdminUser = isAdminUser,
                     exploreState = exploreState,
                     adminUploadState = adminUploadState,
                     ytState = ytState,
-                    localTracks = tracks,
                     onLookupYouTube = vm::lookupYouTubeUrl,
                     onClearYouTube = vm::clearYouTubePreview,
-                    onPublishLocalUri = vm::adminPublishFromLocalUri,
-                    onPublishDirectUrl = vm::adminPublishFromDirectUrl,
+                    onPublishTrack = vm::adminPublishTrack,
                     onDeleteExploreTrack = vm::adminDeleteExploreTrack,
                     onPlayExploreTrack = { cloudTrack ->
                         vm.playExploreTrack(cloudTrack)
                         showNowPlaying = true
                     },
-                    onRefreshExplore = { vm.refreshExploreTracks(silentIfUnconfigured = false) },
+                    onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },
                 )
@@ -582,7 +701,10 @@ private fun SmilesleepRootApp(
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                SplashLoadingScreen(onFinished = { showSplash = false })
+                SplashLoadingScreen(onFinished = {
+                    showSplash = false
+                    onSplashFinished()
+                })
             }
         }
 

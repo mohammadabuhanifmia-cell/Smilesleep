@@ -25,15 +25,19 @@ import com.example.data.NotificationTarget
 import com.example.data.SleepSessionLogEntity
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
-import com.example.data.UploadThingStats
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
 import com.example.data.decodeMixerLevels
+import com.example.data.firebase.CloudCatalogStats
+import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.theme.ThemeMode
 import com.example.util.PermissionHelper
 import com.example.util.PermissionStatusSummary
 import com.example.util.PrayerTimeCalculator
-import kotlinx.coroutines.Dispatchers
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,9 +45,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Calendar
 
 data class RingtoneOption(
@@ -59,16 +60,15 @@ data class YouTubeFetchUiState(
 )
 
 data class ExploreUiState(
-    val isLoading: Boolean = false,
-    val isConfigured: Boolean = true,
+    val isLoading: Boolean = true,
     val tracks: List<CloudExploreTrack> = emptyList(),
-    val stats: UploadThingStats = UploadThingStats(),
+    val favoriteIds: Set<String> = emptySet(),
+    val stats: CloudCatalogStats = CloudCatalogStats(),
     val error: String? = null,
 )
 
 data class AdminUploadUiState(
-    val isUploading: Boolean = false,
-    val progress: Float = 0f,
+    val isPublishing: Boolean = false,
     val statusText: String = "",
     val error: String? = null,
     val publishedTrack: CloudExploreTrack? = null,
@@ -112,9 +112,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     val ytState: StateFlow<YouTubeFetchUiState> = _ytState.asStateFlow()
 
     private val _exploreState = MutableStateFlow(
-        ExploreUiState(isConfigured = repo.uploadThingService.isConfigured()),
+        ExploreUiState(
+            isLoading = true,
+            stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
+        ),
     )
     val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
+
+    private val _isAdminUser = MutableStateFlow(false)
+    val isAdminUser: StateFlow<Boolean> = _isAdminUser.asStateFlow()
 
     private val _adminUploadState = MutableStateFlow(AdminUploadUiState())
     val adminUploadState: StateFlow<AdminUploadUiState> = _adminUploadState.asStateFlow()
@@ -127,6 +133,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _isScanningDevice = MutableStateFlow(false)
     val isScanningDevice: StateFlow<Boolean> = _isScanningDevice.asStateFlow()
+
+    private var exploreListenerJob: Job? = null
+    private var favoritesListenerJob: Job? = null
+    private var activeCloudUid: String? = null
 
     init {
         viewModelScope.launch {
@@ -181,7 +191,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        refreshExploreTracks(silentIfUnconfigured = true)
+        attachCloudListenersIfSignedIn()
     }
 
     fun refreshPermissions() {
@@ -659,35 +669,104 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // --- Explore (UploadThing Cloud Songs) ---
-    fun refreshExploreTracks(silentIfUnconfigured: Boolean = false) {
-        val configured = repo.uploadThingService.isConfigured()
-        if (!configured) {
-            _exploreState.value = ExploreUiState(
+    // --- Firebase Firestore Cloud Sync (Explore, Favorites & Admin Studio) ---
+    fun attachCloudListenersIfSignedIn() {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            detachCloudListeners()
+            return
+        }
+        if (activeCloudUid == user.uid && exploreListenerJob?.isActive == true) {
+            return
+        }
+        detachCloudListeners()
+        activeCloudUid = user.uid
+
+        viewModelScope.launch {
+            repo.ensureCloudUserProfile(user)
+            val adminFlag = repo.checkIsCloudAdmin(user)
+            _isAdminUser.value = adminFlag || GoogleAuthHelper.isPrimaryAdmin(user)
+        }
+
+        _exploreState.value = _exploreState.value.copy(
+            isLoading = true,
+            error = null,
+            stats = CloudCatalogStats(
+                trackCount = _exploreState.value.tracks.size,
+                databaseId = repo.cloudExplore.databaseId,
+            ),
+        )
+
+        exploreListenerJob = viewModelScope.launch {
+            repo.observeExploreTracks().collect { result ->
+                result.onSuccess { list ->
+                    _exploreState.value = _exploreState.value.copy(
+                        isLoading = false,
+                        tracks = list,
+                        stats = CloudCatalogStats(
+                            trackCount = list.size,
+                            databaseId = repo.cloudExplore.databaseId,
+                            isConnected = true,
+                        ),
+                        error = null,
+                    )
+                }.onFailure { err ->
+                    _exploreState.value = _exploreState.value.copy(
+                        isLoading = false,
+                        error = err.message ?: "Could not load Explore songs.",
+                        stats = _exploreState.value.stats.copy(isConnected = false),
+                    )
+                }
+            }
+        }
+
+        favoritesListenerJob = viewModelScope.launch {
+            repo.observeFavoriteExploreIds(user.uid).collect { favIds ->
+                _exploreState.value = _exploreState.value.copy(favoriteIds = favIds)
+            }
+        }
+    }
+
+    fun detachCloudListeners() {
+        exploreListenerJob?.cancel()
+        favoritesListenerJob?.cancel()
+        exploreListenerJob = null
+        favoritesListenerJob = null
+        activeCloudUid = null
+        _isAdminUser.value = false
+        _exploreState.value = ExploreUiState(
+            isLoading = false,
+            stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
+        )
+    }
+
+    fun refreshExploreTracks() {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            _exploreState.value = _exploreState.value.copy(
                 isLoading = false,
-                isConfigured = false,
-                tracks = emptyList(),
-                stats = repo.uploadThingService.currentStatsPreview(emptyList()),
-                error = if (silentIfUnconfigured) null else "UploadThing token is not configured in AI Studio Secrets.",
+                error = "Please sign in with Google to view Explore songs.",
             )
             return
         }
         viewModelScope.launch {
-            _exploreState.value = _exploreState.value.copy(isLoading = true, isConfigured = true, error = null)
-            val result = repo.listExploreTracks()
+            _exploreState.value = _exploreState.value.copy(isLoading = true, error = null)
+            val result = repo.fetchExploreTracksOnce()
             result.onSuccess { list ->
-                _exploreState.value = ExploreUiState(
+                _exploreState.value = _exploreState.value.copy(
                     isLoading = false,
-                    isConfigured = true,
                     tracks = list,
-                    stats = repo.uploadThingService.currentStatsPreview(list),
+                    stats = CloudCatalogStats(
+                        trackCount = list.size,
+                        databaseId = repo.cloudExplore.databaseId,
+                        isConnected = true,
+                    ),
                     error = null,
                 )
             }.onFailure { err ->
                 _exploreState.value = _exploreState.value.copy(
                     isLoading = false,
-                    isConfigured = true,
-                    error = err.message ?: "Could not load Explore songs.",
+                    error = err.message ?: "Could not refresh Explore songs.",
                 )
             }
         }
@@ -707,213 +786,88 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    // --- Admin Studio (UploadThing Uploads & Management) ---
-    fun clearAdminUploadState() {
-        _adminUploadState.value = AdminUploadUiState()
-    }
-
-    fun adminPublishFromLocalUri(
-        audioUri: Uri,
-        title: String,
-        artist: String,
-        category: String,
-        coverImageUri: Uri? = null,
-        externalThumbnailUrl: String? = null,
-    ) {
+    fun toggleExploreFavorite(track: CloudExploreTrack) {
+        val currentlyFav = track.id in _exploreState.value.favoriteIds
         viewModelScope.launch {
-            var tempAudio: File? = null
-            try {
-                _adminUploadState.value = AdminUploadUiState(
-                    isUploading = true,
-                    progress = 0.02f,
-                    statusText = "Reading audio file from phone…",
+            val res = repo.toggleExploreFavorite(track, currentlyFav)
+            res.onSuccess { nowFav ->
+                showMessage(
+                    if (nowFav) "Saved \"${track.title}\" to favorites"
+                    else "Removed \"${track.title}\" from favorites",
                 )
-                val (copiedFile, mimeType, durationMs) = withContext(Dispatchers.IO) {
-                    val mime = app.contentResolver.getType(audioUri) ?: "audio/mpeg"
-                    val ext = guessExtensionFromMime(mime, audioUri.toString())
-                    val f = File(app.cacheDir, "admin_upload_${System.currentTimeMillis()}.$ext")
-                    app.contentResolver.openInputStream(audioUri)?.use { input ->
-                        FileOutputStream(f).use { output -> input.copyTo(output) }
-                    } ?: throw IllegalStateException("Could not open selected audio file.")
-                    val dur = extractDurationMs(f.absolutePath)
-                    Triple(f, mime, dur)
-                }
-                tempAudio = copiedFile
-
-                val coverBytesAndMime = coverImageUri?.let { imgUri ->
-                    withContext(Dispatchers.IO) {
-                        val imgMime = app.contentResolver.getType(imgUri) ?: "image/jpeg"
-                        val bytes = app.contentResolver.openInputStream(imgUri)?.use { it.readBytes() }
-                        if (bytes != null) bytes to imgMime else null
-                    }
-                }
-
-                val result = repo.uploadThingService.publishTrack(
-                    audioFile = copiedFile,
-                    audioMimeType = mimeType,
-                    title = title,
-                    artist = artist,
-                    category = category,
-                    durationMs = durationMs,
-                    thumbnailBytes = coverBytesAndMime?.first,
-                    thumbnailMimeType = coverBytesAndMime?.second ?: "image/jpeg",
-                    externalThumbnailUrl = externalThumbnailUrl,
-                    onProgress = { pct, msg ->
-                        _adminUploadState.value = _adminUploadState.value.copy(
-                            isUploading = true,
-                            progress = pct,
-                            statusText = msg,
-                        )
-                    },
-                )
-
-                result.onSuccess { published ->
-                    _adminUploadState.value = AdminUploadUiState(
-                        isUploading = false,
-                        progress = 1f,
-                        statusText = "Uploaded to Explore!",
-                        publishedTrack = published,
-                    )
-                    repo.insertNotification(
-                        AppNotificationEntity(
-                            title = "New in Explore: ${published.title}",
-                            body = "${published.artist} • Added to ${published.category}. Tap to listen now.",
-                            type = "EXPLORE_NEW",
-                            targetScreen = NotificationTarget.EXPLORE.name,
-                        ),
-                    )
-                    showMessage("Published \"${published.title}\" to Explore")
-                    refreshExploreTracks()
-                }.onFailure { err ->
-                    _adminUploadState.value = AdminUploadUiState(
-                        isUploading = false,
-                        error = err.message ?: "Upload failed",
-                    )
-                }
-            } catch (t: Throwable) {
-                _adminUploadState.value = AdminUploadUiState(
-                    isUploading = false,
-                    error = t.message ?: "Could not prepare audio file",
-                )
-            } finally {
-                tempAudio?.delete()
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not update favorite")
             }
         }
     }
 
-    fun adminPublishFromDirectUrl(
-        directAudioUrl: String,
+    // --- Admin Studio (Firestore Explore Catalog Management) ---
+    fun clearAdminUploadState() {
+        _adminUploadState.value = AdminUploadUiState()
+    }
+
+    fun adminPublishTrack(
         title: String,
         artist: String,
         category: String,
-        thumbnailUrl: String? = null,
+        audioUrl: String,
+        thumbnailUrl: String?,
+        durationMinutes: Int = 0,
     ) {
         viewModelScope.launch {
-            var downloadedPath: String? = null
-            try {
-                _adminUploadState.value = AdminUploadUiState(
-                    isUploading = true,
-                    progress = 0.05f,
-                    statusText = "Downloading audio from URL…",
-                )
-                val dl = repo.downloadAudioFileForUpload(directAudioUrl, title)
-                val downloaded = dl.getOrElse { err ->
-                    _adminUploadState.value = AdminUploadUiState(
-                        isUploading = false,
-                        error = err.message ?: "Download failed",
-                    )
-                    return@launch
-                }
-                downloadedPath = downloaded.filePath
-                val audioFile = File(downloaded.filePath)
-                val finalTitle = title.trim().ifBlank { downloaded.detectedTitle }
-                val finalArtist = artist.trim().ifBlank { downloaded.detectedArtist }
-
-                val result = repo.uploadThingService.publishTrack(
-                    audioFile = audioFile,
-                    audioMimeType = "audio/mpeg",
-                    title = finalTitle,
-                    artist = finalArtist,
+            _adminUploadState.value = AdminUploadUiState(
+                isPublishing = true,
+                statusText = "Publishing track to Smilesleep Cloud…",
+            )
+            val durationMs = durationMinutes.coerceAtLeast(0).toLong() * 60_000L
+            val result = try {
+                repo.publishExploreTrack(
+                    title = title,
+                    artist = artist,
                     category = category,
-                    durationMs = downloaded.durationMs,
-                    externalThumbnailUrl = thumbnailUrl,
-                    onProgress = { pct, msg ->
-                        _adminUploadState.value = _adminUploadState.value.copy(
-                            isUploading = true,
-                            progress = 0.20f + pct * 0.80f,
-                            statusText = msg,
-                        )
-                    },
+                    audioUrl = audioUrl,
+                    thumbnailUrl = thumbnailUrl,
+                    durationMs = durationMs,
                 )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
 
-                result.onSuccess { published ->
-                    _adminUploadState.value = AdminUploadUiState(
-                        isUploading = false,
-                        progress = 1f,
-                        statusText = "Published to Explore!",
-                        publishedTrack = published,
-                    )
-                    repo.insertNotification(
-                        AppNotificationEntity(
-                            title = "New in Explore: ${published.title}",
-                            body = "${published.artist} • Ready to play in Explore.",
-                            type = "EXPLORE_NEW",
-                            targetScreen = NotificationTarget.EXPLORE.name,
-                        ),
-                    )
-                    showMessage("Published \"${published.title}\" to Explore")
-                    refreshExploreTracks()
-                }.onFailure { err ->
-                    _adminUploadState.value = AdminUploadUiState(
-                        isUploading = false,
-                        error = err.message ?: "UploadThing upload failed",
-                    )
-                }
-            } catch (t: Throwable) {
+            result.onSuccess { published ->
                 _adminUploadState.value = AdminUploadUiState(
-                    isUploading = false,
-                    error = t.message ?: "Failed to download and publish audio",
+                    isPublishing = false,
+                    statusText = "Published to Explore!",
+                    publishedTrack = published,
                 )
-            } finally {
-                // Remove temporary downloaded file if we uploaded it to cloud
-                downloadedPath?.let { runCatching { File(it).delete() } }
+                repo.insertNotification(
+                    AppNotificationEntity(
+                        title = "New in Explore: ${published.title}",
+                        body = "${published.artist} • Ready to play in ${published.category}.",
+                        type = "EXPLORE_NEW",
+                        targetScreen = NotificationTarget.EXPLORE.name,
+                    ),
+                )
+                showMessage("Published \"${published.title}\" to Explore")
+            }.onFailure { err ->
+                _adminUploadState.value = AdminUploadUiState(
+                    isPublishing = false,
+                    error = err.message ?: "Could not publish track.",
+                )
             }
         }
     }
 
     fun adminDeleteExploreTrack(track: CloudExploreTrack) {
         viewModelScope.launch {
-            val res = repo.uploadThingService.deleteTrack(track)
+            val res = repo.deleteExploreTrack(track.id)
             res.onSuccess {
-                showMessage("Deleted \"${track.title}\" from UploadThing")
-                refreshExploreTracks()
+                showMessage("Removed \"${track.title}\" from Explore")
             }.onFailure { err ->
                 showMessage(err.message ?: "Delete failed")
             }
         }
-    }
-
-    private fun extractDurationMs(path: String): Long {
-        val mmr = MediaMetadataRetriever()
-        return try {
-            mmr.setDataSource(path)
-            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
-            0L
-        } finally {
-            runCatching { mmr.release() }
-        }
-    }
-
-    private fun guessExtensionFromMime(mime: String, uriStr: String): String = when {
-        mime.contains("mp4") || mime.contains("m4a") || uriStr.endsWith(".m4a", true) -> "m4a"
-        mime.contains("aac") -> "aac"
-        mime.contains("ogg") -> "ogg"
-        mime.contains("wav") -> "wav"
-        mime.contains("flac") -> "flac"
-        mime.contains("opus") -> "opus"
-        mime.contains("webm") -> "webm"
-        else -> "mp3"
     }
 
     fun nextEnabledAlarm(): AlarmEntity? {

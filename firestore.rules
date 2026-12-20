@@ -1,0 +1,145 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isHttpsUrl(url) {
+      return url is string && url.size() >= 9 && url.size() <= 1000 && url.matches('^https://[^\\s]+$');
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Sleep Music',
+        'Rain & Nature',
+        'Quran & Spiritual',
+        'Lofi & Calm',
+        'White Noise'
+      ];
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'fatimabegumhanif@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasValidOptionalThumbnail(d) {
+      return !('thumbnailUrl' in d) || isHttpsUrl(d.thumbnailUrl);
+    }
+
+    function isValidExploreTrack(d) {
+      return d.keys().hasAll(['title', 'artist', 'category', 'audioUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.artist is string && d.artist.size() >= 1 && d.artist.size() <= 120
+        && d.category is string && isValidCategory(d.category)
+        && isHttpsUrl(d.audioUrl)
+        && hasValidOptionalThumbnail(d)
+        && d.durationMs is number && d.durationMs >= 0 && d.durationMs <= 86400000
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['displayName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['displayName', 'createdAt', 'updatedAt'])
+        && d.displayName is string && d.displayName.size() <= 120
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(d) {
+      return d.keys().hasAll(['title', 'artist', 'category', 'audioUrl', 'durationMs', 'createdAt'])
+        && d.keys().hasOnly(['title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'createdAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.artist is string && d.artist.size() >= 1 && d.artist.size() <= 120
+        && d.category is string && d.category.size() >= 1 && d.category.size() <= 60
+        && isHttpsUrl(d.audioUrl)
+        && hasValidOptionalThumbnail(d)
+        && d.durationMs is number && d.durationMs >= 0 && d.durationMs <= 86400000
+        && d.createdAt is timestamp;
+    }
+
+    // Admin role marker docs: users may only check their own UID; client writes forbidden.
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Shared Explore catalog: all signed-in users can browse/listen; only verified admins write.
+    match /explore_tracks/{trackId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(trackId)
+        && isValidExploreTrack(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(trackId)
+        && isValidExploreTrack(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Per-user private profile & synced favorites
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if isOwner(userId);
+
+      match /favorites/{trackId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(trackId)
+          && isValidFavorite(incoming())
+          && incoming().createdAt <= request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

@@ -25,12 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -69,6 +70,7 @@ import kotlinx.coroutines.delay
 
 val EXPLORE_CATEGORIES = listOf(
     "All",
+    "Favorites",
     "Sleep Music",
     "Rain & Nature",
     "Quran & Spiritual",
@@ -83,6 +85,7 @@ fun ExploreScreen(
     onRefresh: () -> Unit,
     onPlayTrack: (CloudExploreTrack) -> Unit,
     onDownloadOffline: (CloudExploreTrack) -> Unit,
+    onToggleFavorite: (CloudExploreTrack) -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -101,10 +104,13 @@ fun ExploreScreen(
         }
     }
 
-    val filteredTracks = remember(exploreState.tracks, searchQuery, selectedCategory) {
+    val filteredTracks = remember(exploreState.tracks, exploreState.favoriteIds, searchQuery, selectedCategory) {
         exploreState.tracks.filter { track ->
-            val matchesCat = selectedCategory == "All" ||
-                track.category.equals(selectedCategory, ignoreCase = true)
+            val matchesCat = when (selectedCategory) {
+                "All" -> true
+                "Favorites" -> track.id in exploreState.favoriteIds
+                else -> track.category.equals(selectedCategory, ignoreCase = true)
+            }
             val matchesQuery = searchQuery.isBlank() ||
                 track.title.contains(searchQuery, ignoreCase = true) ||
                 track.artist.contains(searchQuery, ignoreCase = true) ||
@@ -228,20 +234,6 @@ fun ExploreScreen(
                     }
                 }
 
-                !exploreState.isConfigured -> {
-                    item {
-                        ExploreStatusCard(
-                            icon = Icons.Rounded.Settings,
-                            iconTint = smile.amberIcon,
-                            iconBg = smile.amberSoft,
-                            title = "Cloud Storage Not Configured",
-                            body = "Add your UPLOADTHING_TOKEN in AI Studio Secrets and rebuild to load and publish ready sleep tracks in Explore.",
-                            buttonText = "Retry Connection",
-                            onButtonClick = onRefresh,
-                        )
-                    }
-                }
-
                 exploreState.error != null -> {
                     item {
                         ExploreStatusCard(
@@ -308,12 +300,15 @@ fun ExploreScreen(
 
                     items(filteredTracks, key = { it.id }) { track ->
                         val isCurrent = playback.activeTrack?.uri == track.audioUrl
+                        val isFavorite = track.id in exploreState.favoriteIds
                         ExploreTrackRowCard(
                             track = track,
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && playback.isPlaying,
+                            isFavorite = isFavorite,
                             onPlay = { onPlayTrack(track) },
                             onDownload = { onDownloadOffline(track) },
+                            onToggleFavorite = { onToggleFavorite(track) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
@@ -441,8 +436,10 @@ private fun ExploreTrackRowCard(
     track: CloudExploreTrack,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    isFavorite: Boolean,
     onPlay: () -> Unit,
     onDownload: () -> Unit,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -520,6 +517,14 @@ private fun ExploreTrackRowCard(
                         )
                     }
                 }
+            }
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Remove favorite" else "Save favorite",
+                    tint = if (isFavorite) smile.coralIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp),
+                )
             }
             IconButton(onClick = onDownload) {
                 Icon(

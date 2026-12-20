@@ -1,7 +1,9 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.data.firebase.FirestoreExploreRepository
 import com.example.ui.theme.ThemeMode
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -11,7 +13,7 @@ class SmilesleepRepository(
     private val scanner: MediaStoreScanner,
     private val ytService: YouTubeMetadataService,
     private val downloadManager: AudioDownloadManager,
-    val uploadThingService: UploadThingService,
+    val cloudExplore: FirestoreExploreRepository,
 ) {
     val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
     val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
@@ -212,9 +214,41 @@ class SmilesleepRepository(
     suspend fun deleteNotification(notification: AppNotificationEntity) = db.notificationDao().delete(notification)
     suspend fun clearAllNotifications() = db.notificationDao().clearAll()
 
-    // --- UploadThing Explore Cloud Storage ---
-    suspend fun listExploreTracks(): Result<List<CloudExploreTrack>> = uploadThingService.listExploreTracks()
+    // --- Firebase Firestore Explore Catalog & User Favorites ---
+    fun observeExploreTracks(): Flow<Result<List<CloudExploreTrack>>> =
+        cloudExplore.observeExploreTracks()
 
-    suspend fun downloadAudioFileForUpload(url: String, preferredTitle: String): Result<DownloadedAudioResult> =
-        downloadManager.downloadAudio(url, preferredTitle)
+    suspend fun fetchExploreTracksOnce(): Result<List<CloudExploreTrack>> =
+        cloudExplore.fetchExploreTracksOnce()
+
+    fun observeFavoriteExploreIds(userId: String): Flow<Set<String>> =
+        cloudExplore.observeFavoriteIds(userId)
+
+    suspend fun ensureCloudUserProfile(user: FirebaseUser): Result<Unit> =
+        cloudExplore.ensureUserProfile(user)
+
+    suspend fun checkIsCloudAdmin(user: FirebaseUser?): Boolean =
+        cloudExplore.checkIsAdmin(user)
+
+    suspend fun publishExploreTrack(
+        title: String,
+        artist: String,
+        category: String,
+        audioUrl: String,
+        thumbnailUrl: String?,
+        durationMs: Long,
+    ): Result<CloudExploreTrack> = cloudExplore.publishTrack(
+        title = title,
+        artist = artist,
+        category = category,
+        audioUrl = audioUrl,
+        thumbnailUrl = thumbnailUrl,
+        durationMs = durationMs,
+    )
+
+    suspend fun deleteExploreTrack(trackId: String): Result<Unit> =
+        cloudExplore.deleteTrack(trackId)
+
+    suspend fun toggleExploreFavorite(track: CloudExploreTrack, currentlyFavorite: Boolean): Result<Boolean> =
+        cloudExplore.toggleFavorite(track, currentlyFavorite)
 }

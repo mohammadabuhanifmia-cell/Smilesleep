@@ -151,3 +151,22 @@ interface AiChatMessageDao {
     @Query("DELETE FROM ai_chat_messages")
     suspend fun clearAll()
 }
+
+@Dao
+interface ArenaOutboxDao {
+    @Query("SELECT * FROM arena_outbox ORDER BY createdAt ASC")
+    fun observeAllPending(): Flow<List<ArenaOutboxEntity>>
+
+    @Query("SELECT * FROM arena_outbox ORDER BY createdAt ASC")
+    suspend fun getAllPendingOnce(): List<ArenaOutboxEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ArenaOutboxEntity)
+
+    @Query("DELETE FROM arena_outbox WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM arena_outbox")
+    suspend fun clearAll()
+}
+

@@ -1173,10 +1173,48 @@ class FirestoreExploreRepository(context: Context) {
         Result.failure(Exception(msg, e))
     }
 
+    suspend fun fetchSubscriptionOnce(userId: String): Result<UserEntitlement?> = try {
+        val doc = db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_SUBSCRIPTION)
+            .document(DOC_ENTITLEMENT)
+            .get()
+            .await()
+        if (!doc.exists()) {
+            Result.success(null)
+        } else {
+            val planType = doc.getString("planType")?.takeIf {
+                it in listOf("free", "monthly", "lifetime", "ad_monthly")
+            } ?: "free"
+            val credits = (doc.getLong("aiCredits") ?: FREE_AI_CREDITS.toLong()).toInt().coerceIn(0, 10_000)
+            val expires = (doc.getLong("proExpiresAtMs") ?: 0L).coerceAtLeast(0L)
+            val resetAt = (doc.getLong("creditsResetAtMs") ?: (System.currentTimeMillis() + MONTH_MILLIS)).coerceAtLeast(0L)
+            val adsWatched = (doc.getLong("adsWatched") ?: 0L).toInt().coerceIn(0, 5)
+            val payMethod = doc.getString("paymentMethod").orEmpty()
+            val country = doc.getString("countryCode").orEmpty()
+            Result.success(
+                UserEntitlement(
+                    planType = planType,
+                    aiCredits = credits,
+                    proExpiresAtMs = expires,
+                    creditsResetAtMs = resetAt,
+                    adsWatched = adsWatched,
+                    paymentMethod = payMethod,
+                    countryCode = country,
+                ),
+            )
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.GET, "$COLLECTION_USERS/$userId/$SUBCOLLECTION_SUBSCRIPTION/$DOC_ENTITLEMENT")
+        Result.failure(Exception(msg, e))
+    }
+
     suspend fun adminApproveCreditOrder(
         order: CreditTopUpOrder,
         adminMessage: String?,
-    ): Result<Unit> = try {
+    ): Result<Int> = try {
         requireUid()
         val orderRef = db.collection(COLLECTION_CREDIT_ORDERS).document(order.id)
         val subRef = db.collection(COLLECTION_USERS)
@@ -1187,16 +1225,17 @@ class FirestoreExploreRepository(context: Context) {
         val cleanMsg = adminMessage?.trim()?.takeIf { it.isNotBlank() }?.take(300)
             ?: "Payment verified (${order.transactionRef})! +${order.creditsRequested} AI credits added to your account."
 
-        db.runTransaction { tx ->
+        val finalBalance = db.runTransaction { tx ->
             val orderSnap = tx.get(orderRef)
-            val currentStatus = orderSnap.getString("status") ?: "pending"
-            if (currentStatus == "approved") {
-                return@runTransaction null
-            }
-
             val subSnap = tx.get(subRef)
             val now = System.currentTimeMillis()
-            val curCredits = (subSnap.getLong("aiCredits") ?: FREE_AI_CREDITS.toLong()).toInt()
+            val curCredits = (subSnap.getLong("aiCredits") ?: FREE_AI_CREDITS.toLong()).toInt().coerceIn(0, 10_000)
+
+            val currentStatus = orderSnap.getString("status") ?: "pending"
+            if (currentStatus == "approved") {
+                return@runTransaction curCredits
+            }
+
             val newCredits = (curCredits + order.creditsRequested).coerceAtMost(10_000)
 
             tx.update(
@@ -1209,11 +1248,20 @@ class FirestoreExploreRepository(context: Context) {
             )
 
             if (subSnap.exists()) {
-                val entUpdate = hashMapOf<String, Any>(
+                val existingPlan = subSnap.getString("planType")?.takeIf {
+                    it in listOf("free", "monthly", "lifetime", "ad_monthly")
+                } ?: "free"
+                val entFull = hashMapOf<String, Any?>(
+                    "planType" to existingPlan,
                     "aiCredits" to newCredits,
+                    "proExpiresAtMs" to (subSnap.getLong("proExpiresAtMs") ?: 0L).coerceAtLeast(0L),
+                    "creditsResetAtMs" to (subSnap.getLong("creditsResetAtMs") ?: (now + MONTH_MILLIS)).coerceAtLeast(0L),
+                    "adsWatched" to (subSnap.getLong("adsWatched") ?: 0L).toInt().coerceIn(0, 5),
+                    "paymentMethod" to subSnap.getString("paymentMethod")?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+                    "countryCode" to (subSnap.getString("countryCode")?.trim()?.take(8)?.takeIf { it.isNotEmpty() } ?: order.countryCode.take(8).ifBlank { "US" }),
                     "updatedAt" to FieldValue.serverTimestamp(),
-                )
-                tx.update(subRef, entUpdate)
+                ).filterValues { it != null }
+                tx.set(subRef, entFull)
             } else {
                 val entCreate = hashMapOf<String, Any>(
                     "planType" to "free",
@@ -1221,14 +1269,14 @@ class FirestoreExploreRepository(context: Context) {
                     "proExpiresAtMs" to 0L,
                     "creditsResetAtMs" to (now + MONTH_MILLIS),
                     "adsWatched" to 0,
-                    "countryCode" to order.countryCode,
+                    "countryCode" to order.countryCode.take(8).ifBlank { "US" },
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 tx.set(subRef, entCreate)
             }
-            null
+            newCredits
         }.await()
-        Result.success(Unit)
+        Result.success(finalBalance)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

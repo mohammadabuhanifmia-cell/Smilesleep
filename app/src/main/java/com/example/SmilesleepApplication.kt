@@ -9,6 +9,7 @@ import com.example.data.MediaStoreScanner
 import com.example.data.PreferencesStore
 import com.example.data.SmilesleepRepository
 import com.example.data.YouTubeMetadataService
+import com.example.data.firebase.FirestoreArenaRepository
 import com.example.data.firebase.FirestoreExploreRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,8 @@ class SmilesleepApplication : Application() {
         val ytService = YouTubeMetadataService()
         val downloader = AudioDownloadManager(this)
         val cloudExplore = FirestoreExploreRepository(this)
-        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, cloudExplore)
+        val cloudArena = FirestoreArenaRepository(this)
+        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, cloudExplore, cloudArena)
 
         // Ensure all enabled wake-up alarms and active AI scheduled tasks stay registered with AlarmManager
         appScope.launch {

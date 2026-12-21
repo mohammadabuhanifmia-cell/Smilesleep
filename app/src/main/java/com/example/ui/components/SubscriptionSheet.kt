@@ -74,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.RewardedAdManager
 import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.CREDIT_PACK_AMOUNT
@@ -128,6 +129,7 @@ fun SubscriptionSheet(
     var isLoadingAd by remember { mutableStateOf(false) }
     var adStatusMessage by remember { mutableStateOf<String?>(null) }
     var showDowngradeWarning by remember { mutableStateOf(false) }
+    val rewardedAdState by RewardedAdManager.adState.collectAsStateWithLifecycle()
 
     val isPro = entitlement.isProActive()
 
@@ -564,13 +566,24 @@ fun SubscriptionSheet(
                             trackColor = smile.mutedPill,
                         )
 
-                        adStatusMessage?.let { msg ->
+                        val cooldownLeft = rewardedAdState.cooldownSecondsRemaining
+                        val activeNote = when {
+                            cooldownLeft > 0 -> "Preparing next ad… ready in ${cooldownLeft}s"
+                            adStatusMessage != null -> adStatusMessage
+                            rewardedAdState.statusNote != null -> rewardedAdState.statusNote
+                            else -> null
+                        }
+                        val noteIsError = cooldownLeft == 0 && (adStatusMessage != null || rewardedAdState.statusIsError)
+
+                        activeNote?.let { msg ->
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = smile.coralIcon,
+                                color = if (noteIsError) smile.coralIcon else primaryBlue,
                             )
                         }
+
+                        val buttonBusy = isLoadingAd || (rewardedAdState.isLoading && !rewardedAdState.isAdReady && cooldownLeft == 0)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -602,30 +615,55 @@ fun SubscriptionSheet(
                                         },
                                     )
                                 },
-                                enabled = !isLoadingAd,
+                                enabled = !buttonBusy && cooldownLeft <= 0,
                                 shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryBlue,
+                                    disabledContainerColor = smile.mutedPill,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .testTag("sub_watch_ad_button"),
                             ) {
-                                if (isLoadingAd) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        color = Color.White,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Loading...", color = Color.White, maxLines = 1, softWrap = false)
-                                } else {
-                                    Text(
-                                        text = "Watch Ad (${entitlement.adsWatched}/$ADS_REQUIRED_FOR_PRO_MONTH)",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                                when {
+                                    cooldownLeft > 0 -> {
+                                        CircularProgressIndicator(
+                                            progress = {
+                                                1f - (cooldownLeft.toFloat() / RewardedAdManager.POST_AD_COOLDOWN_SECONDS.toFloat())
+                                            },
+                                            strokeWidth = 2.dp,
+                                            color = primaryBlue,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(7.dp))
+                                        Text(
+                                            text = "Wait ${cooldownLeft}s",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    buttonBusy -> {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Loading...", color = Color.White, maxLines = 1, softWrap = false)
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = "Watch Ad (${entitlement.adsWatched}/$ADS_REQUIRED_FOR_PRO_MONTH)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -1,0 +1,972 @@
+package com.example.data.firebase
+
+import android.content.Context
+import androidx.annotation.Keep
+import com.example.R
+import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.ArenaChatRoom
+import com.example.data.ArenaContact
+import com.example.data.ArenaEventBanner
+import com.example.data.ArenaMessage
+import com.example.data.ArenaProAnimStyle
+import com.example.data.ArenaProRingStyle
+import com.example.data.ArenaUserProfile
+import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
+import com.example.data.dmChatIdFor
+import com.example.data.normalizeArenaHandle
+import com.example.data.normalizeArenaPhone
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaProfileDoc(
+    @DocumentId val id: String = "",
+    val handle: String = "",
+    val displayName: String = "",
+    val phoneNumber: String = "",
+    val phoneNormalized: String = "",
+    val birthDate: String = "",
+    val bio: String? = null,
+    val avatarBase64: String? = null,
+    val isPro: Boolean = false,
+    val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
+    val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val bubbleTintId: String = "sky",
+    val lastSeenMs: Long = 0L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaUserProfile = ArenaUserProfile(
+        userId = id,
+        handle = handle,
+        displayName = displayName.ifBlank { "@$handle" },
+        phoneNumber = phoneNumber,
+        phoneNormalized = phoneNormalized,
+        birthDate = birthDate,
+        bio = bio.orEmpty(),
+        avatarBase64 = avatarBase64,
+        isPro = isPro,
+        proRingStyle = proRingStyle,
+        proAnimStyle = proAnimStyle,
+        bubbleTintId = bubbleTintId,
+        lastSeenMs = lastSeenMs,
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+        updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaContactDoc(
+    @DocumentId val id: String = "",
+    val handle: String = "",
+    val displayName: String = "",
+    val phoneNumber: String = "",
+    val nickname: String = "",
+    val avatarBase64: String? = null,
+    val isPro: Boolean = false,
+    val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
+    val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaContact = ArenaContact(
+        contactUid = id,
+        handle = handle,
+        displayName = displayName,
+        phoneNumber = phoneNumber,
+        nickname = nickname,
+        avatarBase64 = avatarBase64,
+        isPro = isPro,
+        proRingStyle = proRingStyle,
+        proAnimStyle = proAnimStyle,
+        updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaEventDoc(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val category: String = "Sleep Challenge",
+    val rewardLabel: String = "+50 XP",
+    val coverImageUrl: String? = null,
+    val createdBy: String = "",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaEventBanner = ArenaEventBanner(
+        id = id,
+        title = title,
+        subtitle = subtitle,
+        category = category,
+        rewardLabel = rewardLabel,
+        coverImageUrl = coverImageUrl?.takeIf { it.startsWith("https://") },
+        createdBy = createdBy,
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaChatRoomDoc(
+    @DocumentId val id: String = "",
+    val isGlobal: Boolean = false,
+    val title: String = "Sleep Arena Lounge",
+    val memberUids: List<String> = emptyList(),
+    val lastMessageText: String = "",
+    val lastMessageSenderUid: String = "",
+    val lastMessageSenderName: String = "",
+    val lastMessageId: String = "",
+    val lastMessageAtMs: Long = 0L,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaChatRoom = ArenaChatRoom(
+        id = id,
+        isGlobal = isGlobal,
+        title = title,
+        memberUids = memberUids,
+        lastMessageText = lastMessageText,
+        lastMessageSenderUid = lastMessageSenderUid,
+        lastMessageSenderName = lastMessageSenderName,
+        lastMessageId = lastMessageId,
+        lastMessageAtMs = lastMessageAtMs,
+        updatedAt = updatedAt?.toDate()?.time ?: lastMessageAtMs,
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaMessageDoc(
+    @DocumentId val id: String = "",
+    val chatId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderHandle: String = "",
+    val senderAvatarBase64: String? = null,
+    val senderIsPro: Boolean = false,
+    val text: String = "",
+    val messageType: String = "TEXT",
+    val replyToId: String? = null,
+    val replyToText: String? = null,
+    val replyToSenderName: String? = null,
+    val challengeTitle: String? = null,
+    val challengeReward: String? = null,
+    val challengeStatus: String? = null,
+    val isEdited: Boolean = false,
+    val deletedForEveryone: Boolean = false,
+    val deletedForUids: List<String> = emptyList(),
+    val reactions: Map<String, String> = emptyMap(),
+    val deliveredToUids: List<String> = emptyList(),
+    val readByUids: List<String> = emptyList(),
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaMessage = ArenaMessage(
+        id = id,
+        chatId = chatId,
+        memberUids = memberUids,
+        senderUid = senderUid,
+        senderName = senderName,
+        senderHandle = senderHandle,
+        senderAvatarBase64 = senderAvatarBase64,
+        senderIsPro = senderIsPro,
+        text = text,
+        messageType = messageType,
+        replyToId = replyToId,
+        replyToText = replyToText,
+        replyToSenderName = replyToSenderName,
+        challengeTitle = challengeTitle,
+        challengeReward = challengeReward,
+        challengeStatus = challengeStatus,
+        isEdited = isEdited,
+        deletedForEveryone = deletedForEveryone,
+        deletedForUids = deletedForUids,
+        reactions = reactions,
+        deliveredToUids = deliveredToUids,
+        readByUids = readByUids,
+        isPendingLocal = false,
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+        updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+    )
+}
+
+class FirestoreArenaRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val databaseId: String = appContext.getString(R.string.firestore_database_id)
+    private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance(databaseId) }
+
+    companion object {
+        const val COLLECTION_PROFILES = "arena_profiles"
+        const val COLLECTION_HANDLES = "arena_handles"
+        const val COLLECTION_PHONES = "arena_phones"
+        const val COLLECTION_EVENTS = "arena_events"
+        const val COLLECTION_CHATS = "arena_chats"
+        const val SUBCOLLECTION_MESSAGES = "messages"
+        const val COLLECTION_USERS = "users"
+        const val SUBCOLLECTION_CONTACTS = "arena_contacts"
+    }
+
+    private fun requireUid(): String =
+        Firebase.auth.currentUser?.uid
+            ?: throw IllegalStateException("Please sign in with Google to enter Chat Arena.")
+
+    private fun mapError(error: Throwable, fallback: String): Exception {
+        val fs = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        val msg = when (fs?.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Access denied or handle already taken. Check your profile fields and try again."
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "Offline right now — changes will sync automatically when internet returns."
+            else -> error.localizedMessage ?: fallback
+        }
+        return IllegalStateException(msg, error)
+    }
+
+    fun observeMyArenaProfile(userId: String): Flow<Result<ArenaUserProfile?>> =
+        db.collection(COLLECTION_PROFILES)
+            .document(userId)
+            .snapshots()
+            .map { snap ->
+                val profile = if (snap.exists()) {
+                    snap.toObject(
+                        ArenaProfileDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                } else {
+                    null
+                }
+                Result.success(profile)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load Chat Arena profile.")))
+            }
+
+    suspend fun getArenaProfile(userId: String): Result<ArenaUserProfile?> = try {
+        val snap = db.collection(COLLECTION_PROFILES).document(userId).get().await()
+        val profile = if (snap.exists()) {
+            snap.toObject(ArenaProfileDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDomain()
+        } else null
+        Result.success(profile)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not load member profile."))
+    }
+
+    suspend fun isHandleAvailableForMe(rawHandle: String, myUid: String): Boolean {
+        val clean = normalizeArenaHandle(rawHandle)
+        if (clean.length < 3) return false
+        return runCatching {
+            val snap = db.collection(COLLECTION_HANDLES).document(clean).get().await()
+            !snap.exists() || snap.getString("userId") == myUid
+        }.getOrDefault(false)
+    }
+
+    suspend fun saveMyArenaProfile(
+        handleRaw: String,
+        displayName: String,
+        phoneRaw: String,
+        birthDate: String,
+        bio: String,
+        avatarBase64: String?,
+        isPro: Boolean,
+        proRingStyle: String,
+        proAnimStyle: String,
+        bubbleTintId: String = "sky",
+    ): Result<ArenaUserProfile> = try {
+        val uid = requireUid()
+        val cleanHandle = normalizeArenaHandle(handleRaw)
+        require(cleanHandle.length in 3..24) { "@username must be 3–24 letters, numbers, or _" }
+        val cleanName = displayName.trim().take(60)
+        require(cleanName.isNotEmpty()) { "Display name is required." }
+        val cleanPhone = phoneRaw.trim().take(24)
+        val phoneNorm = normalizeArenaPhone(cleanPhone)
+        require(phoneNorm.length in 6..18) { "Enter a valid phone number (6–18 digits)." }
+        val cleanBirthDate = birthDate.trim().take(30)
+        require(cleanBirthDate.length >= 4) { "Select your birth date." }
+
+        val safeRing = ArenaProRingStyle.byId(proRingStyle).id
+        val safeAnim = if (isPro) ArenaProAnimStyle.byId(proAnimStyle).id else ArenaProAnimStyle.NONE.id
+        val safeAvatar = avatarBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
+        val safeBio = bio.trim().take(240).takeIf { it.isNotEmpty() }
+
+        // Check handle ownership before overwriting
+        val handleRef = db.collection(COLLECTION_HANDLES).document(cleanHandle)
+        val handleSnap = handleRef.get().await()
+        if (handleSnap.exists() && handleSnap.getString("userId") != uid) {
+            throw IllegalArgumentException("@$cleanHandle is already claimed by another sleeper. Pick another @username.")
+        }
+
+        // Preserve existing createdAt & clean old handle/phone indexes if changed
+        val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
+        val existingSnap = profileRef.get().await()
+        val oldHandle = existingSnap.getString("handle")
+        val oldPhone = existingSnap.getString("phoneNormalized")
+        val existingCreatedAt = existingSnap.getTimestamp("createdAt")
+
+        val nowMs = System.currentTimeMillis()
+        val batch = db.batch()
+
+        if (!oldHandle.isNullOrBlank() && oldHandle != cleanHandle) {
+            batch.delete(db.collection(COLLECTION_HANDLES).document(oldHandle))
+        }
+        if (!oldPhone.isNullOrBlank() && oldPhone != phoneNorm) {
+            batch.delete(db.collection(COLLECTION_PHONES).document(oldPhone))
+        }
+
+        batch.set(
+            handleRef,
+            mapOf(
+                "userId" to uid,
+                "displayName" to cleanName,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        batch.set(
+            db.collection(COLLECTION_PHONES).document(phoneNorm),
+            mapOf(
+                "userId" to uid,
+                "handle" to cleanHandle,
+                "displayName" to cleanName,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+
+        val profileData = mutableMapOf<String, Any>(
+            "handle" to cleanHandle,
+            "displayName" to cleanName,
+            "phoneNumber" to cleanPhone,
+            "phoneNormalized" to phoneNorm,
+            "birthDate" to cleanBirthDate,
+            "isPro" to isPro,
+            "proRingStyle" to safeRing,
+            "proAnimStyle" to safeAnim,
+            "bubbleTintId" to bubbleTintId.take(24).ifBlank { "sky" },
+            "lastSeenMs" to nowMs,
+            "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (safeBio != null) profileData["bio"] = safeBio
+        if (safeAvatar != null) profileData["avatarBase64"] = safeAvatar
+
+        batch.set(profileRef, profileData)
+        batch.commit().await()
+
+        Result.success(
+            ArenaUserProfile(
+                userId = uid,
+                handle = cleanHandle,
+                displayName = cleanName,
+                phoneNumber = cleanPhone,
+                phoneNormalized = phoneNorm,
+                birthDate = cleanBirthDate,
+                bio = safeBio.orEmpty(),
+                avatarBase64 = safeAvatar,
+                isPro = isPro,
+                proRingStyle = safeRing,
+                proAnimStyle = safeAnim,
+                bubbleTintId = bubbleTintId,
+                lastSeenMs = nowMs,
+                createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
+                updatedAt = nowMs,
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to save Chat Arena profile."))
+    }
+
+    /**
+     * Searches by phone number or @handle without bulk-listing all phone numbers.
+     */
+    suspend fun findMemberByPhoneOrHandle(query: String): Result<ArenaUserProfile?> = try {
+        requireUid()
+        val trimmed = query.trim()
+        require(trimmed.isNotEmpty()) { "Enter a phone number or @username." }
+
+        var matchedUid: String? = null
+        if (trimmed.startsWith("@") || trimmed.any { it.isLetter() }) {
+            val handle = normalizeArenaHandle(trimmed)
+            if (handle.length >= 3) {
+                val snap = db.collection(COLLECTION_HANDLES).document(handle).get().await()
+                if (snap.exists()) matchedUid = snap.getString("userId")
+            }
+        } else {
+            val digits = normalizeArenaPhone(trimmed)
+            val candidates = linkedSetOf<String>()
+            if (digits.length in 6..18) candidates += digits
+            // Helpful regional prefix normalizations when user pastes local format
+            if (digits.length == 11 && digits.startsWith("0")) {
+                candidates += "880" + digits.drop(1) // Bangladesh +880
+                candidates += "44" + digits.drop(1)
+            }
+            if (digits.length == 10) {
+                candidates += "880$digits"
+                candidates += "1$digits"
+                candidates += "91$digits"
+                candidates += "44$digits"
+                candidates += "0$digits"
+            }
+            if (digits.startsWith("880") && digits.length > 10) {
+                candidates += "0" + digits.drop(3)
+            }
+            for (key in candidates) {
+                val snap = db.collection(COLLECTION_PHONES).document(key).get().await()
+                if (snap.exists()) {
+                    matchedUid = snap.getString("userId")
+                    if (!matchedUid.isNullOrBlank()) break
+                }
+            }
+        }
+
+        if (matchedUid.isNullOrBlank()) {
+            Result.success(null)
+        } else {
+            getArenaProfile(matchedUid)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Lookup failed."))
+    }
+
+    fun observeMyContacts(userId: String): Flow<Result<List<ArenaContact>>> =
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_CONTACTS)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        ArenaContactDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                }.sortedBy { it.preferredName.lowercase() }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync contacts.")))
+            }
+
+    suspend fun saveContactWithNickname(
+        targetProfile: ArenaUserProfile,
+        nickname: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val cleanNick = nickname.trim().take(60)
+        val payload = mutableMapOf<String, Any>(
+            "handle" to targetProfile.handle,
+            "displayName" to targetProfile.displayName.take(60).ifBlank { "@${targetProfile.handle}" },
+            "phoneNumber" to targetProfile.phoneNumber.take(24),
+            "nickname" to cleanNick,
+            "isPro" to targetProfile.isPro,
+            "proRingStyle" to ArenaProRingStyle.byId(targetProfile.proRingStyle).id,
+            "proAnimStyle" to ArenaProAnimStyle.byId(targetProfile.proAnimStyle).id,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        targetProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
+            payload["avatarBase64"] = it
+        }
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_CONTACTS)
+            .document(targetProfile.userId)
+            .set(payload)
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not save contact nickname."))
+    }
+
+    suspend fun deleteContact(contactUid: String): Result<Unit> = try {
+        val uid = requireUid()
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_CONTACTS)
+            .document(contactUid)
+            .delete()
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not remove contact."))
+    }
+
+    // --- Admin Arena Events ---
+
+    fun observeArenaEvents(): Flow<Result<List<ArenaEventBanner>>> =
+        db.collection(COLLECTION_EVENTS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        ArenaEventDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load arena events.")))
+            }
+
+    suspend fun publishArenaEvent(
+        title: String,
+        subtitle: String,
+        category: String,
+        rewardLabel: String,
+        coverImageUrl: String?,
+    ): Result<ArenaEventBanner> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim().take(140)
+        val cleanSub = subtitle.trim().take(280)
+        val cleanCat = if (category in ARENA_EVENT_CATEGORIES) category else ARENA_EVENT_CATEGORIES.first()
+        val cleanReward = rewardLabel.trim().take(60).ifBlank { "+50 XP" }
+        val cleanCover = coverImageUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        require(cleanTitle.isNotEmpty() && cleanSub.isNotEmpty()) {
+            "Event title and subtitle are required."
+        }
+        val docId = "ev_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val payload = mutableMapOf<String, Any>(
+            "title" to cleanTitle,
+            "subtitle" to cleanSub,
+            "category" to cleanCat,
+            "rewardLabel" to cleanReward,
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (cleanCover != null) payload["coverImageUrl"] = cleanCover
+        db.collection(COLLECTION_EVENTS).document(docId).set(payload).await()
+        Result.success(
+            ArenaEventBanner(
+                id = docId,
+                title = cleanTitle,
+                subtitle = cleanSub,
+                category = cleanCat,
+                rewardLabel = cleanReward,
+                coverImageUrl = cleanCover,
+                createdBy = uid,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to publish Arena event."))
+    }
+
+    suspend fun deleteArenaEvent(eventId: String): Result<Unit> = try {
+        db.collection(COLLECTION_EVENTS).document(eventId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete Arena event."))
+    }
+
+    // --- Chat Rooms & Messages ---
+
+    fun observeMyDmRooms(userId: String): Flow<Result<List<ArenaChatRoom>>> =
+        db.collection(COLLECTION_CHATS)
+            .whereArrayContains("memberUids", userId)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        ArenaChatRoomDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                }.sortedByDescending { it.lastMessageAtMs }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync DM conversations.")))
+            }
+
+    fun observeGlobalRoom(): Flow<Result<ArenaChatRoom?>> =
+        db.collection(COLLECTION_CHATS)
+            .document(GLOBAL_SLEEP_ARENA_CHAT_ID)
+            .snapshots()
+            .map { snap ->
+                val room = if (snap.exists()) {
+                    snap.toObject(
+                        ArenaChatRoomDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                } else {
+                    ArenaChatRoom(
+                        id = GLOBAL_SLEEP_ARENA_CHAT_ID,
+                        isGlobal = true,
+                        title = "Sleep Arena Lounge",
+                    )
+                }
+                Result.success(room)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync Sleep Arena Lounge.")))
+            }
+
+    fun observeChatMessages(chatId: String, currentUid: String): Flow<Result<List<ArenaMessage>>> {
+        val baseRef = db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+        val query = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+            baseRef.orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
+        } else {
+            // Single whereArrayContains aligns 100% with security rule without requiring composite index
+            baseRef.whereArrayContains("memberUids", currentUid)
+        }
+        return query.snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        ArenaMessageDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                }.sortedBy { it.createdAt }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load messages.")))
+            }
+    }
+
+    suspend fun sendMessage(
+        messageId: String,
+        chatId: String,
+        memberUids: List<String>,
+        roomTitle: String,
+        senderProfile: ArenaUserProfile,
+        text: String,
+        messageType: String = "TEXT",
+        replyToId: String? = null,
+        replyToText: String? = null,
+        replyToSenderName: String? = null,
+        challengeTitle: String? = null,
+        challengeReward: String? = null,
+        challengeStatus: String? = null,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val isGlobal = chatId == GLOBAL_SLEEP_ARENA_CHAT_ID
+        val finalMembers = if (isGlobal) emptyList() else memberUids.distinct().take(2)
+        if (!isGlobal) {
+            require(uid in finalMembers && finalMembers.size == 2) {
+                "Direct chats require both members."
+            }
+        }
+        val cleanText = text.trim().take(2000)
+        require(cleanText.isNotEmpty() || messageType == "CHALLENGE") { "Message cannot be empty." }
+
+        val msgPayload = mutableMapOf<String, Any>(
+            "chatId" to chatId,
+            "memberUids" to finalMembers,
+            "senderUid" to uid,
+            "senderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
+            "senderHandle" to senderProfile.handle,
+            "senderIsPro" to senderProfile.isPro,
+            "text" to cleanText,
+            "messageType" to (if (messageType == "CHALLENGE") "CHALLENGE" else "TEXT"),
+            "isEdited" to false,
+            "deletedForEveryone" to false,
+            "deletedForUids" to emptyList<String>(),
+            "reactions" to emptyMap<String, String>(),
+            "deliveredToUids" to listOf(uid),
+            "readByUids" to listOf(uid),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        senderProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
+            msgPayload["senderAvatarBase64"] = it
+        }
+        replyToId?.takeIf { it.isNotBlank() }?.let { msgPayload["replyToId"] = it.take(128) }
+        replyToText?.takeIf { it.isNotBlank() }?.let { msgPayload["replyToText"] = it.take(300) }
+        replyToSenderName?.takeIf { it.isNotBlank() }?.let { msgPayload["replyToSenderName"] = it.take(80) }
+        challengeTitle?.takeIf { it.isNotBlank() }?.let { msgPayload["challengeTitle"] = it.take(140) }
+        challengeReward?.takeIf { it.isNotBlank() }?.let { msgPayload["challengeReward"] = it.take(60) }
+        challengeStatus?.takeIf { it in listOf("INVITED", "ACCEPTED", "COMPLETED") }?.let {
+            msgPayload["challengeStatus"] = it
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val roomPreview = if (messageType == "CHALLENGE") {
+            "Challenge: ${challengeTitle ?: cleanText}".take(400)
+        } else {
+            cleanText.take(400)
+        }
+        val roomPayload = mapOf(
+            "isGlobal" to isGlobal,
+            "title" to roomTitle.trim().take(100).ifBlank { "Sleep Arena" },
+            "memberUids" to finalMembers,
+            "lastMessageText" to roomPreview,
+            "lastMessageSenderUid" to uid,
+            "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
+            "lastMessageId" to messageId.take(128),
+            "lastMessageAtMs" to nowMs,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+
+        val batch = db.batch()
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val msgRef = roomRef.collection(SUBCOLLECTION_MESSAGES).document(messageId)
+        batch.set(roomRef, roomPayload)
+        batch.set(msgRef, msgPayload)
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to send message."))
+    }
+
+    suspend fun markMessagesDelivered(chatId: String, messageIds: List<String>, uid: String) {
+        if (messageIds.isEmpty()) return
+        runCatching {
+            val batch = db.batch()
+            val msgsRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
+            messageIds.take(40).forEach { msgId ->
+                batch.update(
+                    msgsRef.document(msgId),
+                    mapOf(
+                        "deliveredToUids" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            batch.commit().await()
+        }
+    }
+
+    suspend fun markMessagesRead(chatId: String, messageIds: List<String>, uid: String): Result<Unit> = try {
+        if (messageIds.isEmpty()) return Result.success(Unit)
+        val batch = db.batch()
+        val msgsRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
+        messageIds.take(50).forEach { msgId ->
+            batch.update(
+                msgsRef.document(msgId),
+                mapOf(
+                    "deliveredToUids" to FieldValue.arrayUnion(uid),
+                    "readByUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to mark read."))
+    }
+
+    suspend fun markAllUnreadInChatAsRead(chatId: String, uid: String): Result<Unit> = try {
+        val baseRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
+        val snap = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+            baseRef.orderBy("createdAt", Query.Direction.DESCENDING).limit(40).get().await()
+        } else {
+            baseRef.whereArrayContains("memberUids", uid).get().await()
+        }
+        val unreadIds = snap.documents.mapNotNull { doc ->
+            val msg = doc.toObject(ArenaMessageDoc::class.java) ?: return@mapNotNull null
+            if (msg.senderUid != uid && uid !in msg.readByUids) doc.id else null
+        }
+        markMessagesRead(chatId, unreadIds, uid)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to mark chat read."))
+    }
+
+    suspend fun editOwnMessage(chatId: String, messageId: String, newText: String): Result<Unit> = try {
+        requireUid()
+        val clean = newText.trim().take(2000)
+        require(clean.isNotEmpty()) { "Edited message cannot be empty." }
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+            .document(messageId)
+            .update(
+                mapOf(
+                    "text" to clean,
+                    "isEdited" to true,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not edit message."))
+    }
+
+    suspend fun toggleMessageReaction(chatId: String, message: ArenaMessage, emoji: String): Result<Unit> = try {
+        val uid = requireUid()
+        val nextReactions = message.reactions.toMutableMap()
+        if (nextReactions[uid] == emoji) {
+            nextReactions.remove(uid)
+        } else {
+            nextReactions[uid] = emoji
+        }
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+            .document(message.id)
+            .update(
+                mapOf(
+                    "reactions" to nextReactions,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not update reaction."))
+    }
+
+    suspend fun deleteMessageForMe(chatId: String, messageId: String): Result<Unit> = try {
+        val uid = requireUid()
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+            .document(messageId)
+            .update(
+                mapOf(
+                    "deletedForUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not delete message for you."))
+    }
+
+    suspend fun deleteMessageForEveryone(chatId: String, messageId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+            .document(messageId)
+            .update(
+                mapOf(
+                    "text" to "",
+                    "deletedForEveryone" to true,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not delete message for everyone."))
+    }
+
+    suspend fun updateChallengeStatus(chatId: String, messageId: String, nextStatus: String): Result<Unit> = try {
+        val uid = requireUid()
+        require(nextStatus in listOf("INVITED", "ACCEPTED", "COMPLETED")) { "Invalid challenge state." }
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .collection(SUBCOLLECTION_MESSAGES)
+            .document(messageId)
+            .update(
+                mapOf(
+                    "challengeStatus" to nextStatus,
+                    "deliveredToUids" to FieldValue.arrayUnion(uid),
+                    "readByUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not update challenge."))
+    }
+
+    /**
+     * Used cleanly from Notification Inline Reply BroadcastReceiver.
+     */
+    suspend fun sendQuickReplyFromNotification(
+        chatId: String,
+        replyText: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val myProfile = getArenaProfile(uid).getOrNull()
+            ?: throw IllegalStateException("Complete your Chat Arena profile first.")
+        val isGlobal = chatId == GLOBAL_SLEEP_ARENA_CHAT_ID
+        val members = if (isGlobal) {
+            emptyList()
+        } else if (chatId.startsWith("dm_")) {
+            val roomSnap = db.collection(COLLECTION_CHATS).document(chatId).get().await()
+            val existingMembers = (roomSnap.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            if (existingMembers.size == 2 && uid in existingMembers) {
+                existingMembers
+            } else {
+                // Reconstruct dm_{uidA}_{uidB}
+                val body = chatId.removePrefix("dm_")
+                val idx = body.indexOf("_")
+                if (idx > 0 && idx < body.lastIndex) {
+                    dmChatIdFor(body.substring(0, idx), body.substring(idx + 1))
+                    listOf(body.substring(0, idx), body.substring(idx + 1))
+                } else {
+                    emptyList()
+                }
+            }
+        } else {
+            emptyList()
+        }
+        val msgId = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        sendMessage(
+            messageId = msgId,
+            chatId = chatId,
+            memberUids = members,
+            roomTitle = if (isGlobal) "Sleep Arena Lounge" else myProfile.displayName,
+            senderProfile = myProfile,
+            text = replyText,
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not send reply."))
+    }
+}

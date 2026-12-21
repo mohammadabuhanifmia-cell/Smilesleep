@@ -528,4 +528,132 @@ test("users subscription entitlement is strictly owner-isolated and schema-valid
   );
 });
 
+test("chat arena profiles, unique handles, private phones, and DM isolation", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const carol = testEnv
+    .authenticatedContext("carol-1", { email: "carol@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const aliceProfile = {
+    handle: "alice_moon",
+    displayName: "Alice",
+    phoneNumber: "+8801711111111",
+    phoneNormalized: "8801711111111",
+    birthDate: "2000-05-10",
+    bio: "Calm sleeper",
+    isPro: true,
+    proRingStyle: "aurora",
+    proAnimStyle: "orbit",
+    bubbleTintId: "sky",
+    lastSeenMs: Date.now(),
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertSucceeds(alice.collection("arena_profiles").doc("alice-1").set(aliceProfile));
+  await assertSucceeds(bob.collection("arena_profiles").doc("alice-1").get());
+  await assertFails(bob.collection("arena_profiles").get()); // list disallowed for phone privacy
+  await assertFails(bob.collection("arena_profiles").doc("alice-1").set(aliceProfile));
+
+  // Handle & Phone lookup reservation
+  await assertSucceeds(
+    alice.collection("arena_handles").doc("alice_moon").set({
+      userId: "alice-1",
+      displayName: "Alice",
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    bob.collection("arena_handles").doc("alice_moon").set({
+      userId: "bob-1",
+      displayName: "Bob",
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    alice.collection("arena_phones").doc("8801711111111").set({
+      userId: "alice-1",
+      handle: "alice_moon",
+      displayName: "Alice",
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(bob.collection("arena_phones").doc("8801711111111").get());
+  await assertFails(bob.collection("arena_phones").get());
+
+  // Admin-only arena event banners
+  const eventDoc = {
+    title: "7-Night Fajr & Calm Challenge",
+    subtitle: "Complete 7 peaceful nights to earn Emerald Aura.",
+    category: "Sleep Challenge",
+    rewardLabel: "+100 XP",
+    createdBy: "admin-1",
+    createdAt: past,
+    updatedAt: past,
+  };
+  await assertFails(alice.collection("arena_events").doc("ev_1").set(eventDoc));
+  await assertSucceeds(admin.collection("arena_events").doc("ev_1").set(eventDoc));
+  await assertSucceeds(bob.collection("arena_events").get());
+
+  // DM messages: sender writes, peer reacts & marks read, outsider Carol blocked
+  const dmId = "dm_alice-1_bob-1";
+  const msgDoc = {
+    chatId: dmId,
+    memberUids: ["alice-1", "bob-1"],
+    senderUid: "alice-1",
+    senderName: "Alice",
+    senderHandle: "alice_moon",
+    senderIsPro: true,
+    text: "Salaam! Ready for tonight's sleep challenge?",
+    messageType: "TEXT",
+    isEdited: false,
+    deletedForEveryone: false,
+    deletedForUids: [],
+    reactions: {},
+    deliveredToUids: ["alice-1"],
+    readByUids: ["alice-1"],
+    createdAt: past,
+    updatedAt: past,
+  };
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").set(msgDoc)
+  );
+  await assertFails(
+    carol.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").get()
+  );
+  // Bob cannot edit Alice's text, but CAN add reaction and read receipt
+  await assertFails(
+    bob.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").update({
+      text: "Tampered",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bob.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").update({
+      reactions: { "bob-1": "🌙" },
+      deliveredToUids: ["alice-1", "bob-1"],
+      readByUids: ["alice-1", "bob-1"],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Alice CAN edit her own message
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").update({
+      text: "Salaam! Ready for tonight's Fajr sleep challenge?",
+      isEdited: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+
 

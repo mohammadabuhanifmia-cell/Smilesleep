@@ -86,8 +86,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.ArenaEventBanner
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.CreditTopUpOrder
@@ -120,6 +124,7 @@ fun AdminScreen(
     allRecommendations: List<MusicRecommendation> = emptyList(),
     allBugReports: List<BugReport> = emptyList(),
     allCreditOrders: List<CreditTopUpOrder> = emptyList(),
+    arenaEvents: List<ArenaEventBanner> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -139,6 +144,8 @@ fun AdminScreen(
     onApproveCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeclineCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
+    onPublishArenaEvent: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onDeleteArenaEvent: (ArenaEventBanner) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -297,7 +304,7 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 7-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable 8-tab section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
                     "Audio",
@@ -305,6 +312,7 @@ fun AdminScreen(
                     if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
                     if (pendingBugCount > 0) "Bugs ($pendingBugCount)" else "Bugs",
                     if (pendingOrderCount > 0) "Orders ($pendingOrderCount)" else "Orders",
+                    "Arena",
                     "Manage",
                 )
                 LazyRow(
@@ -318,7 +326,7 @@ fun AdminScreen(
                             shape = RoundedCornerShape(50),
                             color = if (selected) primary else smile.mutedPill,
                             modifier = Modifier
-                                .height(42.dp)
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { activeSection = idx }
                                 .testTag("admin_tab_$idx"),
@@ -348,7 +356,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
                         onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 6 },
+                        onGoManage = { activeSection = 7 },
                     )
 
                     1 -> AdminPublishSection(
@@ -388,7 +396,13 @@ fun AdminScreen(
                         onDelete = onDeleteCreditOrder,
                     )
 
-                    6 -> AdminManageSection(
+                    6 -> AdminArenaEventsSection(
+                        events = arenaEvents,
+                        onPublish = onPublishArenaEvent,
+                        onDelete = onDeleteArenaEvent,
+                    )
+
+                    7 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -2079,5 +2093,341 @@ private fun AdminOrdersSection(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminArenaEventsSection(
+    events: List<ArenaEventBanner>,
+    onPublish: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit,
+    onDelete: (ArenaEventBanner) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var title by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(ARENA_EVENT_CATEGORIES.first()) }
+    var rewardLabel by remember { mutableStateOf("+50 XP") }
+    var coverImageUrl by remember { mutableStateOf("") }
+    var isPublishing by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, smile.divider),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Publish Arena Event Banner",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Shown in the Chat Arena carousel for all users",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it; statusMessage = null },
+                        label = { Text("Event Title (e.g. 7-Day Sleep Wind-Down)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_arena_title_input"),
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = subtitle,
+                        onValueChange = { subtitle = it; statusMessage = null },
+                        label = { Text("Short Description / Goal") },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_arena_subtitle_input"),
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = rewardLabel,
+                            onValueChange = { rewardLabel = it },
+                            label = { Text("Reward Badge") },
+                            placeholder = { Text("+50 XP") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_arena_reward_input"),
+                        )
+                        OutlinedTextField(
+                            value = coverImageUrl,
+                            onValueChange = { coverImageUrl = it },
+                            label = { Text("Cover URL (optional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .testTag("admin_arena_cover_input"),
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Category",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ARENA_EVENT_CATEGORIES.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = cat },
+                                label = {
+                                    Text(
+                                        text = cat,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                                modifier = Modifier.height(48.dp),
+                            )
+                        }
+                    }
+
+                    statusMessage?.let { msg ->
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = (if (statusIsError) smile.coralIcon else smile.successIcon).copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (statusIsError) smile.coralIcon else smile.successIcon,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            if (title.isBlank()) {
+                                statusIsError = true
+                                statusMessage = "Please enter an event title."
+                                return@Button
+                            }
+                            isPublishing = true
+                            statusMessage = null
+                            onPublish(
+                                title.trim(),
+                                subtitle.trim().ifEmpty { "Join friends in the Sleep Arena!" },
+                                selectedCategory,
+                                rewardLabel.trim().ifEmpty { "+50 XP" },
+                                coverImageUrl.trim().takeIf { it.isNotEmpty() },
+                            ) { ok, msg ->
+                                isPublishing = false
+                                statusIsError = !ok
+                                statusMessage = msg
+                                if (ok) {
+                                    title = ""
+                                    subtitle = ""
+                                    coverImageUrl = ""
+                                }
+                            }
+                        },
+                        enabled = !isPublishing,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_publish_arena_event_button"),
+                    ) {
+                        if (isPublishing) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (isPublishing) "Publishing…" else "Publish Arena Event",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Live Arena Events (${events.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        if (events.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Text(
+                        text = "No Arena events published yet. Add one above and it appears live in the Chat Arena carousel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        } else {
+            items(events, key = { it.id }) { event ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!event.coverImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = event.coverImageUrl,
+                                contentDescription = event.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.img_arena_challenge),
+                                contentDescription = event.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = primary.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = event.category,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = smile.successIcon.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = event.rewardLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = smile.successIcon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = event.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = event.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDelete(event) },
+                            modifier = Modifier.testTag("admin_delete_arena_event_${event.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete event",
+                                tint = smile.coralIcon,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
 
 

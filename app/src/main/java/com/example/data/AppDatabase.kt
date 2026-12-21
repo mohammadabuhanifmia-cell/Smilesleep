@@ -19,8 +19,9 @@ import kotlinx.coroutines.launch
         AppNotificationEntity::class,
         ScheduledAiTaskEntity::class,
         AiChatMessageEntity::class,
+        ArenaOutboxEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun scheduledAiTaskDao(): ScheduledAiTaskDao
     abstract fun aiChatMessageDao(): AiChatMessageDao
+    abstract fun arenaOutboxDao(): ArenaOutboxDao
 
     companion object {
         @Volatile
@@ -53,7 +55,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -104,6 +106,34 @@ abstract class AppDatabase : RoomDatabase() {
                         `content` TEXT NOT NULL,
                         `reasoning` TEXT,
                         `actionSummary` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `arena_outbox` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `chatId` TEXT NOT NULL,
+                        `memberUidsCsv` TEXT NOT NULL,
+                        `senderUid` TEXT NOT NULL,
+                        `senderName` TEXT NOT NULL,
+                        `senderHandle` TEXT NOT NULL,
+                        `senderAvatarBase64` TEXT,
+                        `senderIsPro` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `messageType` TEXT NOT NULL,
+                        `replyToId` TEXT,
+                        `replyToText` TEXT,
+                        `replyToSenderName` TEXT,
+                        `challengeTitle` TEXT,
+                        `challengeReward` TEXT,
+                        `challengeStatus` TEXT,
                         `createdAt` INTEGER NOT NULL
                     )
                     """.trimIndent(),

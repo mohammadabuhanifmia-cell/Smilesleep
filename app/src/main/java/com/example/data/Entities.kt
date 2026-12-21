@@ -85,6 +85,7 @@ enum class NotificationTarget(val label: String) {
     BUG_REPORT("View Bug Status"),
     SUBSCRIPTION("Smilesleep Pro"),
     COMMUNITY("Sleep Circle"),
+    CHAT_ARENA("Chat Arena"),
     PRAYER_ADHAN("Prayer & Adhan"),
     HOME("Go Home"),
 }
@@ -349,3 +350,239 @@ data class SleepCheer(
     val message: String,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+// --- Chat Arena (WhatsApp-style Safe Messaging, Contacts, Challenges & Events) ---
+
+const val GLOBAL_SLEEP_ARENA_CHAT_ID = "global_sleep_arena"
+
+fun normalizeArenaPhone(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    return digits.take(18)
+}
+
+fun normalizeArenaHandle(raw: String): String {
+    return raw.trim()
+        .removePrefix("@")
+        .lowercase()
+        .filter { it.isLetterOrDigit() || it == '_' }
+        .take(24)
+}
+
+fun dmChatIdFor(uidA: String, uidB: String): String {
+    val sorted = listOf(uidA.trim(), uidB.trim()).sorted()
+    return "dm_${sorted[0]}_${sorted[1]}"
+}
+
+enum class ArenaProRingStyle(
+    val id: String,
+    val label: String,
+    val colors: List<Long>,
+) {
+    CLASSIC("classic", "Classic Blue", listOf(0xFF147CE5, 0xFF60A5FA)),
+    AURORA("aurora", "Aurora Gradient", listOf(0xFFEC4899, 0xFF8B5CF6, 0xFF06B6D4, 0xFF10B981)),
+    ROYAL_GOLD("royal_gold", "Royal Gold", listOf(0xFFF59E0B, 0xFFFDE047, 0xFFD97706)),
+    NEON_EMERALD("neon_emerald", "Emerald Glow", listOf(0xFF10B981, 0xFF34D399, 0xFF0EA5E9)),
+    COSMIC_ROSE("cosmic_rose", "Cosmic Rose", listOf(0xFFF43F5E, 0xFFA855F7, 0xFF6366F1));
+
+    companion object {
+        fun byId(id: String?): ArenaProRingStyle =
+            entries.firstOrNull { it.id == id } ?: CLASSIC
+    }
+}
+
+enum class ArenaProAnimStyle(
+    val id: String,
+    val label: String,
+) {
+    NONE("none", "Static"),
+    PULSE("pulse", "Soft Pulse"),
+    ORBIT("orbit", "Orbit Spark"),
+    FLOAT("float", "Shimmer Ring");
+
+    companion object {
+        fun byId(id: String?): ArenaProAnimStyle =
+            entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
+enum class ArenaWallpaperStyle(
+    val id: String,
+    val label: String,
+    val isProOnly: Boolean,
+    val lightBgHex: Long,
+    val lightPatternHex: Long,
+    val darkBgHex: Long,
+    val darkPatternHex: Long,
+) {
+    CALM_SKY("calm_sky", "Smilesleep Sky", false, 0xFFEAF2FA, 0x16147CE5, 0xFF0B1424, 0x185BA6FF),
+    AURORA_MIST("aurora_mist", "Aurora Mint", true, 0xFFE8F6F3, 0x180D9488, 0xFF0A1B1D, 0x1A2DD4BF),
+    MOONLIT_INDIGO("moonlit_indigo", "Moon Indigo", true, 0xFFEDEFFE, 0x184F46E5, 0xFF0E1026, 0x1A818CF8),
+    WARM_SAND("warm_sand", "Warm Parchment", true, 0xFFF7F2EA, 0x1A92400E, 0xFF1C1710, 0x1AFBBF24);
+
+    companion object {
+        fun byId(id: String?): ArenaWallpaperStyle =
+            entries.firstOrNull { it.id == id } ?: CALM_SKY
+    }
+}
+
+val ARENA_EVENT_CATEGORIES = listOf(
+    "Sleep Challenge",
+    "Fajr & Dhikr",
+    "Calm Streak",
+    "Arena Event",
+)
+
+val ARENA_REACTIONS = listOf("❤️", "😂", "😮", "😢", "🙏", "👍", "🌙")
+
+data class ArenaUserProfile(
+    val userId: String,
+    val handle: String,
+    val displayName: String,
+    val phoneNumber: String,
+    val phoneNormalized: String,
+    val birthDate: String,
+    val bio: String = "",
+    val avatarBase64: String? = null,
+    val isPro: Boolean = false,
+    val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
+    val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val bubbleTintId: String = "sky",
+    val lastSeenMs: Long = System.currentTimeMillis(),
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+data class ArenaContact(
+    val contactUid: String,
+    val handle: String,
+    val displayName: String,
+    val phoneNumber: String,
+    val nickname: String = "",
+    val avatarBase64: String? = null,
+    val isPro: Boolean = false,
+    val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
+    val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val preferredName: String
+        get() = nickname.trim().takeIf { it.isNotEmpty() }
+            ?: displayName.trim().takeIf { it.isNotEmpty() }
+            ?: "@$handle"
+}
+
+data class ArenaEventBanner(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val category: String = "Sleep Challenge",
+    val rewardLabel: String = "+50 XP",
+    val coverImageUrl: String? = null,
+    val createdBy: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class ArenaChatRoom(
+    val id: String,
+    val isGlobal: Boolean = false,
+    val title: String = "Sleep Arena Lounge",
+    val memberUids: List<String> = emptyList(),
+    val lastMessageText: String = "",
+    val lastMessageSenderUid: String = "",
+    val lastMessageSenderName: String = "",
+    val lastMessageId: String = "",
+    val lastMessageAtMs: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+enum class ArenaMessageDeliveryState {
+    PENDING_OFFLINE, // clock icon
+    SENT,            // single grey tick ✓
+    DELIVERED,       // double grey ticks ✓✓
+    READ,            // double blue ticks ✓✓
+}
+
+data class ArenaMessage(
+    val id: String,
+    val chatId: String,
+    val memberUids: List<String> = emptyList(),
+    val senderUid: String,
+    val senderName: String,
+    val senderHandle: String,
+    val senderAvatarBase64: String? = null,
+    val senderIsPro: Boolean = false,
+    val text: String,
+    val messageType: String = "TEXT", // TEXT, CHALLENGE
+    val replyToId: String? = null,
+    val replyToText: String? = null,
+    val replyToSenderName: String? = null,
+    val challengeTitle: String? = null,
+    val challengeReward: String? = null,
+    val challengeStatus: String? = null, // INVITED, ACCEPTED, COMPLETED
+    val isEdited: Boolean = false,
+    val deletedForEveryone: Boolean = false,
+    val deletedForUids: List<String> = emptyList(),
+    val reactions: Map<String, String> = emptyMap(), // uid -> emoji
+    val deliveredToUids: List<String> = emptyList(),
+    val readByUids: List<String> = emptyList(),
+    val isPendingLocal: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    fun deliveryStateForSender(peerUid: String?): ArenaMessageDeliveryState {
+        if (isPendingLocal) return ArenaMessageDeliveryState.PENDING_OFFLINE
+        if (peerUid != null) {
+            if (peerUid in readByUids) return ArenaMessageDeliveryState.READ
+            if (peerUid in deliveredToUids) return ArenaMessageDeliveryState.DELIVERED
+            return ArenaMessageDeliveryState.SENT
+        }
+        val othersRead = readByUids.any { it != senderUid }
+        if (othersRead) return ArenaMessageDeliveryState.READ
+        val othersDelivered = deliveredToUids.any { it != senderUid }
+        if (othersDelivered) return ArenaMessageDeliveryState.DELIVERED
+        return ArenaMessageDeliveryState.SENT
+    }
+}
+
+@Entity(tableName = "arena_outbox")
+data class ArenaOutboxEntity(
+    @PrimaryKey val id: String,
+    val chatId: String,
+    val memberUidsCsv: String,
+    val senderUid: String,
+    val senderName: String,
+    val senderHandle: String,
+    val senderAvatarBase64: String? = null,
+    val senderIsPro: Boolean = false,
+    val text: String,
+    val messageType: String = "TEXT",
+    val replyToId: String? = null,
+    val replyToText: String? = null,
+    val replyToSenderName: String? = null,
+    val challengeTitle: String? = null,
+    val challengeReward: String? = null,
+    val challengeStatus: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    fun toPendingArenaMessage(): ArenaMessage = ArenaMessage(
+        id = id,
+        chatId = chatId,
+        memberUids = memberUidsCsv.split(",").filter { it.isNotBlank() },
+        senderUid = senderUid,
+        senderName = senderName,
+        senderHandle = senderHandle,
+        senderAvatarBase64 = senderAvatarBase64,
+        senderIsPro = senderIsPro,
+        text = text,
+        messageType = messageType,
+        replyToId = replyToId,
+        replyToText = replyToText,
+        replyToSenderName = replyToSenderName,
+        challengeTitle = challengeTitle,
+        challengeReward = challengeReward,
+        challengeStatus = challengeStatus,
+        isPendingLocal = true,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+    )
+}
+

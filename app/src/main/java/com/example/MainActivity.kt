@@ -91,13 +91,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.alarm.ReminderScheduler
+import com.example.arena.ArenaNotificationHelper
 import com.example.data.NotificationTarget
 import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChatArenaScreen
 import com.example.ui.screens.CreditsScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
@@ -123,15 +126,21 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingNavTarget = mutableStateOf<String?>(null)
+    private val pendingArenaChatId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
+        pendingArenaChatId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
         setContent {
             SmilesleepRootApp(
                 pendingNavTarget = pendingNavTarget.value,
-                onConsumedNavTarget = { pendingNavTarget.value = null },
+                pendingArenaChatId = pendingArenaChatId.value,
+                onConsumedNavTarget = {
+                    pendingNavTarget.value = null
+                    pendingArenaChatId.value = null
+                },
             )
         }
     }
@@ -140,12 +149,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingNavTarget.value = intent.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
+        pendingArenaChatId.value = intent.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
     }
 }
 
 @Composable
 private fun SmilesleepRootApp(
     pendingNavTarget: String? = null,
+    pendingArenaChatId: String? = null,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -251,6 +262,7 @@ private fun SmilesleepRootApp(
             onSplashFinished = { showSplash = false },
             onSignInClick = triggerGoogleSignIn,
             pendingNavTarget = pendingNavTarget,
+            pendingArenaChatId = pendingArenaChatId,
             onConsumedNavTarget = onConsumedNavTarget,
         )
     }
@@ -265,6 +277,7 @@ private fun SmilesleepMainApp(
     onSplashFinished: () -> Unit,
     onSignInClick: () -> Unit,
     pendingNavTarget: String? = null,
+    pendingArenaChatId: String? = null,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -302,6 +315,7 @@ private fun SmilesleepMainApp(
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
     val showSubscriptionSheet by vm.showSubscriptionSheet.collectAsStateWithLifecycle()
     val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
+    val celebrationEvent by vm.celebrationEvent.collectAsStateWithLifecycle()
     val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
@@ -310,6 +324,19 @@ private fun SmilesleepMainApp(
     val myCheers by vm.myCheers.collectAsStateWithLifecycle()
     val circleBusy by vm.circleBusy.collectAsStateWithLifecycle()
     val circleError by vm.circleError.collectAsStateWithLifecycle()
+    val arenaProfileLoaded by vm.arenaProfileLoaded.collectAsStateWithLifecycle()
+    val arenaProfile by vm.arenaProfile.collectAsStateWithLifecycle()
+    val arenaContacts by vm.arenaContacts.collectAsStateWithLifecycle()
+    val arenaEvents by vm.arenaEvents.collectAsStateWithLifecycle()
+    val arenaGlobalRoom by vm.arenaGlobalRoom.collectAsStateWithLifecycle()
+    val arenaDmRooms by vm.arenaDmRooms.collectAsStateWithLifecycle()
+    val activeArenaChatId by vm.activeArenaChatId.collectAsStateWithLifecycle()
+    val activeArenaRoomTitle by vm.activeArenaRoomTitle.collectAsStateWithLifecycle()
+    val activeArenaMemberUids by vm.activeArenaMemberUids.collectAsStateWithLifecycle()
+    val activeArenaMessages by vm.activeArenaMessages.collectAsStateWithLifecycle()
+    val arenaOutbox by vm.arenaOutbox.collectAsStateWithLifecycle()
+    val isDeviceOnline by vm.isDeviceOnline.collectAsStateWithLifecycle()
+    val arenaBusy by vm.arenaBusy.collectAsStateWithLifecycle()
     val myCircleRank = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember 0
         val idx = circleMembers.indexOfFirst { it.userId == uid }
@@ -362,7 +389,7 @@ private fun SmilesleepMainApp(
         }
     }
 
-    LaunchedEffect(pendingNavTarget) {
+    LaunchedEffect(pendingNavTarget, pendingArenaChatId) {
         if (!pendingNavTarget.isNullOrBlank()) {
             when (runCatching { NotificationTarget.valueOf(pendingNavTarget) }.getOrNull()) {
                 NotificationTarget.SETTINGS -> currentTab = AppDestination.SETTINGS
@@ -386,6 +413,12 @@ private fun SmilesleepMainApp(
                 }
                 NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
                 NotificationTarget.COMMUNITY -> showSleepCircle = true
+                NotificationTarget.CHAT_ARENA -> {
+                    currentTab = AppDestination.ARENA
+                    if (!pendingArenaChatId.isNullOrBlank()) {
+                        vm.openArenaChatFromNotification(pendingArenaChatId)
+                    }
+                }
                 NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
@@ -477,8 +510,9 @@ private fun SmilesleepMainApp(
         PermissionHelper.requestIgnoreBatteryOptimizations(context)
     }
 
-    // Back handler returns secondary tabs cleanly to Home
-    if (currentTab != AppDestination.HOME) {
+    // Back handler returns cleanly from Arena chat -> Arena hub -> Home
+    val inArenaConversation = currentTab == AppDestination.ARENA && activeArenaChatId != null
+    if (currentTab != AppDestination.HOME && !inArenaConversation) {
         BackHandler { currentTab = AppDestination.HOME }
     }
 
@@ -501,7 +535,7 @@ private fun SmilesleepMainApp(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && !inArenaConversation) {
                         Column {
                             AnimatedVisibility(
                                 visible = playback.isPlaying && mediaVolumePercent <= 15 && !dismissLowVolBanner,
@@ -524,6 +558,7 @@ private fun SmilesleepMainApp(
                                 current = currentTab,
                                 hasPermissionAlert = !permissions.allCriticalReady,
                                 hasEnabledAlarm = nextAlarm != null,
+                                hasArenaAlert = arenaOutbox.isNotEmpty(),
                                 onNavigate = { currentTab = it },
                             )
                         }
@@ -535,7 +570,7 @@ private fun SmilesleepMainApp(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (useRail) {
+                    if (useRail && !inArenaConversation) {
                         SmilesleepNavRail(
                             current = currentTab,
                             hasPermissionAlert = !permissions.allCriticalReady,
@@ -636,6 +671,67 @@ private fun SmilesleepMainApp(
                                 },
                                 onToggleStoryBookmark = vm::toggleStoryBookmark,
                                 onSubmitRecommendation = vm::submitRecommendation,
+                            )
+
+                            AppDestination.ARENA -> ChatArenaScreen(
+                                isSignedIn = currentUser != null,
+                                myUid = currentUser?.uid,
+                                myDisplayName = currentUser?.displayName ?: prefs.userDisplayName,
+                                isProActive = entitlement.isProActive(),
+                                profileLoaded = arenaProfileLoaded,
+                                myProfile = arenaProfile,
+                                contacts = arenaContacts,
+                                events = arenaEvents,
+                                globalRoom = arenaGlobalRoom,
+                                dmRooms = arenaDmRooms,
+                                activeChatId = activeArenaChatId,
+                                activeRoomTitle = activeArenaRoomTitle,
+                                activeMemberUids = activeArenaMemberUids,
+                                activeMessages = activeArenaMessages,
+                                outbox = arenaOutbox,
+                                wallpaperId = prefs.arenaWallpaperId,
+                                isOnline = isDeviceOnline,
+                                isBusy = arenaBusy,
+                                onSignInClick = onSignInClick,
+                                onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                                onSaveProfile = vm::saveMyArenaProfile,
+                                onFindMember = vm::findArenaMember,
+                                onLoadPeerProfile = vm::loadPeerArenaProfile,
+                                onSaveContactNickname = vm::saveArenaContactNickname,
+                                onDeleteContact = vm::deleteArenaContact,
+                                onOpenChat = vm::openArenaChat,
+                                onOpenDmWithProfile = vm::openDmWithProfile,
+                                onCloseChat = vm::closeActiveArenaChat,
+                                onSendText = { text, replyTo ->
+                                    vm.sendArenaMessage(text = text, replyTo = replyTo)
+                                },
+                                onSendChallenge = { title, reward ->
+                                    vm.sendArenaMessage(
+                                        text = "Sleep Challenge: $title ($reward)",
+                                        challengeTitle = title,
+                                        challengeReward = reward,
+                                    )
+                                },
+                                onEditMessage = { msgId, newText ->
+                                    activeArenaChatId?.let { cid -> vm.editArenaMessage(cid, msgId, newText) }
+                                },
+                                onToggleReaction = { msg, emoji ->
+                                    activeArenaChatId?.let { cid -> vm.toggleArenaReaction(cid, msg, emoji) }
+                                },
+                                onDeleteForMe = { msgId ->
+                                    activeArenaChatId?.let { cid -> vm.deleteArenaMessageForMe(cid, msgId) }
+                                },
+                                onDeleteForEveryone = { msgId ->
+                                    activeArenaChatId?.let { cid -> vm.deleteArenaMessageForEveryone(cid, msgId) }
+                                },
+                                onAcceptChallenge = { msg ->
+                                    activeArenaChatId?.let { cid -> vm.acceptArenaChallenge(cid, msg) }
+                                },
+                                onCompleteChallenge = { msg ->
+                                    activeArenaChatId?.let { cid -> vm.completeArenaChallenge(cid, msg) }
+                                },
+                                onSelectWallpaper = { style -> vm.setArenaWallpaperId(style.id) },
+                                onShowMessage = vm::showMessage,
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -899,6 +995,7 @@ private fun SmilesleepMainApp(
                             }
                             NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
                             NotificationTarget.COMMUNITY -> showSleepCircle = true
+                            NotificationTarget.CHAT_ARENA -> currentTab = AppDestination.ARENA
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
@@ -1032,6 +1129,7 @@ private fun SmilesleepMainApp(
                     allRecommendations = allRecommendations,
                     allBugReports = allBugReports,
                     allCreditOrders = allCreditOrders,
+                    arenaEvents = arenaEvents,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -1054,6 +1152,8 @@ private fun SmilesleepMainApp(
                     onApproveCreditOrder = { order -> vm.adminApproveCreditOrder(order) },
                     onDeclineCreditOrder = { order -> vm.adminDeclineCreditOrder(order) },
                     onDeleteCreditOrder = vm::adminDeleteCreditOrder,
+                    onPublishArenaEvent = vm::adminPublishArenaEvent,
+                    onDeleteArenaEvent = vm::adminDeleteArenaEvent,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },
@@ -1181,6 +1281,13 @@ private fun SmilesleepMainApp(
                 onSignInClick = onSignInClick,
                 onStatusMessage = vm::showMessage,
                 onDismiss = vm::dismissSubscriptionSheet,
+            )
+        }
+
+        celebrationEvent?.let { evt ->
+            CelebrationPopupDialog(
+                event = evt,
+                onDismiss = vm::dismissCelebration,
             )
         }
     }

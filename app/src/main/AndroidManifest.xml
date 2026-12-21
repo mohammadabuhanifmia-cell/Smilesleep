@@ -111,6 +111,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".arena.ArenaNotificationReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".alarm.BootReceiver"
             android:enabled="true"
             android:exported="true">

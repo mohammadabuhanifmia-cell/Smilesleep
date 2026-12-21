@@ -64,6 +64,8 @@ data class UserPreferences(
     val paymentMethodLabel: String = "",
     val proPaletteId: String = AppColorPalette.OCEAN_BLUE.id,
     val notifiedApprovedCreditOrderIds: Set<String> = emptySet(),
+    val arenaWallpaperId: String = ArenaWallpaperStyle.CALM_SKY.id,
+    val notifiedArenaMsgIds: Set<String> = emptySet(),
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -127,6 +129,8 @@ class PreferencesStore(private val context: Context) {
         val PAYMENT_METHOD_LABEL = stringPreferencesKey("sub_payment_method")
         val PRO_PALETTE_ID = stringPreferencesKey("pro_palette_id")
         val NOTIFIED_CREDIT_ORDER_IDS = stringPreferencesKey("notified_credit_order_ids")
+        val ARENA_WALLPAPER_ID = stringPreferencesKey("arena_wallpaper_id")
+        val NOTIFIED_ARENA_MSG_IDS = stringPreferencesKey("notified_arena_msg_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -207,6 +211,12 @@ class PreferencesStore(private val context: Context) {
             paymentMethodLabel = prefs[Keys.PAYMENT_METHOD_LABEL] ?: "",
             proPaletteId = prefs[Keys.PRO_PALETTE_ID] ?: AppColorPalette.OCEAN_BLUE.id,
             notifiedApprovedCreditOrderIds = prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            arenaWallpaperId = prefs[Keys.ARENA_WALLPAPER_ID] ?: ArenaWallpaperStyle.CALM_SKY.id,
+            notifiedArenaMsgIds = prefs[Keys.NOTIFIED_ARENA_MSG_IDS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
@@ -435,4 +445,21 @@ class PreferencesStore(private val context: Context) {
             prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS] = current.toList().takeLast(100).joinToString(",")
         }
     }
+
+    suspend fun setArenaWallpaperId(wallpaperId: String) {
+        context.dataStore.edit { it[Keys.ARENA_WALLPAPER_ID] = ArenaWallpaperStyle.byId(wallpaperId).id }
+    }
+
+    suspend fun markArenaMsgNotified(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_ARENA_MSG_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.NOTIFIED_ARENA_MSG_IDS] = current.toList().takeLast(120).joinToString(",")
+        }
+    }
 }
+

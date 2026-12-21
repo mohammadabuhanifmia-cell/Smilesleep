@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
@@ -139,6 +141,7 @@ enum class AppDestination(
 ) {
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     EXPLORE("explore", "Explore", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    ARENA("arena", "Arena", Icons.Rounded.Forum, Icons.Outlined.Forum),
     LIBRARY("library", "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
     ALARMS("alarms", "Alarms", Icons.Rounded.Alarm, Icons.Outlined.Alarm),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
@@ -1017,6 +1020,7 @@ fun SmilesleepBottomBar(
     current: AppDestination,
     hasPermissionAlert: Boolean,
     hasEnabledAlarm: Boolean,
+    hasArenaAlert: Boolean = false,
     onNavigate: (AppDestination) -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -1029,7 +1033,8 @@ fun SmilesleepBottomBar(
             AppDestination.entries.forEach { dest ->
                 val selected = dest == current
                 val showDot = (dest == AppDestination.SETTINGS && hasPermissionAlert) ||
-                    (dest == AppDestination.ALARMS && hasEnabledAlarm)
+                    (dest == AppDestination.ALARMS && hasEnabledAlarm) ||
+                    (dest == AppDestination.ARENA && hasArenaAlert)
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onNavigate(dest) },
@@ -1039,7 +1044,7 @@ fun SmilesleepBottomBar(
                             Icon(
                                 imageVector = if (selected) dest.activeIcon else dest.inactiveIcon,
                                 contentDescription = dest.label,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                             if (showDot) {
                                 Box(
@@ -1059,9 +1064,12 @@ fun SmilesleepBottomBar(
                         Text(
                             text = dest.label,
                             style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(

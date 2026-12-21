@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.data.firebase.FirestoreArenaRepository
 import com.example.data.firebase.FirestoreExploreRepository
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
@@ -14,6 +15,7 @@ class SmilesleepRepository(
     private val ytService: YouTubeMetadataService,
     private val downloadManager: AudioDownloadManager,
     val cloudExplore: FirestoreExploreRepository,
+    val cloudArena: FirestoreArenaRepository,
 ) {
     val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
     val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
@@ -23,6 +25,7 @@ class SmilesleepRepository(
     val unreadNotificationsCountFlow: Flow<Int> = db.notificationDao().observeUnreadCount()
     val aiTasksFlow: Flow<List<ScheduledAiTaskEntity>> = db.scheduledAiTaskDao().observeAll()
     val aiMessagesFlow: Flow<List<AiChatMessageEntity>> = db.aiChatMessageDao().observeAll()
+    val arenaOutboxFlow: Flow<List<ArenaOutboxEntity>> = db.arenaOutboxDao().observeAllPending()
     val preferencesFlow: Flow<UserPreferences> = preferencesStore.preferencesFlow
     val downloadStateFlow: StateFlow<DownloadState> = downloadManager.state
 
@@ -403,6 +406,9 @@ class SmilesleepRepository(
     fun observeSubscription(userId: String): Flow<Result<UserEntitlement?>> =
         cloudExplore.observeSubscription(userId)
 
+    suspend fun fetchSubscriptionOnce(userId: String): Result<UserEntitlement?> =
+        cloudExplore.fetchSubscriptionOnce(userId)
+
     suspend fun saveLocalEntitlement(entitlement: UserEntitlement) =
         preferencesStore.saveEntitlement(entitlement)
 
@@ -435,7 +441,7 @@ class SmilesleepRepository(
         transactionRef = transactionRef,
     )
 
-    suspend fun adminApproveCreditOrder(order: CreditTopUpOrder, adminMessage: String?): Result<Unit> =
+    suspend fun adminApproveCreditOrder(order: CreditTopUpOrder, adminMessage: String?): Result<Int> =
         cloudExplore.adminApproveCreditOrder(order, adminMessage)
 
     suspend fun adminDeclineCreditOrder(orderId: String, adminMessage: String?): Result<Unit> =
@@ -443,4 +449,60 @@ class SmilesleepRepository(
 
     suspend fun deleteCreditOrder(orderId: String): Result<Unit> =
         cloudExplore.deleteCreditOrder(orderId)
+
+    // --- Chat Arena & Offline Message Queue ---
+    suspend fun enqueueArenaOutbox(item: ArenaOutboxEntity) = db.arenaOutboxDao().insert(item)
+    suspend fun removeArenaOutbox(id: String) = db.arenaOutboxDao().deleteById(id)
+    suspend fun getAllArenaOutbox(): List<ArenaOutboxEntity> = db.arenaOutboxDao().getAllPendingOnce()
+
+    suspend fun setArenaWallpaperId(wallpaperId: String) = preferencesStore.setArenaWallpaperId(wallpaperId)
+    suspend fun markArenaMsgNotified(msgId: String) = preferencesStore.markArenaMsgNotified(msgId)
+
+    fun observeMyArenaProfile(userId: String) = cloudArena.observeMyArenaProfile(userId)
+    suspend fun getArenaProfile(userId: String) = cloudArena.getArenaProfile(userId)
+    suspend fun isArenaHandleAvailable(handle: String, myUid: String) = cloudArena.isHandleAvailableForMe(handle, myUid)
+    suspend fun saveMyArenaProfile(
+        handle: String,
+        displayName: String,
+        phoneNumber: String,
+        birthDate: String,
+        bio: String,
+        avatarBase64: String?,
+        isPro: Boolean,
+        proRingStyle: String,
+        proAnimStyle: String,
+        bubbleTintId: String,
+    ) = cloudArena.saveMyArenaProfile(
+        handleRaw = handle,
+        displayName = displayName,
+        phoneRaw = phoneNumber,
+        birthDate = birthDate,
+        bio = bio,
+        avatarBase64 = avatarBase64,
+        isPro = isPro,
+        proRingStyle = proRingStyle,
+        proAnimStyle = proAnimStyle,
+        bubbleTintId = bubbleTintId,
+    )
+
+    suspend fun findArenaMemberByPhoneOrHandle(query: String) = cloudArena.findMemberByPhoneOrHandle(query)
+    fun observeMyArenaContacts(userId: String) = cloudArena.observeMyContacts(userId)
+    suspend fun saveArenaContactWithNickname(profile: ArenaUserProfile, nickname: String) =
+        cloudArena.saveContactWithNickname(profile, nickname)
+    suspend fun deleteArenaContact(contactUid: String) = cloudArena.deleteContact(contactUid)
+
+    fun observeArenaEvents() = cloudArena.observeArenaEvents()
+    suspend fun publishArenaEvent(
+        title: String,
+        subtitle: String,
+        category: String,
+        rewardLabel: String,
+        coverImageUrl: String?,
+    ) = cloudArena.publishArenaEvent(title, subtitle, category, rewardLabel, coverImageUrl)
+    suspend fun deleteArenaEvent(eventId: String) = cloudArena.deleteArenaEvent(eventId)
+
+    fun observeMyArenaDmRooms(userId: String) = cloudArena.observeMyDmRooms(userId)
+    fun observeGlobalArenaRoom() = cloudArena.observeGlobalRoom()
+    fun observeArenaMessages(chatId: String, currentUid: String) = cloudArena.observeChatMessages(chatId, currentUid)
 }
+

@@ -1,0 +1,1229 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.ArenaChatRoom
+import com.example.data.ArenaContact
+import com.example.data.ArenaEventBanner
+import com.example.data.ArenaMessage
+import com.example.data.ArenaOutboxEntity
+import com.example.data.ArenaUserProfile
+import com.example.data.ArenaWallpaperStyle
+import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
+import com.example.ui.components.ArenaAvatar
+import com.example.ui.components.ArenaProBadgePill
+import com.example.ui.components.ArenaProfileSetupDialog
+import com.example.ui.components.ArenaWallpaperPickerDialog
+import com.example.ui.theme.SmileTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val ARENA_CHALLENGE_PRESETS = listOf(
+    Triple("7-Night 10:30 PM Sleep", "Wind down with rain or Quran calm audio before 10:30 PM.", "+35 XP"),
+    Triple("Fajr & Peace Streak", "Wake up calmly at Fajr with Adhan alarm and breathing.", "+35 XP"),
+    Triple("Screen-Free Bedtime", "Lock your screen 30 minutes early and let sleep sounds guide you.", "+35 XP"),
+)
+
+@Composable
+fun ChatArenaScreen(
+    isSignedIn: Boolean,
+    myUid: String?,
+    myDisplayName: String,
+    isProActive: Boolean,
+    profileLoaded: Boolean,
+    myProfile: ArenaUserProfile?,
+    contacts: List<ArenaContact>,
+    events: List<ArenaEventBanner>,
+    globalRoom: ArenaChatRoom?,
+    dmRooms: List<ArenaChatRoom>,
+    activeChatId: String?,
+    activeRoomTitle: String,
+    activeMemberUids: List<String>,
+    activeMessages: List<ArenaMessage>,
+    outbox: List<ArenaOutboxEntity>,
+    wallpaperId: String,
+    isOnline: Boolean,
+    isBusy: Boolean,
+    onSignInClick: () -> Unit,
+    onOpenSubscription: () -> Unit,
+    onSaveProfile: (
+        handle: String,
+        displayName: String,
+        phoneNumber: String,
+        birthDate: String,
+        bio: String,
+        avatarBase64: String?,
+        proRingStyle: String,
+        proAnimStyle: String,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit,
+    onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
+    onLoadPeerProfile: (String, (ArenaUserProfile?) -> Unit) -> Unit,
+    onSaveContactNickname: (ArenaUserProfile, String, (Boolean, String) -> Unit) -> Unit,
+    onDeleteContact: (String) -> Unit,
+    onOpenChat: (chatId: String, title: String, memberUids: List<String>) -> Unit,
+    onOpenDmWithProfile: (ArenaUserProfile) -> Unit,
+    onCloseChat: () -> Unit,
+    onSendText: (text: String, replyTo: ArenaMessage?) -> Unit,
+    onSendChallenge: (title: String, reward: String) -> Unit,
+    onEditMessage: (messageId: String, newText: String) -> Unit,
+    onToggleReaction: (ArenaMessage, String) -> Unit,
+    onDeleteForMe: (messageId: String) -> Unit,
+    onDeleteForEveryone: (messageId: String) -> Unit,
+    onAcceptChallenge: (ArenaMessage) -> Unit,
+    onCompleteChallenge: (ArenaMessage) -> Unit,
+    onSelectWallpaper: (ArenaWallpaperStyle) -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var subTab by remember { mutableIntStateOf(0) } // 0=Chats, 1=Challenges, 2=Contacts
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showAddContactDialog by remember { mutableStateOf(false) }
+    var showWallpaperDialog by remember { mutableStateOf(false) }
+    var inspectPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
+    var activeChatPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
+
+    // Fetch live peer profile whenever entering a 1-on-1 DM room
+    LaunchedEffect(activeChatId, activeMemberUids, myUid) {
+        val peerUid = activeMemberUids.firstOrNull { it != myUid }
+        if (activeChatId != null && activeChatId != GLOBAL_SLEEP_ARENA_CHAT_ID && peerUid != null) {
+            onLoadPeerProfile(peerUid) { loaded ->
+                activeChatPeerProfile = loaded
+            }
+        } else {
+            activeChatPeerProfile = null
+        }
+    }
+
+    // Active Full-Screen Conversation View
+    if (isSignedIn && myUid != null && activeChatId != null && myProfile != null) {
+        val resolvedTitle = remember(activeRoomTitle, activeChatPeerProfile, contacts) {
+            val contactNick = activeChatPeerProfile?.userId?.let { cid ->
+                contacts.firstOrNull { it.contactUid == cid }?.preferredName
+            }
+            contactNick ?: activeChatPeerProfile?.displayName ?: activeRoomTitle
+        }
+        ArenaConversationScreen(
+            chatId = activeChatId,
+            roomTitle = resolvedTitle,
+            peerProfile = activeChatPeerProfile,
+            myUid = myUid,
+            messages = activeMessages,
+            wallpaperId = wallpaperId,
+            isProActive = isProActive,
+            isOnline = isOnline,
+            onBack = onCloseChat,
+            onOpenPeerProfile = { targetUid ->
+                onLoadPeerProfile(targetUid) { loaded ->
+                    if (loaded != null) inspectPeerProfile = loaded
+                }
+            },
+            onSendText = onSendText,
+            onSendChallenge = onSendChallenge,
+            onEditMessage = onEditMessage,
+            onToggleReaction = onToggleReaction,
+            onDeleteForMe = onDeleteForMe,
+            onDeleteForEveryone = onDeleteForEveryone,
+            onAcceptChallenge = onAcceptChallenge,
+            onCompleteChallenge = onCompleteChallenge,
+            onSelectWallpaper = onSelectWallpaper,
+            onCopyFeedback = onShowMessage,
+        )
+    } else {
+        // Main Uncrowded Chat Arena Hub
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (!isSignedIn || myUid == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(1.dp, smile.divider),
+                        modifier = Modifier.widthIn(max = 420.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_arena_hero),
+                                contentDescription = "Chat Arena illustration",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(RoundedCornerShape(18.dp)),
+                            )
+                            Text(
+                                text = "Welcome to Chat Arena",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "Sign in with Google to create your @username, add friends by phone number, join events, and send calm sleep challenges.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Button(
+                                onClick = onSignInClick,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) {
+                                Text("Sign In to Join Arena", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp)
+                        .testTag("chat_arena_hub"),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Clean Header Bar
+                    item(key = "arena_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Chat Arena",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    if (!isOnline) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = smile.amberSoft,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = smile.amberIcon, modifier = Modifier.size(13.dp))
+                                                Text("Offline", style = MaterialTheme.typography.labelSmall, color = smile.amberIcon)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (myProfile != null) {
+                                        "@${myProfile.handle} • Safe Sleep Space"
+                                    } else {
+                                        "Safe & Calm Community Space"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { showWallpaperDialog = true },
+                                modifier = Modifier.testTag("arena_hub_wallpaper_button"),
+                            ) {
+                                Icon(Icons.Rounded.Palette, contentDescription = "Wallpaper", tint = primary)
+                            }
+
+                            IconButton(
+                                onClick = { showAddContactDialog = true },
+                                modifier = Modifier.testTag("arena_hub_add_contact"),
+                            ) {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = "Add contact by phone", tint = primary)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { showProfileDialog = true }
+                                    .testTag("arena_hub_profile_button"),
+                            ) {
+                                ArenaAvatar(
+                                    displayName = myProfile?.displayName ?: myDisplayName,
+                                    avatarBase64 = myProfile?.avatarBase64,
+                                    isPro = isProActive,
+                                    ringStyleId = myProfile?.proRingStyle ?: "classic",
+                                    animStyleId = myProfile?.proAnimStyle ?: "none",
+                                    size = 42.dp,
+                                )
+                            }
+                        }
+                    }
+
+                    // Mandatory First-Time Profile Banner (if missing or loading)
+                    if (!profileLoaded) {
+                        item(key = "profile_loading") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(color = primary)
+                            }
+                        }
+                    } else if (myProfile == null) {
+                        item(key = "complete_profile_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = smile.blueSoft,
+                                border = BorderStroke(1.2.dp, primary.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "Complete Your Arena Profile",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "Add your unique @username, phone number, birth date 📅, and cropped photo before chatting.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(
+                                        onClick = { showProfileDialog = true },
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    ) {
+                                        Text("Set Up Arena Profile", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Illustrated Admin Event Banners Carousel
+                    item(key = "events_carousel") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "ARENA EVENTS & SPOTLIGHT",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.7.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (outbox.isNotEmpty()) {
+                                    Text(
+                                        text = "${outbox.size} queued offline",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = smile.amberIcon,
+                                    )
+                                }
+                            }
+
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (events.isEmpty()) {
+                                    item(key = "default_hero_banner") {
+                                        ArenaEventCard(
+                                            title = "Nightly Calm Sanctuary",
+                                            subtitle = "Join gentle sleep challenges, share encouragement, and unwind together.",
+                                            category = "Sleep Challenge",
+                                            rewardLabel = "+35 XP",
+                                            coverImageUrl = null,
+                                            fallbackRes = R.drawable.img_arena_hero,
+                                            onClick = {
+                                                if (myProfile == null) showProfileDialog = true
+                                                else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    items(events, key = { it.id }) { ev ->
+                                        ArenaEventCard(
+                                            title = ev.title,
+                                            subtitle = ev.subtitle,
+                                            category = ev.category,
+                                            rewardLabel = ev.rewardLabel,
+                                            coverImageUrl = ev.coverImageUrl,
+                                            fallbackRes = R.drawable.img_arena_hero,
+                                            onClick = {
+                                                if (myProfile == null) showProfileDialog = true
+                                                else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3 Clean Pill Sub-Tabs
+                    item(key = "arena_subtabs") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("Chats", "Challenges", "Contacts").forEachIndexed { index, label ->
+                                val selected = subTab == index
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) primary else smile.mutedPill,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { subTab = index }
+                                        .testTag("arena_subtab_${label.lowercase()}"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    when (subTab) {
+                        0 -> {
+                            // Sleep Arena Global Lounge Card
+                            item(key = "global_lounge_card") {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = smile.cardSurface,
+                                    border = BorderStroke(1.2.dp, primary.copy(alpha = 0.28f)),
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            if (myProfile == null) showProfileDialog = true
+                                            else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                        }
+                                        .testTag("arena_global_lounge_card"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(CircleShape)
+                                                .background(smile.blueSoft),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.Forum, contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Sleep Arena Lounge",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                )
+                                                Surface(shape = RoundedCornerShape(50), color = smile.blueSoft) {
+                                                    Text(
+                                                        text = "LIVE",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                                                        color = primary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = globalRoom?.lastMessageText?.takeIf { it.isNotBlank() }
+                                                    ?.let { "${globalRoom.lastMessageSenderName}: $it" }
+                                                    ?: "Tap to chat with everyone in Smilesleep",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 1-on-1 Direct Message Rooms
+                            val privateRooms = dmRooms.filter { !it.isGlobal && it.id != GLOBAL_SLEEP_ARENA_CHAT_ID }
+                            if (privateRooms.isEmpty()) {
+                                item(key = "empty_dms_hint") {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.mutedPill.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = primary)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Add a Friend by Phone",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                )
+                                                Text(
+                                                    text = "Search friends by their phone number or @handle to start a private chat.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            TextButton(onClick = { showAddContactDialog = true }) {
+                                                Text("Add", maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(privateRooms, key = { it.id }) { room ->
+                                    val peerUid = room.memberUids.firstOrNull { it != myUid }
+                                    val contact = peerUid?.let { uid -> contacts.firstOrNull { it.contactUid == uid } }
+                                    val label = contact?.preferredName ?: room.lastMessageSenderName.ifBlank { room.title }
+                                    val timeStr = remember(room.lastMessageAtMs) {
+                                        if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.cardSurface,
+                                        border = BorderStroke(1.dp, smile.divider),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                if (myProfile == null) showProfileDialog = true
+                                                else onOpenChat(room.id, label, room.memberUids)
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ArenaAvatar(
+                                                displayName = label,
+                                                avatarBase64 = contact?.avatarBase64,
+                                                isPro = contact?.isPro == true,
+                                                ringStyleId = contact?.proRingStyle ?: "classic",
+                                                animStyleId = contact?.proAnimStyle ?: "none",
+                                                size = 48.dp,
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
+                                                    if (contact?.isPro == true) {
+                                                        Spacer(Modifier.width(6.dp))
+                                                        ArenaProBadgePill(compact = true)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = room.lastMessageText.ifBlank { "Open conversation" },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Text(
+                                                text = timeStr,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        1 -> {
+                            item(key = "challenges_hero") {
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = smile.cardSurface,
+                                    border = BorderStroke(1.dp, smile.divider),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    Column {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.img_arena_challenge),
+                                            contentDescription = "Sleep Challenges",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp),
+                                        )
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Text(
+                                                text = "Friendly Sleep Challenges",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            )
+                                            Text(
+                                                text = "Launch a calm sleep challenge into the Arena Lounge and earn +35 XP together.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            items(ARENA_CHALLENGE_PRESETS, key = { it.first }) { (title, desc, reward) ->
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = smile.cardSurface,
+                                    border = BorderStroke(1.dp, smile.divider),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(smile.amberSoft),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = smile.amberIcon)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = {
+                                                if (myProfile == null) {
+                                                    showProfileDialog = true
+                                                } else {
+                                                    onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                                    onSendChallenge(title, reward)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                            modifier = Modifier.height(42.dp),
+                                        ) {
+                                            Text("Start", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            item(key = "add_by_phone_cta") {
+                                Button(
+                                    onClick = { showAddContactDialog = true },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .height(48.dp)
+                                        .testTag("arena_contacts_add_button"),
+                                ) {
+                                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add Contact by Phone Number", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+
+                            if (contacts.isEmpty()) {
+                                item(key = "contacts_empty") {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.mutedPill.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                    ) {
+                                        Text(
+                                            text = "No saved contacts yet. Tap above to add a friend by their phone number or @username and give them a custom nickname!",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(18.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(contacts, key = { it.contactUid }) { contact ->
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.cardSurface,
+                                        border = BorderStroke(1.dp, smile.divider),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                onLoadPeerProfile(contact.contactUid) { loaded ->
+                                                    if (loaded != null) {
+                                                        inspectPeerProfile = loaded
+                                                    } else {
+                                                        onShowMessage("Could not load @${contact.handle} profile right now.")
+                                                    }
+                                                }
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ArenaAvatar(
+                                                displayName = contact.preferredName,
+                                                avatarBase64 = contact.avatarBase64,
+                                                isPro = contact.isPro,
+                                                ringStyleId = contact.proRingStyle,
+                                                animStyleId = contact.proAnimStyle,
+                                                size = 48.dp,
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = contact.preferredName,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (contact.isPro) {
+                                                        ArenaProBadgePill(compact = true)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "@${contact.handle} • ${contact.phoneNumber}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    onLoadPeerProfile(contact.contactUid) { loaded ->
+                                                        if (loaded != null) {
+                                                            onOpenDmWithProfile(loaded)
+                                                        }
+                                                    }
+                                                },
+                                            ) {
+                                                Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Message", tint = primary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showProfileDialog) {
+        ArenaProfileSetupDialog(
+            existingProfile = myProfile,
+            defaultDisplayName = myDisplayName,
+            isProActive = isProActive,
+            isBusy = isBusy,
+            isMandatoryFirstSetup = myProfile == null,
+            onOpenSubscription = onOpenSubscription,
+            onSaveProfile = onSaveProfile,
+            onDismiss = { showProfileDialog = false },
+        )
+    }
+
+    if (showAddContactDialog) {
+        AddArenaContactDialog(
+            isBusy = isBusy,
+            onFindMember = onFindMember,
+            onSaveContact = { profile, nickname ->
+                onSaveContactNickname(profile, nickname) { ok, _ ->
+                    if (ok) {
+                        showAddContactDialog = false
+                        onOpenDmWithProfile(profile)
+                    }
+                }
+            },
+            onDismiss = { showAddContactDialog = false },
+        )
+    }
+
+    inspectPeerProfile?.let { peer ->
+        val savedNick = contacts.firstOrNull { it.contactUid == peer.userId }?.nickname.orEmpty()
+        ArenaPeerProfileDialog(
+            peer = peer,
+            initialNickname = savedNick,
+            isMe = peer.userId == myUid,
+            onSaveNickname = { nick ->
+                onSaveContactNickname(peer, nick) { ok, _ ->
+                    if (ok) inspectPeerProfile = null
+                }
+            },
+            onDeleteContact = if (savedNick.isNotBlank()) {
+                {
+                    onDeleteContact(peer.userId)
+                    inspectPeerProfile = null
+                }
+            } else null,
+            onStartChat = {
+                inspectPeerProfile = null
+                onOpenDmWithProfile(peer)
+            },
+            onDismiss = { inspectPeerProfile = null },
+        )
+    }
+
+    if (showWallpaperDialog) {
+        ArenaWallpaperPickerDialog(
+            selectedWallpaperId = wallpaperId,
+            isProActive = isProActive,
+            onSelectWallpaper = onSelectWallpaper,
+            onDismiss = { showWallpaperDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun ArenaEventCard(
+    title: String,
+    subtitle: String,
+    category: String,
+    rewardLabel: String,
+    coverImageUrl: String?,
+    fallbackRes: Int,
+    onClick: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = smile.cardSurface,
+        border = BorderStroke(1.dp, smile.divider),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .width(292.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable { onClick() },
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp),
+            ) {
+                if (!coverImageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = coverImageUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = fallbackRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.56f)),
+                            ),
+                        ),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(shape = RoundedCornerShape(50), color = Color(0xCC0F172A)) {
+                        Text(
+                            text = category,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = Color(0xFFD97706)) {
+                        Text(
+                            text = rewardLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddArenaContactDialog(
+    isBusy: Boolean,
+    onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
+    onSaveContact: (ArenaUserProfile, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    var query by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
+    var foundProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Contact", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter a friend's phone number or @username:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Phone or @username") },
+                    placeholder = { Text("+8801338602917 or @hanif") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("arena_find_contact_input"),
+                )
+                Button(
+                    onClick = {
+                        statusText = null
+                        foundProfile = null
+                        onFindMember(query) { res ->
+                            res.onSuccess { p ->
+                                foundProfile = p
+                                if (p == null) {
+                                    statusText = "No Chat Arena member matched that number or @username yet."
+                                } else {
+                                    nickname = p.displayName
+                                }
+                            }.onFailure { err ->
+                                statusText = err.message ?: "Search failed."
+                            }
+                        }
+                    },
+                    enabled = !isBusy && query.isNotBlank(),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Find Friend", maxLines = 1, softWrap = false)
+                }
+
+                if (!statusText.isNullOrBlank()) {
+                    Text(statusText!!, style = MaterialTheme.typography.bodySmall, color = smile.coralIcon)
+                }
+
+                foundProfile?.let { p ->
+                    HorizontalDivider(color = smile.divider)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ArenaAvatar(
+                            displayName = p.displayName,
+                            avatarBase64 = p.avatarBase64,
+                            isPro = p.isPro,
+                            ringStyleId = p.proRingStyle,
+                            animStyleId = p.proAnimStyle,
+                            size = 46.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(p.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                if (p.isPro) ArenaProBadgePill(compact = true)
+                            }
+                            Text("@${p.handle} • ${p.phoneNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = nickname,
+                        onValueChange = { nickname = it.take(60) },
+                        label = { Text("Custom Nickname (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (foundProfile != null) {
+                Button(onClick = { onSaveContact(foundProfile!!, nickname) }) {
+                    Text("Save & Chat", maxLines = 1, softWrap = false)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ArenaPeerProfileDialog(
+    peer: ArenaUserProfile,
+    initialNickname: String,
+    isMe: Boolean,
+    onSaveNickname: (String) -> Unit,
+    onDeleteContact: (() -> Unit)?,
+    onStartChat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    var nickname by remember(peer, initialNickname) { mutableStateOf(initialNickname) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ArenaAvatar(
+                    displayName = peer.displayName,
+                    avatarBase64 = peer.avatarBase64,
+                    isPro = peer.isPro,
+                    ringStyleId = peer.proRingStyle,
+                    animStyleId = peer.proAnimStyle,
+                    size = 78.dp,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = peer.displayName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    if (peer.isPro) ArenaProBadgePill()
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
+                ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber)
+                ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}")
+                if (peer.bio.isNotBlank()) {
+                    Text(
+                        text = peer.bio,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!isMe) {
+                    HorizontalDivider(color = smile.divider)
+                    OutlinedTextField(
+                        value = nickname,
+                        onValueChange = { nickname = it.take(60) },
+                        label = { Text("Set Custom Nickname") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSaveNickname(nickname) },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f).height(44.dp),
+                        ) {
+                            Text("Save Nickname", maxLines = 1, softWrap = false, fontSize = 12.sp)
+                        }
+                        if (onDeleteContact != null) {
+                            IconButton(onClick = onDeleteContact) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete contact", tint = smile.coralIcon)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!isMe) {
+                Button(onClick = onStartChat) {
+                    Text("Message", maxLines = 1, softWrap = false)
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        },
+        dismissButton = {
+            if (!isMe) TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun ProfileInfoLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+    }
+}

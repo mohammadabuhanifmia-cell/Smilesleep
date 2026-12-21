@@ -28,6 +28,15 @@ import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
+import com.example.data.ArenaChatRoom
+import com.example.data.ArenaContact
+import com.example.data.ArenaEventBanner
+import com.example.data.ArenaMessage
+import com.example.data.ArenaOutboxEntity
+import com.example.data.ArenaProAnimStyle
+import com.example.data.ArenaProRingStyle
+import com.example.data.ArenaUserProfile
+import com.example.data.ArenaWallpaperStyle
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.CREDIT_PACK_AMOUNT
@@ -35,6 +44,7 @@ import com.example.data.CreditTopUpOrder
 import com.example.data.DownloadState
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
+import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.LoopMode
 import com.example.data.MONTH_MILLIS
 import com.example.data.MixPresetEntity
@@ -42,6 +52,7 @@ import com.example.data.MusicRecommendation
 import com.example.data.NotificationTarget
 import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.R
+import com.example.arena.ArenaNotificationHelper
 import com.example.data.ScheduledAiTaskEntity
 import com.example.data.SleepCheer
 import com.example.data.SleepCircleMember
@@ -52,6 +63,7 @@ import com.example.data.TrackSourceType
 import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
+import com.example.data.dmChatIdFor
 import com.example.data.sleepLevelForXp
 import com.example.data.sleepLevelTitle
 import com.example.data.ai.AiToolAction
@@ -59,14 +71,20 @@ import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.ui.components.CelebrationEvent
 import com.example.util.AsrSchool
 import com.example.util.FormatUtils
 import com.example.util.SubscriptionPricingHelper
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.delay
 import com.example.ui.theme.ThemeMode
 import com.example.util.PermissionHelper
@@ -90,6 +108,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class RingtoneOption(
     val uri: String,
@@ -225,6 +245,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _subscriptionPromptReason = MutableStateFlow<String?>(null)
     val subscriptionPromptReason: StateFlow<String?> = _subscriptionPromptReason.asStateFlow()
 
+    private val _celebrationEvent = MutableStateFlow<CelebrationEvent?>(null)
+    val celebrationEvent: StateFlow<CelebrationEvent?> = _celebrationEvent.asStateFlow()
+
     val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -256,8 +279,107 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var subscriptionListenerJob: Job? = null
     private var circleListenerJob: Job? = null
     private var cheersListenerJob: Job? = null
+    private var arenaProfileListenerJob: Job? = null
+    private var arenaContactsListenerJob: Job? = null
+    private var arenaEventsListenerJob: Job? = null
+    private var arenaDmRoomsListenerJob: Job? = null
+    private var arenaGlobalRoomListenerJob: Job? = null
+    private var arenaMessagesListenerJob: Job? = null
     private var activeCloudUid: String? = null
     private var lastManualDowngradeMs: Long = 0L
+    private var lastLocalCreditConsumeMs: Long = 0L
+
+    private val arenaOutboxMutex = Mutex()
+    private val connectivityManager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private var networkCallbackRegistered = false
+    private val arenaNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _isDeviceOnline.value = true
+            viewModelScope.launch { flushArenaOutbox() }
+        }
+
+        override fun onLost(network: Network) {
+            _isDeviceOnline.value = checkCurrentOnlineState()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            _isDeviceOnline.value = online
+            if (online) {
+                viewModelScope.launch { flushArenaOutbox() }
+            }
+        }
+    }
+
+    private fun checkCurrentOnlineState(): Boolean {
+        val cm = connectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private val _isDeviceOnline = MutableStateFlow(checkCurrentOnlineState())
+    val isDeviceOnline: StateFlow<Boolean> = _isDeviceOnline.asStateFlow()
+
+    private val _arenaProfileLoaded = MutableStateFlow(false)
+    val arenaProfileLoaded: StateFlow<Boolean> = _arenaProfileLoaded.asStateFlow()
+
+    private val _arenaProfile = MutableStateFlow<ArenaUserProfile?>(null)
+    val arenaProfile: StateFlow<ArenaUserProfile?> = _arenaProfile.asStateFlow()
+
+    private val _arenaContacts = MutableStateFlow<List<ArenaContact>>(emptyList())
+    val arenaContacts: StateFlow<List<ArenaContact>> = _arenaContacts.asStateFlow()
+
+    private val _arenaEvents = MutableStateFlow<List<ArenaEventBanner>>(emptyList())
+    val arenaEvents: StateFlow<List<ArenaEventBanner>> = _arenaEvents.asStateFlow()
+
+    private val _arenaDmRooms = MutableStateFlow<List<ArenaChatRoom>>(emptyList())
+    val arenaDmRooms: StateFlow<List<ArenaChatRoom>> = _arenaDmRooms.asStateFlow()
+
+    private val _arenaGlobalRoom = MutableStateFlow<ArenaChatRoom?>(null)
+    val arenaGlobalRoom: StateFlow<ArenaChatRoom?> = _arenaGlobalRoom.asStateFlow()
+
+    private val _activeArenaChatId = MutableStateFlow<String?>(null)
+    val activeArenaChatId: StateFlow<String?> = _activeArenaChatId.asStateFlow()
+
+    private val _activeArenaRoomTitle = MutableStateFlow("Sleep Arena Lounge")
+    val activeArenaRoomTitle: StateFlow<String> = _activeArenaRoomTitle.asStateFlow()
+
+    private val _activeArenaMemberUids = MutableStateFlow<List<String>>(emptyList())
+    val activeArenaMemberUids: StateFlow<List<String>> = _activeArenaMemberUids.asStateFlow()
+
+    private val _cloudArenaMessages = MutableStateFlow<List<ArenaMessage>>(emptyList())
+
+    val arenaOutbox: StateFlow<List<ArenaOutboxEntity>> = repo.arenaOutboxFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeArenaMessages: StateFlow<List<ArenaMessage>> = combine(
+        _cloudArenaMessages,
+        arenaOutbox,
+        _activeArenaChatId,
+    ) { cloudList, outboxList, activeChatId ->
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        val visibleCloud = if (uid.isNullOrBlank()) {
+            cloudList
+        } else {
+            cloudList.filter { uid !in it.deletedForUids }
+        }
+        val cloudIds = visibleCloud.mapTo(HashSet()) { it.id }
+        val pendingForChat = if (activeChatId.isNullOrBlank()) {
+            emptyList()
+        } else {
+            outboxList
+                .filter { it.chatId == activeChatId && it.id !in cloudIds }
+                .map { it.toPendingArenaMessage() }
+        }
+        (visibleCloud + pendingForChat).sortedBy { it.createdAt }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _arenaBusy = MutableStateFlow(false)
+    val arenaBusy: StateFlow<Boolean> = _arenaBusy.asStateFlow()
+
+    private val _arenaError = MutableStateFlow<String?>(null)
+    val arenaError: StateFlow<String?> = _arenaError.asStateFlow()
 
     private val _circleMembers = MutableStateFlow<List<SleepCircleMember>>(emptyList())
     val circleMembers: StateFlow<List<SleepCircleMember>> = _circleMembers.asStateFlow()
@@ -288,6 +410,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             ReminderScheduler.ensureChannel(app)
+            ArenaNotificationHelper.ensureChannel(app)
+            registerArenaNetworkMonitor()
             val initialPrefs = repo.preferencesFlow.first()
 
             // Seed the welcoming notification on first app launch
@@ -930,7 +1054,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         } else {
                             mergeLocalAndCloudEntitlement(localEnt, cloudEnt)
                         }
-                        normalizeAndPersistEntitlement(merged, syncCloud = merged != cloudEnt)
+                        normalizeAndPersistEntitlement(
+                            ent = merged,
+                            syncCloud = merged != cloudEnt,
+                            forceSaveLocal = merged != localEnt,
+                        )
                     } else {
                         normalizeAndPersistEntitlement(localEnt, syncCloud = true)
                     }
@@ -943,25 +1071,49 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 res.onSuccess { orders ->
                     _myCreditOrders.value = orders
                     val notifiedIds = repo.preferencesFlow.first().notifiedApprovedCreditOrderIds
-                    orders.filter { it.status == "approved" && it.id !in notifiedIds }.forEach { ord ->
-                        repo.markCreditOrderNotified(ord.id)
-                        val title = "+${ord.creditsRequested} AI Credits Added!"
-                        val body = ord.adminMessage?.takeIf { it.isNotBlank() }
-                            ?: "Your ${ord.paymentMethod} (${ord.amountLabel}) credit top-up was verified."
-                        repo.insertNotification(
-                            AppNotificationEntity(
+                    val newlyApproved = orders.filter { it.status == "approved" && it.id !in notifiedIds }
+                    if (newlyApproved.isNotEmpty()) {
+                        // Force-pull authoritative cloud entitlement immediately so DataStore & UI match (+100 credits)
+                        val freshCloud = repo.fetchSubscriptionOnce(user.uid).getOrNull()
+                        val localNow = repo.preferencesFlow.first().toEntitlement()
+                        val resolvedEnt = if (freshCloud != null) {
+                            val merged = mergeLocalAndCloudEntitlement(localNow, freshCloud)
+                            normalizeAndPersistEntitlement(
+                                ent = merged,
+                                syncCloud = merged != freshCloud,
+                                forceSaveLocal = merged != localNow,
+                            )
+                        } else {
+                            localNow
+                        }
+
+                        newlyApproved.forEach { ord ->
+                            repo.markCreditOrderNotified(ord.id)
+                            val title = "+${ord.creditsRequested} AI Credits Added!"
+                            val body = ord.adminMessage?.takeIf { it.isNotBlank() }
+                                ?: "Your ${ord.paymentMethod} (${ord.amountLabel}) credit top-up was verified."
+                            repo.insertNotification(
+                                AppNotificationEntity(
+                                    title = title,
+                                    body = body,
+                                    type = "PRO_UNLOCKED",
+                                    targetScreen = NotificationTarget.SUBSCRIPTION.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8790 + (ord.id.hashCode() and 0xFF),
                                 title = title,
                                 body = body,
-                                type = "PRO_UNLOCKED",
-                                targetScreen = NotificationTarget.SUBSCRIPTION.name,
-                            ),
-                        )
-                        ReminderScheduler.postSystemNotification(
-                            context = app,
-                            notificationId = 8790 + (ord.id.hashCode() and 0xFF),
-                            title = title,
-                            body = body,
-                            target = NotificationTarget.SUBSCRIPTION,
+                                target = NotificationTarget.SUBSCRIPTION,
+                            )
+                        }
+                        val latestOrd = newlyApproved.first()
+                        _celebrationEvent.value = CelebrationEvent.CreditsPurchased(
+                            creditsAdded = latestOrd.creditsRequested,
+                            newBalance = resolvedEnt.aiCredits,
+                            paymentMethod = latestOrd.paymentMethod,
+                            amountLabel = latestOrd.amountLabel,
                         )
                     }
                 }
@@ -1153,6 +1305,55 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+
+        // --- Chat Arena Listeners (Profile, Contacts, Events, Lounge & DMs) ---
+        _arenaProfileLoaded.value = false
+        arenaProfileListenerJob = viewModelScope.launch {
+            repo.observeMyArenaProfile(user.uid).collect { res ->
+                res.onSuccess { profile ->
+                    _arenaProfile.value = profile
+                    _arenaProfileLoaded.value = true
+                }.onFailure {
+                    _arenaProfileLoaded.value = true
+                }
+            }
+        }
+
+        arenaContactsListenerJob = viewModelScope.launch {
+            repo.observeMyArenaContacts(user.uid).collect { res ->
+                res.onSuccess { _arenaContacts.value = it }
+            }
+        }
+
+        arenaEventsListenerJob = viewModelScope.launch {
+            repo.observeArenaEvents().collect { res ->
+                res.onSuccess { _arenaEvents.value = it }
+            }
+        }
+
+        arenaGlobalRoomListenerJob = viewModelScope.launch {
+            repo.observeGlobalArenaRoom().collect { res ->
+                res.onSuccess { room ->
+                    _arenaGlobalRoom.value = room
+                    if (room != null) {
+                        maybeNotifyIncomingArenaRoom(user.uid, room)
+                    }
+                }
+            }
+        }
+
+        arenaDmRoomsListenerJob = viewModelScope.launch {
+            repo.observeMyArenaDmRooms(user.uid).collect { res ->
+                res.onSuccess { rooms ->
+                    _arenaDmRooms.value = rooms
+                    rooms.forEach { room ->
+                        maybeNotifyIncomingArenaRoom(user.uid, room)
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch { flushArenaOutbox() }
     }
 
     fun detachCloudListeners() {
@@ -1168,6 +1369,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         subscriptionListenerJob?.cancel()
         circleListenerJob?.cancel()
         cheersListenerJob?.cancel()
+        arenaProfileListenerJob?.cancel()
+        arenaContactsListenerJob?.cancel()
+        arenaEventsListenerJob?.cancel()
+        arenaDmRoomsListenerJob?.cancel()
+        arenaGlobalRoomListenerJob?.cancel()
+        arenaMessagesListenerJob?.cancel()
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -1180,6 +1387,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         subscriptionListenerJob = null
         circleListenerJob = null
         cheersListenerJob = null
+        arenaProfileListenerJob = null
+        arenaContactsListenerJob = null
+        arenaEventsListenerJob = null
+        arenaDmRoomsListenerJob = null
+        arenaGlobalRoomListenerJob = null
+        arenaMessagesListenerJob = null
         activeCloudUid = null
         _isAdminUser.value = false
         _cloudStories.value = emptyList()
@@ -1193,6 +1406,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _circleMembers.value = emptyList()
         _myCheers.value = emptyList()
         _circleError.value = null
+        _arenaProfile.value = null
+        _arenaProfileLoaded.value = false
+        _arenaContacts.value = emptyList()
+        _arenaEvents.value = emptyList()
+        _arenaDmRooms.value = emptyList()
+        _arenaGlobalRoom.value = null
+        _activeArenaChatId.value = null
+        _cloudArenaMessages.value = emptyList()
         _exploreState.value = ExploreUiState(
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
@@ -1789,6 +2010,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         actionSummary = actionSummary,
                     ),
                 )
+                lastLocalCreditConsumeMs = System.currentTimeMillis()
                 val latestEnt = repo.preferencesFlow.first().toEntitlement()
                 val updatedEnt = latestEnt.copy(aiCredits = (latestEnt.aiCredits - 1).coerceAtLeast(0))
                 repo.saveLocalEntitlement(updatedEnt)
@@ -2358,6 +2580,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _subscriptionPromptReason.value = null
     }
 
+    fun dismissCelebration() {
+        _celebrationEvent.value = null
+    }
+
     fun setPreferredCountry(countryCode: String) {
         viewModelScope.launch {
             val cur = repo.preferencesFlow.first().toEntitlement()
@@ -2408,6 +2634,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         type = "PRO_UNLOCKED",
                         targetScreen = NotificationTarget.SUBSCRIPTION.name,
                     ),
+                )
+                _showSubscriptionSheet.value = false
+                _subscriptionPromptReason.value = null
+                _celebrationEvent.value = CelebrationEvent.ProSubscribed(
+                    planLabel = "1 Month Pro (30 Days)",
+                    aiCredits = upgraded.aiCredits,
                 )
                 showMessage("Unlocked 1 Month Pro! 100 AI credits, themes, and widgets are ready.")
             } else {
@@ -2477,8 +2709,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun adminApproveCreditOrder(order: CreditTopUpOrder, adminNote: String? = null) {
         viewModelScope.launch {
             val res = repo.adminApproveCreditOrder(order, adminNote)
-            res.onSuccess {
-                showMessage("Approved ${order.submittedByName} (+${order.creditsRequested} AI credits added!)")
+            res.onSuccess { newBalance ->
+                if (order.submittedByUid == Firebase.auth.currentUser?.uid) {
+                    val localNow = repo.preferencesFlow.first().toEntitlement()
+                    if (newBalance > localNow.aiCredits) {
+                        repo.saveLocalEntitlement(localNow.copy(aiCredits = newBalance))
+                    }
+                }
+                showMessage("Approved ${order.submittedByName} (Balance: $newBalance AI credits)")
             }.onFailure { err ->
                 showMessage(err.message ?: "Could not approve order.")
             }
@@ -2516,17 +2754,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             cloud.adsWatched > local.adsWatched -> cloud
             else -> cloud.copy(
                 countryCode = cloud.countryCode.ifBlank { local.countryCode },
-                // Keep higher cloud balance when admin approves a credit pack!
-                aiCredits = maxOf(cloud.aiCredits, local.aiCredits.coerceAtMost(cloud.aiCredits)),
             )
+        }
+        val debitInFlight = (System.currentTimeMillis() - lastLocalCreditConsumeMs) in 0..4_000L &&
+            cloud.aiCredits == local.aiCredits + 1
+        val mergedCredits = if (debitInFlight) {
+            local.aiCredits
+        } else {
+            maxOf(cloud.aiCredits, chosen.aiCredits)
         }
         return chosen.copy(
             countryCode = chosen.countryCode.ifBlank { local.countryCode },
-            aiCredits = maxOf(chosen.aiCredits, cloud.aiCredits),
+            aiCredits = mergedCredits,
         )
     }
 
-    private suspend fun normalizeAndPersistEntitlement(ent: UserEntitlement, syncCloud: Boolean): UserEntitlement {
+    private suspend fun normalizeAndPersistEntitlement(
+        ent: UserEntitlement,
+        syncCloud: Boolean,
+        forceSaveLocal: Boolean = false,
+    ): UserEntitlement {
         val now = System.currentTimeMillis()
         var current = ent
         if (current.countryCode.isBlank()) {
@@ -2549,14 +2796,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 current = current.copy(creditsResetAtMs = now + MONTH_MILLIS)
             } else if (now >= current.creditsResetAtMs) {
                 current = current.copy(
-                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    aiCredits = maxOf(current.aiCredits, PRO_MONTHLY_AI_CREDITS),
                     creditsResetAtMs = now + MONTH_MILLIS,
                 )
             }
         } else if (current.creditsResetAtMs <= 0L) {
             current = current.copy(creditsResetAtMs = now + MONTH_MILLIS)
         }
-        if (current != ent) {
+        if (current != ent || forceSaveLocal) {
             repo.saveLocalEntitlement(current)
             if (syncCloud && Firebase.auth.currentUser != null) {
                 repo.syncEntitlementToCloud(current)
@@ -2567,8 +2814,386 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         return current
     }
 
+    // --- Chat Arena Actions, Offline Queue, Delivery/Read Receipts & Admin Events ---
+
+    private fun registerArenaNetworkMonitor() {
+        if (networkCallbackRegistered) return
+        val cm = connectivityManager ?: return
+        runCatching {
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, arenaNetworkCallback)
+            networkCallbackRegistered = true
+        }
+    }
+
+    private suspend fun maybeNotifyIncomingArenaRoom(myUid: String, room: ArenaChatRoom) {
+        if (room.lastMessageId.isBlank() || room.lastMessageText.isBlank()) return
+        if (room.lastMessageSenderUid == myUid || room.lastMessageSenderUid.isBlank()) return
+        if (_activeArenaChatId.value == room.id) return
+        // Ignore stale pre-install messages older than 24h on initial load
+        if (System.currentTimeMillis() - room.lastMessageAtMs > 86_400_000L) return
+
+        val notified = repo.preferencesFlow.first().notifiedArenaMsgIds
+        if (room.lastMessageId in notified) return
+        repo.markArenaMsgNotified(room.lastMessageId)
+
+        // Mark latest message delivered (double grey ticks ✓✓)
+        repo.cloudArena.markMessagesDelivered(room.id, listOf(room.lastMessageId), myUid)
+
+        val contact = _arenaContacts.value.firstOrNull { it.contactUid == room.lastMessageSenderUid }
+        val peerProfile = if (contact == null) {
+            repo.getArenaProfile(room.lastMessageSenderUid).getOrNull()
+        } else null
+        val senderLabel = contact?.preferredName
+            ?: peerProfile?.displayName
+            ?: room.lastMessageSenderName.ifBlank { "Smilesleep Friend" }
+        val avatar = contact?.avatarBase64 ?: peerProfile?.avatarBase64
+        val myName = _arenaProfile.value?.displayName ?: Firebase.auth.currentUser?.displayName ?: "You"
+
+        ArenaNotificationHelper.showIncomingMessageNotification(
+            context = app,
+            chatId = room.id,
+            roomTitle = if (room.isGlobal) "Sleep Arena Lounge" else senderLabel,
+            senderName = senderLabel,
+            senderAvatarBase64 = avatar,
+            messageText = room.lastMessageText,
+            messageId = room.lastMessageId,
+            timestampMs = room.lastMessageAtMs,
+            myDisplayName = myName,
+        )
+    }
+
+    fun saveMyArenaProfile(
+        handle: String,
+        displayName: String,
+        phoneNumber: String,
+        birthDate: String,
+        bio: String,
+        avatarBase64: String?,
+        proRingStyle: String,
+        proAnimStyle: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _arenaBusy.value = true
+            _arenaError.value = null
+            val isPro = entitlement.value.isProActive()
+            val res = repo.saveMyArenaProfile(
+                handle = handle,
+                displayName = displayName,
+                phoneNumber = phoneNumber,
+                birthDate = birthDate,
+                bio = bio,
+                avatarBase64 = avatarBase64,
+                isPro = isPro,
+                proRingStyle = proRingStyle,
+                proAnimStyle = if (isPro) proAnimStyle else ArenaProAnimStyle.NONE.id,
+                bubbleTintId = "sky",
+            )
+            _arenaBusy.value = false
+            res.onSuccess {
+                showMessage("Chat Arena profile saved!")
+                onDone(true, "Saved")
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not save profile."
+                _arenaError.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun findArenaMember(query: String, onResult: (Result<ArenaUserProfile?>) -> Unit) {
+        viewModelScope.launch {
+            _arenaBusy.value = true
+            val res = repo.findArenaMemberByPhoneOrHandle(query)
+            _arenaBusy.value = false
+            onResult(res)
+        }
+    }
+
+    fun loadPeerArenaProfile(userId: String, onResult: (ArenaUserProfile?) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.getArenaProfile(userId)
+            onResult(res.getOrNull())
+        }
+    }
+
+    fun saveArenaContactNickname(profile: ArenaUserProfile, nickname: String, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            val res = repo.saveArenaContactWithNickname(profile, nickname)
+            res.onSuccess {
+                val label = nickname.trim().ifBlank { profile.displayName }
+                showMessage("Saved $label to your contacts")
+                onDone(true, "Saved")
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not save contact."
+                showMessage(msg)
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun deleteArenaContact(contactUid: String) {
+        viewModelScope.launch {
+            repo.deleteArenaContact(contactUid)
+                .onSuccess { showMessage("Removed from contacts") }
+                .onFailure { err -> showMessage(err.message ?: "Failed to remove contact") }
+        }
+    }
+
+    fun openArenaChat(chatId: String, title: String, memberUids: List<String>) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        _activeArenaChatId.value = chatId
+        _activeArenaRoomTitle.value = title
+        _activeArenaMemberUids.value = memberUids
+        ArenaNotificationHelper.cancelForChat(app, chatId)
+
+        arenaMessagesListenerJob?.cancel()
+        arenaMessagesListenerJob = viewModelScope.launch {
+            repo.observeArenaMessages(chatId, uid).collect { res ->
+                res.onSuccess { list ->
+                    _cloudArenaMessages.value = list
+                    _arenaError.value = null
+                    // Mark peer messages as read (triggers blue ✓✓ for sender!)
+                    val unreadIds = list.filter { it.senderUid != uid && uid !in it.readByUids }.map { it.id }
+                    if (unreadIds.isNotEmpty() && _activeArenaChatId.value == chatId) {
+                        repo.cloudArena.markMessagesRead(chatId, unreadIds, uid)
+                    }
+                }.onFailure { err ->
+                    _arenaError.value = err.message
+                }
+            }
+        }
+    }
+
+    fun openDmWithProfile(profile: ArenaUserProfile) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        if (profile.userId == myUid) {
+            showMessage("Open Saved Notes or add another friend to DM!")
+            return
+        }
+        val contactNick = _arenaContacts.value.firstOrNull { it.contactUid == profile.userId }?.preferredName
+        val dmId = dmChatIdFor(myUid, profile.userId)
+        openArenaChat(
+            chatId = dmId,
+            title = contactNick ?: profile.displayName,
+            memberUids = listOf(myUid, profile.userId).sorted(),
+        )
+    }
+
+    fun openArenaChatFromNotification(chatId: String) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+            openArenaChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+            return
+        }
+        val room = _arenaDmRooms.value.firstOrNull { it.id == chatId }
+        val members = room?.memberUids ?: if (chatId.startsWith("dm_") && myUid != null) {
+            val rest = chatId.removePrefix("dm_")
+            val other = rest.replace(myUid, "").trim('_')
+            if (other.isNotBlank()) listOf(myUid, other).sorted() else listOf(myUid)
+        } else {
+            emptyList()
+        }
+        openArenaChat(
+            chatId = chatId,
+            title = room?.lastMessageSenderName?.ifBlank { "Direct Chat" } ?: "Direct Chat",
+            memberUids = members,
+        )
+    }
+
+    fun closeActiveArenaChat() {
+        _activeArenaChatId.value = null
+        arenaMessagesListenerJob?.cancel()
+        arenaMessagesListenerJob = null
+        _cloudArenaMessages.value = emptyList()
+    }
+
+    fun sendArenaMessage(
+        text: String,
+        replyTo: ArenaMessage? = null,
+        challengeTitle: String? = null,
+        challengeReward: String? = null,
+    ) {
+        val myProfile = _arenaProfile.value
+        val chatId = _activeArenaChatId.value
+        if (myProfile == null || chatId.isNullOrBlank()) {
+            showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        val isChallenge = !challengeTitle.isNullOrBlank()
+        val cleanText = text.trim()
+        if (cleanText.isEmpty() && !isChallenge) return
+
+        val msgId = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val members = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+            emptyList()
+        } else {
+            _activeArenaMemberUids.value.distinct().take(2)
+        }
+        val outboxItem = ArenaOutboxEntity(
+            id = msgId,
+            chatId = chatId,
+            memberUidsCsv = members.joinToString(","),
+            senderUid = myProfile.userId,
+            senderName = myProfile.displayName,
+            senderHandle = myProfile.handle,
+            senderAvatarBase64 = myProfile.avatarBase64,
+            senderIsPro = myProfile.isPro || entitlement.value.isProActive(),
+            text = cleanText.ifBlank { "Sleep Challenge: $challengeTitle" },
+            messageType = if (isChallenge) "CHALLENGE" else "TEXT",
+            replyToId = replyTo?.id,
+            replyToText = replyTo?.text?.take(120),
+            replyToSenderName = replyTo?.senderName,
+            challengeTitle = challengeTitle,
+            challengeReward = challengeReward ?: "+35 XP",
+            challengeStatus = if (isChallenge) "INVITED" else null,
+            createdAt = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            repo.enqueueArenaOutbox(outboxItem)
+            if (checkCurrentOnlineState()) {
+                flushArenaOutbox()
+            } else {
+                showMessage("Offline — message queued (⏱) and will send automatically")
+            }
+        }
+    }
+
+    suspend fun flushArenaOutbox() {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        val myProfile = _arenaProfile.value ?: repo.getArenaProfile(uid).getOrNull() ?: return
+        if (!checkCurrentOnlineState()) return
+
+        arenaOutboxMutex.withLock {
+            val queued = repo.getAllArenaOutbox()
+            for (item in queued) {
+                if (item.senderUid != uid) continue
+                val members = item.memberUidsCsv.split(",").filter { it.isNotBlank() }
+                val res = repo.cloudArena.sendMessage(
+                    messageId = item.id,
+                    chatId = item.chatId,
+                    memberUids = members,
+                    roomTitle = if (item.chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+                        "Sleep Arena Lounge"
+                    } else {
+                        _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
+                    },
+                    senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                    text = item.text,
+                    messageType = item.messageType,
+                    replyToId = item.replyToId,
+                    replyToText = item.replyToText,
+                    replyToSenderName = item.replyToSenderName,
+                    challengeTitle = item.challengeTitle,
+                    challengeReward = item.challengeReward,
+                    challengeStatus = item.challengeStatus,
+                )
+                if (res.isSuccess) {
+                    repo.removeArenaOutbox(item.id)
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    fun editArenaMessage(chatId: String, messageId: String, newText: String) {
+        viewModelScope.launch {
+            repo.cloudArena.editOwnMessage(chatId, messageId, newText)
+                .onFailure { err -> showMessage(err.message ?: "Could not edit message") }
+        }
+    }
+
+    fun toggleArenaReaction(chatId: String, message: ArenaMessage, emoji: String) {
+        viewModelScope.launch {
+            repo.cloudArena.toggleMessageReaction(chatId, message, emoji)
+                .onFailure { err -> showMessage(err.message ?: "Could not react") }
+        }
+    }
+
+    fun deleteArenaMessageForMe(chatId: String, messageId: String) {
+        viewModelScope.launch {
+            repo.cloudArena.deleteMessageForMe(chatId, messageId)
+                .onSuccess { showMessage("Deleted for you") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun deleteArenaMessageForEveryone(chatId: String, messageId: String) {
+        viewModelScope.launch {
+            repo.cloudArena.deleteMessageForEveryone(chatId, messageId)
+                .onSuccess { showMessage("Deleted for everyone") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun acceptArenaChallenge(chatId: String, message: ArenaMessage) {
+        viewModelScope.launch {
+            repo.cloudArena.updateChallengeStatus(chatId, message.id, "ACCEPTED")
+                .onSuccess { showMessage("Challenge accepted! Tap Complete once done.") }
+                .onFailure { err -> showMessage(err.message ?: "Could not accept challenge") }
+        }
+    }
+
+    fun completeArenaChallenge(chatId: String, message: ArenaMessage) {
+        viewModelScope.launch {
+            repo.cloudArena.updateChallengeStatus(chatId, message.id, "COMPLETED")
+                .onSuccess {
+                    awardSleepXp(xpDelta = 35L, minutesDelta = 0L, countSession = false, reason = "Arena Challenge")
+                    showMessage("Challenge completed! +35 XP earned!")
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not complete challenge") }
+        }
+    }
+
+    fun setArenaWallpaperId(wallpaperId: String) {
+        val style = ArenaWallpaperStyle.byId(wallpaperId)
+        if (style.isProOnly && !entitlement.value.isProActive()) {
+            triggerSubscriptionPrompt("${style.label} wallpaper is a Smilesleep Pro benefit. Watch 5 ads to unlock 1 Month Pro!")
+            return
+        }
+        viewModelScope.launch {
+            repo.setArenaWallpaperId(style.id)
+            showMessage("Chat wallpaper set to ${style.label}")
+        }
+    }
+
+    fun adminPublishArenaEvent(
+        title: String,
+        subtitle: String,
+        category: String,
+        rewardLabel: String,
+        coverImageUrl: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repo.publishArenaEvent(title, subtitle, category, rewardLabel, coverImageUrl)
+            res.onSuccess {
+                showMessage("Published Arena event \"$title\"")
+                onDone(true, "Published to Chat Arena!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Failed to publish event.")
+            }
+        }
+    }
+
+    fun adminDeleteArenaEvent(event: ArenaEventBanner) {
+        viewModelScope.launch {
+            repo.deleteArenaEvent(event.id)
+                .onSuccess { showMessage("Deleted event \"${event.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
     override fun onCleared() {
         stopReciterPreview()
+        if (networkCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(arenaNetworkCallback) }
+            networkCallbackRegistered = false
+        }
         super.onCleared()
     }
 }

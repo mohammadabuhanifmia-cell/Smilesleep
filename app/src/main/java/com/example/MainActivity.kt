@@ -297,6 +297,8 @@ private fun SmilesleepMainApp(
     val allRecommendations by vm.allRecommendations.collectAsStateWithLifecycle()
     val myBugReports by vm.myBugReports.collectAsStateWithLifecycle()
     val allBugReports by vm.allBugReports.collectAsStateWithLifecycle()
+    val myCreditOrders by vm.myCreditOrders.collectAsStateWithLifecycle()
+    val allCreditOrders by vm.allCreditOrders.collectAsStateWithLifecycle()
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
     val showSubscriptionSheet by vm.showSubscriptionSheet.collectAsStateWithLifecycle()
     val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
@@ -483,7 +485,10 @@ private fun SmilesleepMainApp(
     val nextAlarm = remember(alarms) { vm.nextEnabledAlarm() }
     val ringtones = remember(tracks) { vm.loadAvailableRingtones() }
 
-    SmilesleepTheme(themeMode = prefs.themeMode) {
+    SmilesleepTheme(
+        themeMode = prefs.themeMode,
+        paletteId = prefs.proPaletteId,
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -711,7 +716,7 @@ private fun SmilesleepMainApp(
                                 isProActive = entitlement.isProActive(),
                                 onOpenSubscription = {
                                     vm.triggerSubscriptionPrompt(
-                                        "Free plan allows up to 2 wake-up alarms. Upgrade to Smilesleep Pro or watch 5 ads for unlimited alarms!",
+                                        "Free plan allows up to 2 wake-up alarms. Watch 5 ads to unlock Smilesleep Pro for multi-alarm support!",
                                     )
                                 },
                                 onRequestExactAlarm = requestExactAlarm,
@@ -734,6 +739,7 @@ private fun SmilesleepMainApp(
                                 entitlement = entitlement,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onOpenBugReport = { showBugReportSheet = true },
+                                onSelectProPalette = vm::setProPaletteId,
                                 onSignInClick = onSignInClick,
                                 onSignOut = {
                                     scope.launch {
@@ -1025,6 +1031,7 @@ private fun SmilesleepMainApp(
                     cloudStories = cloudStories,
                     allRecommendations = allRecommendations,
                     allBugReports = allBugReports,
+                    allCreditOrders = allCreditOrders,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -1044,6 +1051,9 @@ private fun SmilesleepMainApp(
                     onDeleteRecommendation = vm::adminDeleteRecommendation,
                     onReviewBugReport = { report, status -> vm.adminReviewBugReport(report, status) },
                     onDeleteBugReport = vm::adminDeleteBugReport,
+                    onApproveCreditOrder = { order -> vm.adminApproveCreditOrder(order) },
+                    onDeclineCreditOrder = { order -> vm.adminDeclineCreditOrder(order) },
+                    onDeleteCreditOrder = vm::adminDeleteCreditOrder,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },
@@ -1156,11 +1166,19 @@ private fun SmilesleepMainApp(
         if (showSubscriptionSheet) {
             SubscriptionSheet(
                 entitlement = entitlement,
+                isSignedIn = currentUser != null,
+                myCreditOrders = myCreditOrders,
                 promptReason = subscriptionPromptReason,
                 onSelectCountry = vm::setPreferredCountry,
                 onBeforeShowAd = { if (playback.isPlaying) vm.togglePlayPause() },
                 onWatchRewardedAdSuccess = vm::recordRewardedAdWatched,
-                onActivatePaidPlan = vm::activateSubscriptionPlan,
+                onSubmitCreditTopUp = vm::submitCreditTopUpOrder,
+                onDowngradeToFree = vm::downgradeToFreePlan,
+                onOpenIssueReport = {
+                    vm.dismissSubscriptionSheet()
+                    showBugReportSheet = true
+                },
+                onSignInClick = onSignInClick,
                 onStatusMessage = vm::showMessage,
                 onDismiss = vm::dismissSubscriptionSheet,
             )

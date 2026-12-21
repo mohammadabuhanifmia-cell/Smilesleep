@@ -399,7 +399,7 @@ class SmilesleepRepository(
 
     suspend fun markBugReportNotified(id: String) = preferencesStore.markBugReportNotified(id)
 
-    // --- Subscription, AI Credits & Rewarded Ad Progress ---
+    // --- Subscription, AI Credits, Theme Palette & Credit Top-Up Orders ---
     fun observeSubscription(userId: String): Flow<Result<UserEntitlement?>> =
         cloudExplore.observeSubscription(userId)
 
@@ -408,4 +408,39 @@ class SmilesleepRepository(
 
     suspend fun syncEntitlementToCloud(entitlement: UserEntitlement): Result<Unit> =
         cloudExplore.upsertSubscription(entitlement)
+
+    suspend fun setProPaletteId(paletteId: String) =
+        preferencesStore.setProPaletteId(paletteId)
+
+    suspend fun markCreditOrderNotified(id: String) =
+        preferencesStore.markCreditOrderNotified(id)
+
+    fun observeMyCreditOrders(userId: String): Flow<Result<List<CreditTopUpOrder>>> =
+        cloudExplore.observeMyCreditOrders(userId)
+
+    fun observeAllCreditOrders(): Flow<Result<List<CreditTopUpOrder>>> =
+        cloudExplore.observeAllCreditOrders()
+
+    suspend fun submitCreditTopUpOrder(
+        submittedByName: String,
+        countryCode: String,
+        paymentMethod: String,
+        amountLabel: String,
+        transactionRef: String,
+    ): Result<CreditTopUpOrder> = cloudExplore.submitCreditTopUpOrder(
+        submittedByName = submittedByName,
+        countryCode = countryCode,
+        paymentMethod = paymentMethod,
+        amountLabel = amountLabel,
+        transactionRef = transactionRef,
+    )
+
+    suspend fun adminApproveCreditOrder(order: CreditTopUpOrder, adminMessage: String?): Result<Unit> =
+        cloudExplore.adminApproveCreditOrder(order, adminMessage)
+
+    suspend fun adminDeclineCreditOrder(orderId: String, adminMessage: String?): Result<Unit> =
+        cloudExplore.adminDeclineCreditOrder(orderId, adminMessage)
+
+    suspend fun deleteCreditOrder(orderId: String): Result<Unit> =
+        cloudExplore.deleteCreditOrder(orderId)
 }

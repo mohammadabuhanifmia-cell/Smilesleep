@@ -85,10 +85,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
+import com.example.data.CreditTopUpOrder
 import com.example.data.MusicRecommendation
 import com.example.data.SleepStory
 import com.example.data.firebase.FirestoreExploreRepository
@@ -97,10 +99,13 @@ import com.example.ui.AdminStoryUiState
 import com.example.ui.AdminUploadUiState
 import com.example.ui.ExploreUiState
 import com.example.ui.YouTubeFetchUiState
+import com.example.ui.components.PaymentProviderLogoBadge
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.decodeBase64Image
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
+import com.example.util.PaymentBadgeSpec
+import com.example.util.SubscriptionPricingHelper
 
 private val PUBLISH_CATEGORIES = FirestoreExploreRepository.ALLOWED_CATEGORIES
 private val STORY_CATEGORIES = FirestoreExploreRepository.ALLOWED_STORY_CATEGORIES
@@ -114,6 +119,7 @@ fun AdminScreen(
     cloudStories: List<SleepStory>,
     allRecommendations: List<MusicRecommendation> = emptyList(),
     allBugReports: List<BugReport> = emptyList(),
+    allCreditOrders: List<CreditTopUpOrder> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -130,6 +136,9 @@ fun AdminScreen(
     onDeleteRecommendation: (MusicRecommendation) -> Unit = {},
     onReviewBugReport: (BugReport, String) -> Unit = { _, _ -> },
     onDeleteBugReport: (BugReport) -> Unit = {},
+    onApproveCreditOrder: (CreditTopUpOrder) -> Unit = {},
+    onDeclineCreditOrder: (CreditTopUpOrder) -> Unit = {},
+    onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -137,9 +146,10 @@ fun AdminScreen(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Bugs, 5=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Bugs, 5=Orders, 6=Manage
     val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
     val pendingBugCount = remember(allBugReports) { allBugReports.count { it.status == "pending" } }
+    val pendingOrderCount = remember(allCreditOrders) { allCreditOrders.count { it.status == "pending" } }
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -287,13 +297,14 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 6-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable 7-tab section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
                     "Audio",
                     "Nightly",
                     if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
                     if (pendingBugCount > 0) "Bugs ($pendingBugCount)" else "Bugs",
+                    if (pendingOrderCount > 0) "Orders ($pendingOrderCount)" else "Orders",
                     "Manage",
                 )
                 LazyRow(
@@ -337,7 +348,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
                         onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 5 },
+                        onGoManage = { activeSection = 6 },
                     )
 
                     1 -> AdminPublishSection(
@@ -370,7 +381,14 @@ fun AdminScreen(
                         onDelete = onDeleteBugReport,
                     )
 
-                    5 -> AdminManageSection(
+                    5 -> AdminOrdersSection(
+                        orders = allCreditOrders,
+                        onApprove = onApproveCreditOrder,
+                        onDecline = onDeclineCreditOrder,
+                        onDelete = onDeleteCreditOrder,
+                    )
+
+                    6 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -1835,4 +1853,231 @@ private fun AdminBugsSection(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminOrdersSection(
+    orders: List<CreditTopUpOrder>,
+    onApprove: (CreditTopUpOrder) -> Unit,
+    onDecline: (CreditTopUpOrder) -> Unit,
+    onDelete: (CreditTopUpOrder) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column {
+                Text(
+                    text = "AI Credit Pack Orders (+100)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Verify payment TrxID before approving. Approving atomically credits +100 AI credits to the user's account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (orders.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(smile.blueSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingBag,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "No credit top-up orders yet",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "When Pro members buy +100 AI credits and submit their payment TrxID, orders appear here for verification.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+
+        items(orders, key = { it.id }) { order ->
+            val (badgeBg, badgeFg, badgeLabel) = when (order.status.lowercase()) {
+                "approved" -> Triple(smile.successSoft, smile.successIcon, "Credited")
+                "declined" -> Triple(smile.coralSoft, smile.coralIcon, "Declined")
+                else -> Triple(smile.amberSoft, smile.amberIcon, "Pending")
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (order.status == "pending") primary.copy(alpha = 0.35f) else smile.divider,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_order_card_${order.id}"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "+${order.creditsRequested} AI Credits • ${order.amountLabel}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Surface(shape = RoundedCornerShape(50), color = badgeBg) {
+                                    Text(
+                                        text = badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "By ${order.submittedByName} • Country: ${order.countryCode}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(order) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete order",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val methodLower = order.paymentMethod.lowercase()
+                        val badgeSpec = SubscriptionPricingHelper
+                            .pricingFor(order.countryCode)
+                            .acceptedBadges
+                            .firstOrNull {
+                                methodLower.contains(it.label.lowercase()) || methodLower.contains(it.id.lowercase())
+                            } ?: PaymentBadgeSpec(
+                            id = when {
+                                "bkash" in methodLower -> "bkash"
+                                "nagad" in methodLower -> "nagad"
+                                "rocket" in methodLower -> "rocket"
+                                "upi" in methodLower -> "upi"
+                                "easypaisa" in methodLower -> "easypaisa"
+                                "google" in methodLower || "g pay" in methodLower -> "gpay"
+                                else -> "visa"
+                            },
+                            label = order.paymentMethod,
+                            bgHex = 0xFF147CE5,
+                            fgHex = 0xFFFFFFFF,
+                        )
+                        PaymentProviderLogoBadge(badge = badgeSpec)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = smile.mutedPill,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = "TrxID: ${order.transactionRef}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    if (order.status == "pending") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { onApprove(order) },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_approve_order_${order.id}"),
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Approve +100 Credits",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onDecline(order) },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Decline",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = smile.coralIcon,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 

@@ -171,6 +171,7 @@ fun SmilesleepTopBar(
     onPrayerClick: (() -> Unit)? = null,
     circleMemberCount: Int = 0,
     myCircleRank: Int = 0,
+    isProActive: Boolean = false,
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -234,6 +235,27 @@ fun SmilesleepTopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (isProActive) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("topbar_pro_badge"),
+                        ) {
+                            Text(
+                                text = "PRO",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.5.sp,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(2.dp))
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,

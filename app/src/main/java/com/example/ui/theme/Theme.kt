@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.AppColorPalette
 
 enum class ThemeMode {
     LIGHT,
@@ -42,57 +43,66 @@ data class SmileExtendedColors(
     val navInactive: Color,
 )
 
-private val LightExtendedColors = SmileExtendedColors(
-    isNight = false,
-    cardSurface = LightCard,
-    mutedPill = LightSurfaceMuted,
-    blueSoft = LightBlueSoft,
-    blueStrip = LightBlueStrip,
-    divider = LightDivider,
-    alertBg = LightAlertBg,
-    alertBadge = LightAlertBadge,
-    alertText = LightAlertText,
-    infoBg = LightInfoBg,
-    infoBadge = LightInfoBadge,
-    infoText = LightInfoText,
-    coralSoft = LightCoralSoft,
-    coralIcon = LightCoralIcon,
-    successSoft = LightSuccessSoft,
-    successIcon = LightSuccessIcon,
-    amberSoft = LightAmberSoft,
-    amberIcon = LightAmberIcon,
-    navInactive = LightNavInactive,
-)
+private fun buildExtendedColors(isNight: Boolean, palette: AppColorPalette): SmileExtendedColors {
+    val lightSoft = Color(palette.lightSoftHex)
+    val lightPrimary = Color(palette.lightPrimaryHex)
+    val darkSoft = Color(palette.darkSoftHex)
+    val darkPrimary = Color(palette.darkPrimaryHex)
 
-private val NightExtendedColors = SmileExtendedColors(
-    isNight = true,
-    cardSurface = NightCard,
-    mutedPill = NightSurfaceMuted,
-    blueSoft = NightBlueSoft,
-    blueStrip = NightBlueStrip,
-    divider = NightDivider,
-    alertBg = NightAlertBg,
-    alertBadge = NightAlertBadge,
-    alertText = NightAlertText,
-    infoBg = NightInfoBg,
-    infoBadge = NightInfoBadge,
-    infoText = NightInfoText,
-    coralSoft = NightCoralSoft,
-    coralIcon = NightCoralIcon,
-    successSoft = NightSuccessSoft,
-    successIcon = NightSuccessIcon,
-    amberSoft = NightAmberSoft,
-    amberIcon = NightAmberIcon,
-    navInactive = NightNavInactive,
-)
+    return if (isNight) {
+        SmileExtendedColors(
+            isNight = true,
+            cardSurface = NightCard,
+            mutedPill = NightSurfaceMuted,
+            blueSoft = darkSoft,
+            blueStrip = darkSoft.copy(alpha = 0.85f),
+            divider = NightDivider,
+            alertBg = NightAlertBg,
+            alertBadge = NightAlertBadge,
+            alertText = NightAlertText,
+            infoBg = darkSoft,
+            infoBadge = darkPrimary,
+            infoText = NightInfoText,
+            coralSoft = NightCoralSoft,
+            coralIcon = NightCoralIcon,
+            successSoft = NightSuccessSoft,
+            successIcon = NightSuccessIcon,
+            amberSoft = NightAmberSoft,
+            amberIcon = NightAmberIcon,
+            navInactive = NightNavInactive,
+        )
+    } else {
+        SmileExtendedColors(
+            isNight = false,
+            cardSurface = LightCard,
+            mutedPill = LightSurfaceMuted,
+            blueSoft = lightSoft,
+            blueStrip = lightSoft.copy(alpha = 0.72f),
+            divider = LightDivider,
+            alertBg = LightAlertBg,
+            alertBadge = LightAlertBadge,
+            alertText = LightAlertText,
+            infoBg = lightSoft,
+            infoBadge = lightPrimary,
+            infoText = LightInfoText,
+            coralSoft = LightCoralSoft,
+            coralIcon = LightCoralIcon,
+            successSoft = LightSuccessSoft,
+            successIcon = LightSuccessIcon,
+            amberSoft = LightAmberSoft,
+            amberIcon = LightAmberIcon,
+            navInactive = LightNavInactive,
+        )
+    }
+}
 
-val LocalSmileColors = staticCompositionLocalOf { LightExtendedColors }
+val LocalSmileColors = staticCompositionLocalOf { buildExtendedColors(isNight = false, palette = AppColorPalette.OCEAN_BLUE) }
 
-private val SmilesleepLightScheme = lightColorScheme(
-    primary = LightPrimaryBlue,
+private fun buildLightScheme(palette: AppColorPalette) = lightColorScheme(
+    primary = Color(palette.lightPrimaryHex),
     onPrimary = Color.White,
-    primaryContainer = LightBlueSoft,
-    onPrimaryContainer = LightPrimaryBlueDark,
+    primaryContainer = Color(palette.lightSoftHex),
+    onPrimaryContainer = Color(palette.lightPrimaryDarkHex),
     secondary = LightCoralIcon,
     onSecondary = Color.White,
     secondaryContainer = LightCoralSoft,
@@ -115,11 +125,11 @@ private val SmilesleepLightScheme = lightColorScheme(
     onErrorContainer = LightAlertText,
 )
 
-private val SmilesleepNightScheme = darkColorScheme(
-    primary = NightPrimaryBlue,
+private fun buildNightScheme(palette: AppColorPalette) = darkColorScheme(
+    primary = Color(palette.darkPrimaryHex),
     onPrimary = Color(0xFF071B33),
-    primaryContainer = NightBlueSoft,
-    onPrimaryContainer = NightPrimaryBlue,
+    primaryContainer = Color(palette.darkSoftHex),
+    onPrimaryContainer = Color(palette.darkPrimaryHex),
     secondary = NightCoralIcon,
     onSecondary = Color(0xFF2B0E12),
     secondaryContainer = NightCoralSoft,
@@ -152,6 +162,7 @@ val SmilesleepShapes = Shapes(
 @Composable
 fun SmilesleepTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    paletteId: String = AppColorPalette.OCEAN_BLUE.id,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themeMode) {
@@ -159,8 +170,9 @@ fun SmilesleepTheme(
         ThemeMode.DIM_NIGHT -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colorScheme = if (useDark) SmilesleepNightScheme else SmilesleepLightScheme
-    val extendedColors = if (useDark) NightExtendedColors else LightExtendedColors
+    val palette = AppColorPalette.byId(paletteId)
+    val colorScheme = if (useDark) buildNightScheme(palette) else buildLightScheme(palette)
+    val extendedColors = buildExtendedColors(isNight = useDark, palette = palette)
 
     CompositionLocalProvider(LocalSmileColors provides extendedColors) {
         MaterialTheme(

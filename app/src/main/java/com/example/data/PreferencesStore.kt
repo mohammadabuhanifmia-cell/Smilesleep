@@ -62,6 +62,8 @@ data class UserPreferences(
     val adsWatchedForPro: Int = 0,
     val preferredCountryCode: String = "",
     val paymentMethodLabel: String = "",
+    val proPaletteId: String = AppColorPalette.OCEAN_BLUE.id,
+    val notifiedApprovedCreditOrderIds: Set<String> = emptySet(),
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -123,6 +125,8 @@ class PreferencesStore(private val context: Context) {
         val ADS_WATCHED_FOR_PRO = intPreferencesKey("sub_ads_watched")
         val PREFERRED_COUNTRY_CODE = stringPreferencesKey("sub_country_code")
         val PAYMENT_METHOD_LABEL = stringPreferencesKey("sub_payment_method")
+        val PRO_PALETTE_ID = stringPreferencesKey("pro_palette_id")
+        val NOTIFIED_CREDIT_ORDER_IDS = stringPreferencesKey("notified_credit_order_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -201,6 +205,12 @@ class PreferencesStore(private val context: Context) {
             adsWatchedForPro = prefs[Keys.ADS_WATCHED_FOR_PRO] ?: 0,
             preferredCountryCode = prefs[Keys.PREFERRED_COUNTRY_CODE] ?: "",
             paymentMethodLabel = prefs[Keys.PAYMENT_METHOD_LABEL] ?: "",
+            proPaletteId = prefs[Keys.PRO_PALETTE_ID] ?: AppColorPalette.OCEAN_BLUE.id,
+            notifiedApprovedCreditOrderIds = prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
         )
     }
 
@@ -407,6 +417,22 @@ class PreferencesStore(private val context: Context) {
             it[Keys.ADS_WATCHED_FOR_PRO] = entitlement.adsWatched.coerceIn(0, ADS_REQUIRED_FOR_PRO_MONTH)
             it[Keys.PREFERRED_COUNTRY_CODE] = entitlement.countryCode.take(8)
             it[Keys.PAYMENT_METHOD_LABEL] = entitlement.paymentMethod.take(60)
+        }
+    }
+
+    suspend fun setProPaletteId(paletteId: String) {
+        context.dataStore.edit { it[Keys.PRO_PALETTE_ID] = AppColorPalette.byId(paletteId).id }
+    }
+
+    suspend fun markCreditOrderNotified(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS] = current.toList().takeLast(100).joinToString(",")
         }
     }
 }

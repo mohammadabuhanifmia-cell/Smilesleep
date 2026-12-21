@@ -121,5 +121,29 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".widget.PrayerAdhanWidgetProvider"
+            android:exported="false"
+            android:label="Smilesleep Prayer Times">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prayer_adhan_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SmilesleepQuickWidgetProvider"
+            android:exported="false"
+            android:label="Smilesleep Quick Sleep &amp; Alarm">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_sleep_widget_info" />
+        </receiver>
     </application>
 </manifest>

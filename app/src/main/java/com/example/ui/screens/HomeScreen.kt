@@ -222,6 +222,7 @@ fun HomeScreen(
                     onPrayerClick = onOpenPrayerAdhan,
                     circleMemberCount = circleMemberCount,
                     myCircleRank = myCircleRank,
+                    isProActive = isProActive,
                     openNavMenuTrigger = openNavMenuTrigger,
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
                 )

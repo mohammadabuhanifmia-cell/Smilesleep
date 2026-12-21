@@ -132,7 +132,7 @@ fun AlarmsScreen(
                             .testTag("alarms_tier_pill"),
                     ) {
                         Text(
-                            text = if (isProActive) "Pro • Unlimited" else "$regularCount/$FREE_MAX_ALARMS Free",
+                            text = if (isProActive) "Pro • Active" else "$regularCount/$FREE_MAX_ALARMS Free",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (isProActive) MaterialTheme.colorScheme.primary else smile.amberIcon,
                             maxLines = 1,

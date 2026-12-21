@@ -235,10 +235,48 @@ data class UserEntitlement(
     }
 
     fun planDisplayLabel(nowMs: Long = System.currentTimeMillis()): String = when {
-        planType == "lifetime" -> "Smilesleep Pro • Lifetime"
-        planType == "monthly" && proExpiresAtMs > nowMs -> "Smilesleep Pro • Monthly (${remainingProDays(nowMs)}d left)"
-        planType == "ad_monthly" && proExpiresAtMs > nowMs -> "Pro Ad-Unlocked (${remainingProDays(nowMs)}d left)"
+        planType == "lifetime" -> "Smilesleep Pro • Active"
+        planType == "monthly" && proExpiresAtMs > nowMs -> "Smilesleep Pro • ${remainingProDays(nowMs)}d left"
+        planType == "ad_monthly" && proExpiresAtMs > nowMs -> "Smilesleep Pro (Ad) • ${remainingProDays(nowMs)}d left"
         else -> "Free Plan"
+    }
+}
+
+const val CREDIT_PACK_AMOUNT = 100
+
+data class CreditTopUpOrder(
+    val id: String,
+    val submittedByUid: String,
+    val submittedByName: String,
+    val countryCode: String,
+    val paymentMethod: String,
+    val amountLabel: String,
+    val creditsRequested: Int = CREDIT_PACK_AMOUNT,
+    val transactionRef: String,
+    val status: String = "pending", // pending, approved, declined
+    val adminMessage: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+enum class AppColorPalette(
+    val id: String,
+    val title: String,
+    val lightPrimaryHex: Long,
+    val lightPrimaryDarkHex: Long,
+    val lightSoftHex: Long,
+    val darkPrimaryHex: Long,
+    val darkSoftHex: Long,
+) {
+    OCEAN_BLUE("ocean_blue", "Ocean Blue", 0xFF147CE5, 0xFF0E63BA, 0xFFE8F2FE, 0xFF4DA3FF, 0xFF1A2B42),
+    MIDNIGHT_INDIGO("midnight_indigo", "Royal Indigo", 0xFF4F46E5, 0xFF3730A3, 0xFFEEF2FF, 0xFF818CF8, 0xFF1E1B4B),
+    EMERALD_SANCTUARY("emerald_sanctuary", "Emerald Peace", 0xFF0D9488, 0xFF0F766E, 0xFFE6FAF7, 0xFF2DD4BF, 0xFF132E2B),
+    ROSEWOOD_DUSK("rosewood_dusk", "Rosewood Dusk", 0xFFC83268, 0xFF9D174D, 0xFFFCE7F0, 0xFFF472B6, 0xFF361928),
+    DESERT_AMBER("desert_amber", "Warm Amber", 0xFFC27803, 0xFF92400E, 0xFFFEF3C7, 0xFFFBBF24, 0xFF332612);
+
+    companion object {
+        fun byId(id: String?): AppColorPalette =
+            entries.firstOrNull { it.id == id } ?: OCEAN_BLUE
     }
 }
 

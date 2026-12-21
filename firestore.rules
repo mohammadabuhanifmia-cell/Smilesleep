@@ -225,6 +225,26 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function isValidCreditOrderStatus(status) {
+      return status in ['pending', 'approved', 'declined'];
+    }
+
+    function isValidCreditOrder(d) {
+      return d.keys().hasAll(['submittedByUid', 'submittedByName', 'countryCode', 'paymentMethod', 'amountLabel', 'creditsRequested', 'transactionRef', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['submittedByUid', 'submittedByName', 'countryCode', 'paymentMethod', 'amountLabel', 'creditsRequested', 'transactionRef', 'status', 'adminMessage', 'createdAt', 'updatedAt'])
+        && d.submittedByUid is string && d.submittedByUid.size() >= 1 && d.submittedByUid.size() <= 128
+        && d.submittedByName is string && d.submittedByName.size() >= 1 && d.submittedByName.size() <= 100
+        && d.countryCode is string && d.countryCode.size() >= 2 && d.countryCode.size() <= 8
+        && d.paymentMethod is string && d.paymentMethod.size() >= 1 && d.paymentMethod.size() <= 60
+        && d.amountLabel is string && d.amountLabel.size() >= 1 && d.amountLabel.size() <= 30
+        && d.creditsRequested is number && d.creditsRequested == 100
+        && d.transactionRef is string && d.transactionRef.size() >= 4 && d.transactionRef.size() <= 80
+        && d.status is string && isValidCreditOrderStatus(d.status)
+        && (!('adminMessage' in d) || (d.adminMessage is string && d.adminMessage.size() <= 300))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
     // Admin role marker docs: users may only check their own UID; client writes forbidden.
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid);
@@ -317,6 +337,28 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
     }
 
+    // Verified AI Credit Top-Up Orders (+100 AI credits): owner submits pending; admin verifies TrxID and approves.
+    match /credit_orders/{orderId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidCreditOrder(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminMessage' in incoming())
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidCreditOrder(incoming())
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
+      allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+    }
+
     // Sleep Circle community leaderboard profiles (no PII emails) & Sweet-Dreams cheers
     match /sleep_circle/{userId} {
       allow get, list: if isSignedIn();
@@ -368,12 +410,12 @@ service cloud.firestore {
       }
 
       match /subscription/{docId} {
-        allow get, list: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update: if (isOwner(userId) || isAdmin())
           && docId == 'entitlement'
           && isValidSubscription(incoming())
           && incoming().updatedAt <= request.time;
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || isAdmin();
       }
     }
   }

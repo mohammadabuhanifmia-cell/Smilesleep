@@ -26,9 +26,12 @@ import com.example.data.AdhanReciters
 import com.example.data.AiChatMessageEntity
 import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
+import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
+import com.example.data.CREDIT_PACK_AMOUNT
+import com.example.data.CreditTopUpOrder
 import com.example.data.DownloadState
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
@@ -75,12 +78,14 @@ import com.example.util.PrayerName
 import com.example.util.PrayerTimeCalculator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.example.widget.WidgetSyncHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -204,6 +209,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _allBugReports = MutableStateFlow<List<BugReport>>(emptyList())
     val allBugReports: StateFlow<List<BugReport>> = _allBugReports.asStateFlow()
 
+    private val _myCreditOrders = MutableStateFlow<List<CreditTopUpOrder>>(emptyList())
+    val myCreditOrders: StateFlow<List<CreditTopUpOrder>> = _myCreditOrders.asStateFlow()
+
+    private val _allCreditOrders = MutableStateFlow<List<CreditTopUpOrder>>(emptyList())
+    val allCreditOrders: StateFlow<List<CreditTopUpOrder>> = _allCreditOrders.asStateFlow()
+
     val entitlement: StateFlow<UserEntitlement> = repo.preferencesFlow
         .map { it.toEntitlement() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserEntitlement())
@@ -240,10 +251,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var allRecsListenerJob: Job? = null
     private var myBugsListenerJob: Job? = null
     private var allBugsListenerJob: Job? = null
+    private var myCreditOrdersListenerJob: Job? = null
+    private var allCreditOrdersListenerJob: Job? = null
     private var subscriptionListenerJob: Job? = null
     private var circleListenerJob: Job? = null
     private var cheersListenerJob: Job? = null
     private var activeCloudUid: String? = null
+    private var lastManualDowngradeMs: Long = 0L
 
     private val _circleMembers = MutableStateFlow<List<SleepCircleMember>>(emptyList())
     val circleMembers: StateFlow<List<SleepCircleMember>> = _circleMembers.asStateFlow()
@@ -324,6 +338,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
             }
+        }
+
+        viewModelScope.launch {
+            combine(preferences, alarms) { prefs, alarmList -> prefs to alarmList }
+                .collect { (prefs, alarmList) ->
+                    WidgetSyncHelper.saveState(app, prefs, alarmList)
+                }
         }
 
         attachCloudListenersIfSignedIn()
@@ -689,7 +710,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
                 triggerSubscriptionPrompt(
-                    "Free plan allows up to $FREE_MAX_ALARMS wake-up alarms. Upgrade to Pro or watch 5 ads for unlimited alarms!",
+                    "Free plan allows up to $FREE_MAX_ALARMS wake-up alarms. Watch 5 ads for Pro access and multi-alarm support!",
                 )
                 return@launch
             }
@@ -889,6 +910,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         res.onSuccess { _allBugReports.value = it }
                     }
                 }
+                allCreditOrdersListenerJob?.cancel()
+                allCreditOrdersListenerJob = viewModelScope.launch {
+                    repo.observeAllCreditOrders().collect { res ->
+                        res.onSuccess { _allCreditOrders.value = it }
+                    }
+                }
             }
         }
 
@@ -897,10 +924,45 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 res.onSuccess { cloudEnt ->
                     val localEnt = repo.preferencesFlow.first().toEntitlement()
                     if (cloudEnt != null) {
-                        val merged = mergeLocalAndCloudEntitlement(localEnt, cloudEnt)
+                        val downgradedRecently = System.currentTimeMillis() - lastManualDowngradeMs < 8_000L
+                        val merged = if (downgradedRecently && !localEnt.isProActive()) {
+                            localEnt
+                        } else {
+                            mergeLocalAndCloudEntitlement(localEnt, cloudEnt)
+                        }
                         normalizeAndPersistEntitlement(merged, syncCloud = merged != cloudEnt)
                     } else {
                         normalizeAndPersistEntitlement(localEnt, syncCloud = true)
+                    }
+                }
+            }
+        }
+
+        myCreditOrdersListenerJob = viewModelScope.launch {
+            repo.observeMyCreditOrders(user.uid).collect { res ->
+                res.onSuccess { orders ->
+                    _myCreditOrders.value = orders
+                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedCreditOrderIds
+                    orders.filter { it.status == "approved" && it.id !in notifiedIds }.forEach { ord ->
+                        repo.markCreditOrderNotified(ord.id)
+                        val title = "+${ord.creditsRequested} AI Credits Added!"
+                        val body = ord.adminMessage?.takeIf { it.isNotBlank() }
+                            ?: "Your ${ord.paymentMethod} (${ord.amountLabel}) credit top-up was verified."
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = title,
+                                body = body,
+                                type = "PRO_UNLOCKED",
+                                targetScreen = NotificationTarget.SUBSCRIPTION.name,
+                            ),
+                        )
+                        ReminderScheduler.postSystemNotification(
+                            context = app,
+                            notificationId = 8790 + (ord.id.hashCode() and 0xFF),
+                            title = title,
+                            body = body,
+                            target = NotificationTarget.SUBSCRIPTION,
+                        )
                     }
                 }
             }
@@ -1101,6 +1163,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         allRecsListenerJob?.cancel()
         myBugsListenerJob?.cancel()
         allBugsListenerJob?.cancel()
+        myCreditOrdersListenerJob?.cancel()
+        allCreditOrdersListenerJob?.cancel()
         subscriptionListenerJob?.cancel()
         circleListenerJob?.cancel()
         cheersListenerJob?.cancel()
@@ -1111,6 +1175,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         allRecsListenerJob = null
         myBugsListenerJob = null
         allBugsListenerJob = null
+        myCreditOrdersListenerJob = null
+        allCreditOrdersListenerJob = null
         subscriptionListenerJob = null
         circleListenerJob = null
         cheersListenerJob = null
@@ -1122,6 +1188,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _allRecommendations.value = emptyList()
         _myBugReports.value = emptyList()
         _allBugReports.value = emptyList()
+        _myCreditOrders.value = emptyList()
+        _allCreditOrders.value = emptyList()
         _circleMembers.value = emptyList()
         _myCheers.value = emptyList()
         _circleError.value = null
@@ -2301,6 +2369,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setProPaletteId(paletteId: String) {
+        viewModelScope.launch {
+            if (!entitlement.value.isProActive() && paletteId != AppColorPalette.OCEAN_BLUE.id) {
+                triggerSubscriptionPrompt("Custom app themes are part of Smilesleep Pro. Watch 5 ads to unlock Pro for 30 days!")
+                return@launch
+            }
+            repo.setProPaletteId(paletteId)
+            val title = AppColorPalette.byId(paletteId).title
+            showMessage("Theme updated to $title")
+        }
+    }
+
     fun recordRewardedAdWatched() {
         viewModelScope.launch {
             val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
@@ -2311,7 +2391,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 val nextReset = now + MONTH_MILLIS
                 val upgraded = cur.copy(
                     planType = "ad_monthly",
-                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    aiCredits = maxOf(cur.aiCredits, PRO_MONTHLY_AI_CREDITS),
                     proExpiresAtMs = newExpiry,
                     creditsResetAtMs = nextReset,
                     adsWatched = 0,
@@ -2324,12 +2404,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 repo.insertNotification(
                     AppNotificationEntity(
                         title = "1 Month Pro Unlocked!",
-                        body = "You watched 5 ads and unlocked Smilesleep Pro for 30 days: 100 AI credits + unlimited alarms. (Renews monthly, not lifetime.)",
+                        body = "You watched 5 ads and unlocked Smilesleep Pro for 30 days: 100 AI credits, custom themes, Home widgets, and multi-alarm support.",
                         type = "PRO_UNLOCKED",
                         targetScreen = NotificationTarget.SUBSCRIPTION.name,
                     ),
                 )
-                showMessage("Unlocked 1 Month Pro! 100 AI credits + unlimited alarms ready.")
+                showMessage("Unlocked 1 Month Pro! 100 AI credits, themes, and widgets are ready.")
             } else {
                 val updated = cur.copy(adsWatched = nextCount)
                 repo.saveLocalEntitlement(updated)
@@ -2341,46 +2421,86 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun activateSubscriptionPlan(planType: String, paymentMethod: String, countryCode: String) {
+    fun downgradeToFreePlan() {
         viewModelScope.launch {
+            lastManualDowngradeMs = System.currentTimeMillis()
             val cur = repo.preferencesFlow.first().toEntitlement()
-            val now = System.currentTimeMillis()
-            val pricing = SubscriptionPricingHelper.pricingFor(countryCode)
-            val updated = if (planType == "lifetime") {
-                cur.copy(
-                    planType = "lifetime",
-                    aiCredits = PRO_MONTHLY_AI_CREDITS,
-                    proExpiresAtMs = 0L,
-                    creditsResetAtMs = now + MONTH_MILLIS,
-                    adsWatched = 0,
-                    paymentMethod = paymentMethod,
-                    countryCode = pricing.countryCode,
-                )
-            } else {
-                cur.copy(
-                    planType = "monthly",
-                    aiCredits = PRO_MONTHLY_AI_CREDITS,
-                    proExpiresAtMs = now + MONTH_MILLIS,
-                    creditsResetAtMs = now + MONTH_MILLIS,
-                    adsWatched = 0,
-                    paymentMethod = paymentMethod,
-                    countryCode = pricing.countryCode,
-                )
-            }
-            repo.saveLocalEntitlement(updated)
-            if (Firebase.auth.currentUser != null) {
-                repo.syncEntitlementToCloud(updated)
-            }
-            val label = if (planType == "lifetime") "Smilesleep Pro Lifetime (${pricing.lifetimeShort})" else "Monthly Pro (${pricing.monthlyShort})"
-            repo.insertNotification(
-                AppNotificationEntity(
-                    title = "$label Active!",
-                    body = "Enjoy 100 AI credits/month (renewed every 30 days) and unlimited wake-up alarms via $paymentMethod.",
-                    type = "PRO_UNLOCKED",
-                    targetScreen = NotificationTarget.SUBSCRIPTION.name,
-                ),
+            val downgraded = cur.copy(
+                planType = "free",
+                proExpiresAtMs = 0L,
+                aiCredits = cur.aiCredits.coerceAtMost(FREE_AI_CREDITS),
+                adsWatched = 0,
+                paymentMethod = "",
+                creditsResetAtMs = System.currentTimeMillis() + MONTH_MILLIS,
             )
-            showMessage("$label activated! 100 AI credits & unlimited alarms unlocked.")
+            repo.saveLocalEntitlement(downgraded)
+            repo.setProPaletteId(AppColorPalette.OCEAN_BLUE.id)
+            if (Firebase.auth.currentUser != null) {
+                repo.syncEntitlementToCloud(downgraded)
+            }
+            showMessage("Downgraded to Free Plan.")
+        }
+    }
+
+    fun submitCreditTopUpOrder(
+        paymentMethod: String,
+        amountLabel: String,
+        countryCode: String,
+        transactionRef: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            onDone(false, "Please sign in with Google to submit a verified credit order.")
+            return
+        }
+        viewModelScope.launch {
+            val name = user.displayName?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")
+                ?: "Smilesleep Listener"
+            val res = repo.submitCreditTopUpOrder(
+                submittedByName = name,
+                countryCode = countryCode,
+                paymentMethod = paymentMethod,
+                amountLabel = amountLabel,
+                transactionRef = transactionRef,
+            )
+            res.onSuccess {
+                showMessage("Order submitted! +$CREDIT_PACK_AMOUNT AI credits will be added once verified.")
+                onDone(true, "Order submitted for verification!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not submit order.")
+            }
+        }
+    }
+
+    fun adminApproveCreditOrder(order: CreditTopUpOrder, adminNote: String? = null) {
+        viewModelScope.launch {
+            val res = repo.adminApproveCreditOrder(order, adminNote)
+            res.onSuccess {
+                showMessage("Approved ${order.submittedByName} (+${order.creditsRequested} AI credits added!)")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not approve order.")
+            }
+        }
+    }
+
+    fun adminDeclineCreditOrder(order: CreditTopUpOrder, adminNote: String? = null) {
+        viewModelScope.launch {
+            val res = repo.adminDeclineCreditOrder(order.id, adminNote)
+            res.onSuccess {
+                showMessage("Declined order from ${order.submittedByName}")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not decline order.")
+            }
+        }
+    }
+
+    fun adminDeleteCreditOrder(order: CreditTopUpOrder) {
+        viewModelScope.launch {
+            val res = repo.deleteCreditOrder(order.id)
+            res.onSuccess { showMessage("Deleted credit order") }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete order.") }
         }
     }
 
@@ -2396,10 +2516,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             cloud.adsWatched > local.adsWatched -> cloud
             else -> cloud.copy(
                 countryCode = cloud.countryCode.ifBlank { local.countryCode },
-                aiCredits = minOf(cloud.aiCredits, local.aiCredits),
+                // Keep higher cloud balance when admin approves a credit pack!
+                aiCredits = maxOf(cloud.aiCredits, local.aiCredits.coerceAtMost(cloud.aiCredits)),
             )
         }
-        return chosen.copy(countryCode = chosen.countryCode.ifBlank { local.countryCode })
+        return chosen.copy(
+            countryCode = chosen.countryCode.ifBlank { local.countryCode },
+            aiCredits = maxOf(chosen.aiCredits, cloud.aiCredits),
+        )
     }
 
     private suspend fun normalizeAndPersistEntitlement(ent: UserEntitlement, syncCloud: Boolean): UserEntitlement {

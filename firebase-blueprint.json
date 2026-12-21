@@ -158,6 +158,25 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["planType", "aiCredits", "proExpiresAtMs", "creditsResetAtMs", "adsWatched", "updatedAt"]
+    },
+    "CreditTopUpOrder": {
+      "title": "Credit Top-Up Order",
+      "description": "Verified purchase order for +100 extra AI credits paid via regional payment gateway with TrxID verification by admin.",
+      "type": "object",
+      "properties": {
+        "submittedByUid": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "amountLabel": { "type": "string" },
+        "creditsRequested": { "type": "number" },
+        "transactionRef": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "adminMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submittedByUid", "submittedByName", "countryCode", "paymentMethod", "amountLabel", "creditsRequested", "transactionRef", "status", "createdAt", "updatedAt"]
     }
   },
   "auth": {
@@ -202,7 +221,11 @@
     },
     "/users/{userId}/subscription/{docId}": {
       "schema": "UserSubscription",
-      "description": "Owner-only synced AI credits, Pro status, and rewarded-ad count."
+      "description": "Owner & admin synced AI credits, Pro status, and rewarded-ad count."
+    },
+    "/credit_orders/{orderId}": {
+      "schema": "CreditTopUpOrder",
+      "description": "User-submitted +100 AI credit top-up orders verified and approved by admin."
     }
   }
 }

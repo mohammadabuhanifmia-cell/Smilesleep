@@ -78,11 +78,22 @@ import com.example.util.PrayerTimeCalculator
 
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import com.example.data.AppColorPalette
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.data.UserEntitlement
+import com.example.widget.PrayerAdhanWidgetProvider
+import com.example.widget.SmilesleepQuickWidgetProvider
+import com.example.widget.WidgetSyncHelper
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -97,6 +108,7 @@ fun SettingsScreen(
     entitlement: UserEntitlement = UserEntitlement(),
     onOpenSubscription: () -> Unit = {},
     onOpenBugReport: () -> Unit = {},
+    onSelectProPalette: (String) -> Unit = {},
     onSignInClick: () -> Unit,
     onSignOut: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -116,6 +128,7 @@ fun SettingsScreen(
     onVersionTapHint: (String) -> Unit,
 ) {
     val smile = SmileTheme.colors
+    val context = LocalContext.current
     var showClearConfirm by remember { mutableStateOf(false) }
     var versionTapCount by remember { mutableIntStateOf(0) }
     val nextFajr = remember { PrayerTimeCalculator.computeNextFajr() }
@@ -234,6 +247,21 @@ fun SettingsScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (entitlement.isProActive()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            ) {
+                                                Text(
+                                                    text = "PRO",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                        }
                                         if (isAdminUser) {
                                             Surface(
                                                 shape = RoundedCornerShape(50),
@@ -330,16 +358,39 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = entitlement.planDisplayLabel(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (isPro) "Subscribed • Pro Active" else entitlement.planDisplayLabel(),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isPro) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    ) {
+                                        Text(
+                                            text = "PRO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = if (isPro) {
-                                    "${entitlement.aiCredits}/$PRO_MONTHLY_AI_CREDITS AI credits this month • Unlimited alarms"
+                                    "${entitlement.aiCredits} AI credits • ${entitlement.remainingProDays()}d left • Multi-alarm & Themes"
                                 } else {
                                     "${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits • Up to $FREE_MAX_ALARMS alarms"
                                 },
@@ -348,7 +399,7 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (isPro) "Tap to view Pro perks or extend" else "Tap to upgrade or watch 5 ads for 1 month free",
+                                text = if (isPro) "Tap to manage plan, buy +100 AI credits, or report an issue" else "Watch 5 ads to unlock 1 Month Pro",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -363,8 +414,12 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance Card (Light matching screenshot vs Dim Night Mode)
+            // Appearance Card (Light vs Dim Night Mode + Pro Color Palettes)
             item {
+                val isPro = entitlement.isProActive()
+                val activePalette = remember(preferences.proPaletteId) {
+                    AppColorPalette.byId(preferences.proPaletteId)
+                }
                 SettingsSectionCard(title = "Appearance") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -396,6 +451,222 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+
+                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "App Accent Theme",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isPro) smile.blueSoft else smile.amberSoft,
+                        ) {
+                            Text(
+                                text = if (isPro) "PRO UNLOCKED" else "PRO",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                                color = if (isPro) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AppColorPalette.entries.forEach { palette ->
+                            val selected = activePalette == palette
+                            val locked = !isPro && palette != AppColorPalette.OCEAN_BLUE
+                            val swatchColor = if (smile.isNight) Color(palette.darkPrimaryHex) else Color(palette.lightPrimaryHex)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) smile.blueSoft else smile.mutedPill,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else smile.divider,
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        if (locked) {
+                                            onOpenSubscription()
+                                        } else {
+                                            onSelectProPalette(palette.id)
+                                        }
+                                    }
+                                    .testTag("palette_chip_${palette.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        } else if (locked) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(10.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = palette.title,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pro Home Screen Widgets (Prayer & Adhan + Quick Sleep & Alarm)
+            item {
+                val isPro = entitlement.isProActive()
+                SettingsSectionCard(title = "Home Screen Widgets") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(smile.blueSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Glanceable Android Widgets",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (!isPro) {
+                                    Surface(shape = RoundedCornerShape(50), color = smile.amberSoft) {
+                                        Text(
+                                            text = "PRO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = smile.amberIcon,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Pin live Prayer times and one-tap Sleep & Alarm controls to your Android home screen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = smile.divider)
+                    Spacer(Modifier.height(10.dp))
+
+                    WidgetPinRow(
+                        icon = Icons.Rounded.NightsStay,
+                        title = "Prayer & Adhan Widget",
+                        subtitle = "Shows current & next salah countdown",
+                        isPro = isPro,
+                        iconBg = smile.successSoft,
+                        iconTint = smile.successIcon,
+                        onAction = {
+                            if (!isPro) {
+                                onOpenSubscription()
+                            } else {
+                                val pinned = WidgetSyncHelper.requestPinWidget(context, PrayerAdhanWidgetProvider::class.java)
+                                if (pinned) {
+                                    onVersionTapHint("Confirm adding Prayer & Adhan widget on your home screen.")
+                                } else {
+                                    onVersionTapHint("Long-press your Home Screen → Widgets → Smilesleep → Prayer & Adhan.")
+                                }
+                            }
+                        },
+                        testTag = "pin_prayer_widget_button",
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    WidgetPinRow(
+                        icon = Icons.Rounded.Bedtime,
+                        title = "Quick Sleep & Alarm Widget",
+                        subtitle = "Shows next wake alarm & 1-tap sleep launch",
+                        isPro = isPro,
+                        iconBg = smile.blueSoft,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onAction = {
+                            if (!isPro) {
+                                onOpenSubscription()
+                            } else {
+                                val pinned = WidgetSyncHelper.requestPinWidget(context, SmilesleepQuickWidgetProvider::class.java)
+                                if (pinned) {
+                                    onVersionTapHint("Confirm adding Quick Sleep widget on your home screen.")
+                                } else {
+                                    onVersionTapHint("Long-press your Home Screen → Widgets → Smilesleep → Quick Sleep.")
+                                }
+                            }
+                        },
+                        testTag = "pin_sleep_widget_button",
+                    )
                 }
             }
 
@@ -911,3 +1182,82 @@ private fun PermissionRow(
         }
     }
 }
+
+@Composable
+private fun WidgetPinRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    isPro: Boolean,
+    iconBg: Color,
+    iconTint: Color,
+    onAction: () -> Unit,
+    testTag: String,
+) {
+    val smile = SmileTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(iconBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (isPro) smile.blueSoft else smile.amberSoft,
+            modifier = Modifier
+                .height(48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable { onAction() }
+                .testTag(testTag),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (!isPro) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = smile.amberIcon,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Text(
+                    text = if (isPro) "Add Widget" else "Pro",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (isPro) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+

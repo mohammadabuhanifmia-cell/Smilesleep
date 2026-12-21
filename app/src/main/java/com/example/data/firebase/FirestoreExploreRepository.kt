@@ -7,6 +7,8 @@ import com.example.data.BUG_IMPORTANCE_LEVELS
 import com.example.data.BUG_REPORT_CATEGORIES
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
+import com.example.data.CREDIT_PACK_AMOUNT
+import com.example.data.CreditTopUpOrder
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.MONTH_MILLIS
 import com.example.data.MusicRecommendation
@@ -132,6 +134,7 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_STORIES = "sleep_stories"
         const val COLLECTION_RECOMMENDATIONS = "music_recommendations"
         const val COLLECTION_BUG_REPORTS = "bug_reports"
+        const val COLLECTION_CREDIT_ORDERS = "credit_orders"
         const val COLLECTION_SLEEP_CIRCLE = "sleep_circle"
         const val SUBCOLLECTION_CHEERS = "cheers"
         const val COLLECTION_USERS = "users"
@@ -1054,6 +1057,212 @@ class FirestoreExploreRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_USERS/$SUBCOLLECTION_SUBSCRIPTION")
+        Result.failure(Exception(msg, e))
+    }
+
+    // --- Verified AI Credit Top-Up Orders (+100 Credits) ---
+
+    private fun DocumentSnapshot.toCreditOrderOrNull(): CreditTopUpOrder? {
+        val uid = getString("submittedByUid")?.takeIf { it.isNotBlank() } ?: return null
+        val name = getString("submittedByName")?.takeIf { it.isNotBlank() } ?: "Sleeper"
+        val country = getString("countryCode")?.takeIf { it.isNotBlank() } ?: "BD"
+        val method = getString("paymentMethod")?.takeIf { it.isNotBlank() } ?: "bKash"
+        val amount = getString("amountLabel")?.takeIf { it.isNotBlank() } ?: "৳50"
+        val credits = (getLong("creditsRequested") ?: CREDIT_PACK_AMOUNT.toLong()).toInt()
+        val trx = getString("transactionRef")?.takeIf { it.isNotBlank() } ?: return null
+        val status = getString("status") ?: "pending"
+        val adminMsg = getString("adminMessage")?.takeIf { it.isNotBlank() }
+        val createdAtMs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: System.currentTimeMillis()
+        val updatedAtMs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: createdAtMs
+        return CreditTopUpOrder(
+            id = id,
+            submittedByUid = uid,
+            submittedByName = name,
+            countryCode = country,
+            paymentMethod = method,
+            amountLabel = amount,
+            creditsRequested = credits,
+            transactionRef = trx,
+            status = status,
+            adminMessage = adminMsg,
+            createdAt = createdAtMs,
+            updatedAt = updatedAtMs,
+        )
+    }
+
+    fun observeMyCreditOrders(userId: String): Flow<Result<List<CreditTopUpOrder>>> =
+        db.collection(COLLECTION_CREDIT_ORDERS)
+            .whereEqualTo("submittedByUid", userId)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents
+                    .mapNotNull { it.toCreditOrderOrNull() }
+                    .sortedByDescending { it.createdAt }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_CREDIT_ORDERS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    fun observeAllCreditOrders(): Flow<Result<List<CreditTopUpOrder>>> =
+        db.collection(COLLECTION_CREDIT_ORDERS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents.mapNotNull { it.toCreditOrderOrNull() }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_CREDIT_ORDERS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    suspend fun submitCreditTopUpOrder(
+        submittedByName: String,
+        countryCode: String,
+        paymentMethod: String,
+        amountLabel: String,
+        transactionRef: String,
+    ): Result<CreditTopUpOrder> = try {
+        val uid = requireUid()
+        val cleanName = submittedByName.trim().ifBlank { "Sleeper" }.take(100)
+        val cleanCountry = countryCode.trim().uppercase().take(8).ifBlank { "US" }
+        val cleanMethod = paymentMethod.trim().take(60).ifBlank { "Card" }
+        val cleanAmount = amountLabel.trim().take(30).ifBlank { "$0.59" }
+        val cleanTrx = transactionRef.trim().take(80)
+        require(cleanTrx.length >= 4) { "Please enter your payment Transaction ID / reference (at least 4 characters)." }
+
+        val docId = "crd_${System.currentTimeMillis()}_${(uid.hashCode() and 0xFFFF)}"
+        val payload = hashMapOf<String, Any>(
+            "submittedByUid" to uid,
+            "submittedByName" to cleanName,
+            "countryCode" to cleanCountry,
+            "paymentMethod" to cleanMethod,
+            "amountLabel" to cleanAmount,
+            "creditsRequested" to CREDIT_PACK_AMOUNT,
+            "transactionRef" to cleanTrx,
+            "status" to "pending",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_CREDIT_ORDERS).document(docId).set(payload).await()
+        Result.success(
+            CreditTopUpOrder(
+                id = docId,
+                submittedByUid = uid,
+                submittedByName = cleanName,
+                countryCode = cleanCountry,
+                paymentMethod = cleanMethod,
+                amountLabel = cleanAmount,
+                creditsRequested = CREDIT_PACK_AMOUNT,
+                transactionRef = cleanTrx,
+                status = "pending",
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.CREATE, COLLECTION_CREDIT_ORDERS)
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun adminApproveCreditOrder(
+        order: CreditTopUpOrder,
+        adminMessage: String?,
+    ): Result<Unit> = try {
+        requireUid()
+        val orderRef = db.collection(COLLECTION_CREDIT_ORDERS).document(order.id)
+        val subRef = db.collection(COLLECTION_USERS)
+            .document(order.submittedByUid)
+            .collection(SUBCOLLECTION_SUBSCRIPTION)
+            .document(DOC_ENTITLEMENT)
+
+        val cleanMsg = adminMessage?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+            ?: "Payment verified (${order.transactionRef})! +${order.creditsRequested} AI credits added to your account."
+
+        db.runTransaction { tx ->
+            val orderSnap = tx.get(orderRef)
+            val currentStatus = orderSnap.getString("status") ?: "pending"
+            if (currentStatus == "approved") {
+                return@runTransaction null
+            }
+
+            val subSnap = tx.get(subRef)
+            val now = System.currentTimeMillis()
+            val curCredits = (subSnap.getLong("aiCredits") ?: FREE_AI_CREDITS.toLong()).toInt()
+            val newCredits = (curCredits + order.creditsRequested).coerceAtMost(10_000)
+
+            tx.update(
+                orderRef,
+                mapOf(
+                    "status" to "approved",
+                    "adminMessage" to cleanMsg,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+
+            if (subSnap.exists()) {
+                val entUpdate = hashMapOf<String, Any>(
+                    "aiCredits" to newCredits,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                tx.update(subRef, entUpdate)
+            } else {
+                val entCreate = hashMapOf<String, Any>(
+                    "planType" to "free",
+                    "aiCredits" to newCredits,
+                    "proExpiresAtMs" to 0L,
+                    "creditsResetAtMs" to (now + MONTH_MILLIS),
+                    "adsWatched" to 0,
+                    "countryCode" to order.countryCode,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                tx.set(subRef, entCreate)
+            }
+            null
+        }.await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_CREDIT_ORDERS/${order.id}")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun adminDeclineCreditOrder(orderId: String, adminMessage: String?): Result<Unit> = try {
+        requireUid()
+        val cleanMsg = adminMessage?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+            ?: "Transaction reference could not be verified. Please double-check your TrxID and try again."
+        db.collection(COLLECTION_CREDIT_ORDERS).document(orderId).update(
+            mapOf(
+                "status" to "declined",
+                "adminMessage" to cleanMsg,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_CREDIT_ORDERS/$orderId")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun deleteCreditOrder(orderId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_CREDIT_ORDERS).document(orderId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_CREDIT_ORDERS/$orderId")
         Result.failure(Exception(msg, e))
     }
 }

@@ -12,8 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -79,6 +81,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -332,6 +335,14 @@ private fun SmilesleepMainApp(
     val arenaContacts by vm.arenaContacts.collectAsStateWithLifecycle()
     val arenaEvents by vm.arenaEvents.collectAsStateWithLifecycle()
     val arenaCosmetics by vm.arenaCosmetics.collectAsStateWithLifecycle()
+    val arenaCosmeticsLoaded by vm.arenaCosmeticsLoaded.collectAsStateWithLifecycle()
+    val arenaDirectory by vm.arenaDirectory.collectAsStateWithLifecycle()
+    val arenaDirectoryLoaded by vm.arenaDirectoryLoaded.collectAsStateWithLifecycle()
+    val homeBanners by vm.homeBanners.collectAsStateWithLifecycle()
+    val homeBannersLoaded by vm.homeBannersLoaded.collectAsStateWithLifecycle()
+    val xpHistory by vm.xpHistory.collectAsStateWithLifecycle()
+    val joinedEventIds by vm.joinedEventIds.collectAsStateWithLifecycle()
+    val countryMemberCounts by vm.countryMemberCounts.collectAsStateWithLifecycle()
     val activeLoungeCountryCode by vm.activeLoungeCountryCode.collectAsStateWithLifecycle()
     val activeLoungeChatId by vm.activeLoungeChatId.collectAsStateWithLifecycle()
     val activeLoungeTitle by vm.activeLoungeTitle.collectAsStateWithLifecycle()
@@ -344,6 +355,10 @@ private fun SmilesleepMainApp(
     val arenaOutbox by vm.arenaOutbox.collectAsStateWithLifecycle()
     val isDeviceOnline by vm.isDeviceOnline.collectAsStateWithLifecycle()
     val arenaBusy by vm.arenaBusy.collectAsStateWithLifecycle()
+    val myCircleMember = remember(circleMembers, currentUser?.uid) {
+        val uid = currentUser?.uid ?: return@remember null
+        circleMembers.firstOrNull { it.userId == uid }
+    }
     val myCircleRank = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember 0
         val idx = circleMembers.indexOfFirst { it.userId == uid }
@@ -372,9 +387,14 @@ private fun SmilesleepMainApp(
     val prayerCachingReciterId by vm.prayerCachingReciterId.collectAsStateWithLifecycle()
     val adhanCacheVersion by vm.adhanCacheVersion.collectAsStateWithLifecycle()
     var dismissLowVolBanner by remember { mutableStateOf(false) }
+    var dismissOfflineBanner by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(showSplashInitially) }
     var navButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var openNavMenuTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isDeviceOnline) {
+        if (isDeviceOnline) dismissOfflineBanner = false
+    }
 
     LaunchedEffect(Unit) {
         RewardedAdManager.ensureInitialized(context)
@@ -589,12 +609,62 @@ private fun SmilesleepMainApp(
                         )
                     }
 
-                    Box(modifier = Modifier.weight(1f)) {
-                        PullToRefreshBox(
-                            isRefreshing = isRefreshing,
-                            onRefresh = vm::refreshAllData,
-                            modifier = Modifier.fillMaxSize(),
+                    Column(modifier = Modifier.weight(1f)) {
+                        // Tiny, non-intrusive dismissible red Wi-Fi offline banner at very top of app
+                        AnimatedVisibility(
+                            visible = !isDeviceOnline && !dismissOfflineBanner,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
                         ) {
+                            Surface(
+                                color = Color(0xFFDC2626).copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("top_offline_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .padding(start = 12.dp, end = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WifiOff,
+                                        contentDescription = "Offline",
+                                        tint = Color(0xFFDC2626),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "You're offline — check your connection",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFDC2626),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = { dismissOfflineBanner = true },
+                                        modifier = Modifier.testTag("dismiss_offline_banner"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss offline notice",
+                                            tint = Color(0xFFDC2626),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            PullToRefreshBox(
+                                isRefreshing = isRefreshing,
+                                onRefresh = vm::refreshAllData,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
                         when (currentTab) {
                             AppDestination.HOME -> HomeScreen(
                                 playback = playback,
@@ -605,6 +675,8 @@ private fun SmilesleepMainApp(
                                 alarms = alarms,
                                 exploreTracks = exploreState.tracks,
                                 stories = allStories,
+                                homeBanners = homeBanners,
+                                homeBannersLoaded = homeBannersLoaded,
                                 isProActive = entitlement.isProActive(),
                                 isSignedIn = currentUser != null,
                                 tracks = tracks,
@@ -636,6 +708,25 @@ private fun SmilesleepMainApp(
                                 onOpenExploreTab = {
                                     currentTab = AppDestination.EXPLORE
                                     exploreSection = 0
+                                },
+                                onHomeBannerAction = { route ->
+                                    when (route.lowercase()) {
+                                        "arena" -> currentTab = AppDestination.ARENA
+                                        "alarms" -> currentTab = AppDestination.ALARMS
+                                        "prayer" -> showPrayerAdhan = true
+                                        "breathing" -> showBreathingSheet = true
+                                        "nightly" -> {
+                                            currentTab = AppDestination.EXPLORE
+                                            exploreSection = 1
+                                        }
+                                        "subscription" -> vm.triggerSubscriptionPrompt(null)
+                                        "timer" -> showTimerSheet = true
+                                        "credits" -> showCredits = true
+                                        else -> {
+                                            currentTab = AppDestination.EXPLORE
+                                            exploreSection = 0
+                                        }
+                                    }
                                 },
                                 onPlayExploreTrack = { cloudTrack ->
                                     vm.playExploreTrack(cloudTrack)
@@ -704,10 +795,20 @@ private fun SmilesleepMainApp(
                                 isOnline = isDeviceOnline,
                                 isBusy = arenaBusy,
                                 cosmetics = arenaCosmetics,
+                                cosmeticsLoaded = arenaCosmeticsLoaded,
+                                arenaDirectory = arenaDirectory,
+                                arenaDirectoryLoaded = arenaDirectoryLoaded,
+                                countryMemberCounts = countryMemberCounts,
+                                joinedEventIds = joinedEventIds,
+                                userXp = myCircleMember?.xp ?: 0L,
+                                userLevel = myCircleMember?.level ?: 1,
+                                userStreakDays = myCircleMember?.streakDays ?: 0,
+                                xpHistory = xpHistory,
                                 activeLoungeCountryCode = activeLoungeCountryCode,
                                 activeLoungeChatId = activeLoungeChatId,
                                 activeLoungeTitle = activeLoungeTitle,
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
+                                onJoinEvent = vm::joinArenaEvent,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onSaveProfile = vm::saveMyArenaProfile,
@@ -902,6 +1003,7 @@ private fun SmilesleepMainApp(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1148,6 +1250,7 @@ private fun SmilesleepMainApp(
                     allCreditOrders = allCreditOrders,
                     arenaEvents = arenaEvents,
                     arenaCosmetics = arenaCosmetics,
+                    homeBanners = homeBanners,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -1173,7 +1276,11 @@ private fun SmilesleepMainApp(
                     onPublishArenaEvent = vm::adminPublishArenaEvent,
                     onDeleteArenaEvent = vm::adminDeleteArenaEvent,
                     onPublishArenaCosmetic = vm::adminPublishArenaCosmetic,
+                    onUpdateArenaCosmetic = vm::adminUpdateArenaCosmetic,
                     onDeleteArenaCosmetic = vm::adminDeleteArenaCosmetic,
+                    onPublishHomeBanner = vm::adminPublishHomeBanner,
+                    onUpdateHomeBanner = vm::adminUpdateHomeBanner,
+                    onDeleteHomeBanner = vm::adminDeleteHomeBanner,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },

@@ -35,22 +35,24 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,8 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ARENA_REACTIONS
 import com.example.data.ArenaCosmeticItem
+import com.example.data.ArenaDirectoryMember
 import com.example.data.ArenaMessage
-import com.example.data.ArenaMessageDeliveryState
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.isRegionalLoungeChatId
@@ -86,17 +88,13 @@ import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.theme.SmileTheme
+import com.example.util.SubscriptionPricingHelper
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val ARENA_QUICK_CHALLENGES = listOf(
-    "7-Night Bedtime by 10:30 PM" to "+35 XP",
-    "Fajr Wake-Up & Calm Breath" to "+35 XP",
-    "No Phone 30 Min Before Sleep" to "+35 XP",
-)
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArenaConversationScreen(
     chatId: String,
@@ -108,10 +106,13 @@ fun ArenaConversationScreen(
     isProActive: Boolean,
     isOnline: Boolean,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
+    arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
+    activeLoungeCountryCode: String = "BD",
+    onOpenSwitchRegion: () -> Unit = {},
     onBack: () -> Unit,
     onOpenPeerProfile: (String) -> Unit,
     onSendText: (text: String, replyTo: ArenaMessage?) -> Unit,
-    onSendChallenge: (title: String, reward: String) -> Unit,
+    onSendChallenge: (title: String, reward: String) -> Unit = { _, _ -> },
     onEditMessage: (messageId: String, newText: String) -> Unit,
     onToggleReaction: (ArenaMessage, String) -> Unit,
     onDeleteForMe: (messageId: String) -> Unit,
@@ -134,11 +135,16 @@ fun ArenaConversationScreen(
     var editingMessage by remember { mutableStateOf<ArenaMessage?>(null) }
     var actionTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
     var showEmojiTray by remember { mutableStateOf(false) }
-    var showChallengePicker by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
+    var showLoungeSheet by remember { mutableStateOf(false) }
 
     val isGlobal = isRegionalLoungeChatId(chatId)
-    val pendingOfflineCount = remember(messages) { messages.count { it.isPendingLocal } }
+    val loungeCountryInfo = remember(activeLoungeCountryCode) {
+        SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
+    }
+    val loungeMembers = remember(arenaDirectory, activeLoungeCountryCode) {
+        arenaDirectory.filter { it.countryCode.equals(activeLoungeCountryCode, ignoreCase = true) }
+    }
 
     // Group messages with clean date separator headers
     val timelineItems = remember(messages) { buildTimelineEntries(messages) }
@@ -181,9 +187,11 @@ fun ArenaConversationScreen(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            peerProfile?.userId?.let(onOpenPeerProfile)
+                            if (isGlobal) showLoungeSheet = true
+                            else peerProfile?.userId?.let(onOpenPeerProfile)
                         }
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .testTag("arena_conversation_header"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isGlobal) {
@@ -194,12 +202,7 @@ fun ArenaConversationScreen(
                                 .background(smile.blueSoft),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = primary,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            Text(text = loungeCountryInfo.flagEmoji, fontSize = 20.sp)
                         }
                     } else {
                         ArenaAvatar(
@@ -234,7 +237,7 @@ fun ArenaConversationScreen(
                         }
                         Text(
                             text = when {
-                                isGlobal -> "Live Sleep Lounge • Safe Space"
+                                isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info & settings"
                                 peerProfile != null -> "@${peerProfile.handle} • Tap for profile & nickname"
                                 else -> "Private Smilesleep Chat"
                             },
@@ -247,17 +250,6 @@ fun ArenaConversationScreen(
                 }
 
                 IconButton(
-                    onClick = { showChallengePicker = true },
-                    modifier = Modifier.testTag("arena_send_challenge_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
-                        contentDescription = "Send Sleep Challenge",
-                        tint = smile.amberIcon,
-                    )
-                }
-
-                IconButton(
                     onClick = { showWallpaperDialog = true },
                     modifier = Modifier.testTag("arena_wallpaper_button"),
                 ) {
@@ -265,40 +257,6 @@ fun ArenaConversationScreen(
                         imageVector = Icons.Rounded.Palette,
                         contentDescription = "Chat wallpaper",
                         tint = primary,
-                    )
-                }
-            }
-        }
-
-        // Offline / Outbox Status Banner
-        if (!isOnline || pendingOfflineCount > 0) {
-            Surface(
-                color = smile.amberSoft,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                        tint = smile.amberIcon,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (!isOnline) {
-                            "Offline mode — $pendingOfflineCount queued message(s) will send automatically"
-                        } else {
-                            "Syncing $pendingOfflineCount queued message(s)..."
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -534,14 +492,8 @@ fun ArenaConversationScreen(
                                 cursorBrush = SolidColor(primary),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(end = 10.dp)
                                     .testTag("arena_message_input"),
-                            )
-                        }
-                        IconButton(onClick = { showChallengePicker = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = "Attach challenge",
-                                tint = smile.amberIcon,
                             )
                         }
                     }
@@ -607,50 +559,6 @@ fun ArenaConversationScreen(
         )
     }
 
-    if (showChallengePicker) {
-        AlertDialog(
-            onDismissRequest = { showChallengePicker = false },
-            title = { Text("Send Sleep Challenge", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Invite friends in this chat to a calm evening habit challenge:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    ARENA_QUICK_CHALLENGES.forEach { (title, reward) ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = smile.blueSoft,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onSendChallenge(title, reward)
-                                    showChallengePicker = false
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = smile.amberIcon)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("Reward: $reward", style = MaterialTheme.typography.bodySmall, color = primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showChallengePicker = false }) { Text("Close") }
-            },
-        )
-    }
-
     if (showWallpaperDialog) {
         ArenaWallpaperPickerDialog(
             selectedWallpaperId = wallpaperId,
@@ -658,6 +566,159 @@ fun ArenaConversationScreen(
             onSelectWallpaper = onSelectWallpaper,
             onDismiss = { showWallpaperDialog = false },
         )
+    }
+
+    if (showLoungeSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showLoungeSheet = false },
+            sheetState = sheetState,
+            containerColor = smile.cardSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(smile.blueSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = loungeCountryInfo.flagEmoji, fontSize = 26.sp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${loungeCountryInfo.countryName} Lounge",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                        Text(
+                            text = "${loungeMembers.size} active member${if (loungeMembers.size == 1) "" else "s"} • Safe community space",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showLoungeSheet = false
+                            onOpenSwitchRegion()
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Switch Region", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showLoungeSheet = false
+                            showWallpaperDialog = true
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Wallpaper", maxLines = 1, softWrap = false)
+                    }
+                }
+
+                HorizontalDivider(color = smile.divider)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Members in ${loungeCountryInfo.countryName} (${loungeMembers.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+
+                if (loungeMembers.isEmpty()) {
+                    Text(
+                        text = "Be the first member to say salam in ${loungeCountryInfo.countryName} Lounge!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(loungeMembers, key = { it.userId }) { member ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = smile.mutedPill.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        showLoungeSheet = false
+                                        onOpenPeerProfile(member.userId)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ArenaAvatar(
+                                        displayName = member.displayName,
+                                        avatarBase64 = member.avatarBase64,
+                                        isPro = member.isPro,
+                                        decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                            id = member.avatarDecorationId,
+                                            directUrl = member.avatarDecorationUrl,
+                                            cosmetics = cosmetics,
+                                        ),
+                                        size = 42.dp,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        ArenaNameplateBanner(
+                                            displayName = member.displayName,
+                                            nameplateUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                                id = member.nameplateId,
+                                                directUrl = member.nameplateUrl,
+                                                cosmetics = cosmetics,
+                                            ),
+                                            isPro = member.isPro,
+                                            compact = true,
+                                        )
+                                        Text(
+                                            text = "@${member.handle} • Lv. ${member.level}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (member.isPro) ArenaProBadgePill(compact = true)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 }
 

@@ -522,6 +522,32 @@ class SmilesleepRepository(
     ) = cloudArena.publishArenaEvent(title, subtitle, category, rewardLabel, coverImageUrl)
     suspend fun deleteArenaEvent(eventId: String) = cloudArena.deleteArenaEvent(eventId)
 
+    fun observeArenaDirectory() = cloudArena.observeArenaDirectory()
+    suspend fun upsertArenaDirectory(
+        profile: ArenaUserProfile,
+        xp: Int = 0,
+        level: Int = 1,
+        streakDays: Int = 0,
+    ) = cloudArena.upsertArenaDirectory(profile, xp, level, streakDays)
+
+    fun observeHomeBanners() = cloudArena.observeHomeBanners()
+    suspend fun publishHomeBanner(
+        title: String,
+        content: String,
+        imageUrl: String,
+        buttonText: String,
+        actionRoute: String,
+    ) = cloudArena.publishHomeBanner(title, content, imageUrl, buttonText, actionRoute)
+    suspend fun updateHomeBanner(
+        bannerId: String,
+        title: String,
+        content: String,
+        imageUrl: String,
+        buttonText: String,
+        actionRoute: String,
+    ) = cloudArena.updateHomeBanner(bannerId, title, content, imageUrl, buttonText, actionRoute)
+    suspend fun deleteHomeBanner(bannerId: String) = cloudArena.deleteHomeBanner(bannerId)
+
     fun observeArenaCosmetics() = cloudArena.observeArenaCosmetics()
     suspend fun publishArenaCosmetic(
         title: String,
@@ -529,7 +555,17 @@ class SmilesleepRepository(
         imageUrl: String,
         isProOnly: Boolean,
     ) = cloudArena.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly)
+    suspend fun updateArenaCosmetic(
+        itemId: String,
+        title: String,
+        categoryId: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+    ) = cloudArena.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly)
     suspend fun deleteArenaCosmetic(itemId: String) = cloudArena.deleteArenaCosmetic(itemId)
+
+    suspend fun appendXpHistory(entry: XpHistoryEntry) = preferencesStore.appendXpHistory(entry)
+    suspend fun markEventJoined(eventId: String) = preferencesStore.markEventJoined(eventId)
 
     fun observeMyArenaDmRooms(userId: String) = cloudArena.observeMyDmRooms(userId)
     fun observeGlobalArenaRoom(

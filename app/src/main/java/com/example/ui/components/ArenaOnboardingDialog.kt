@@ -32,17 +32,20 @@ import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,10 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,11 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaUserProfile
+import com.example.data.XpHistoryEntry
 import com.example.data.normalizeArenaHandle
 import com.example.data.normalizeArenaPhone
 import com.example.ui.theme.SmileTheme
@@ -92,6 +92,11 @@ fun ArenaProfileSetupDialog(
     isBusy: Boolean,
     isMandatoryFirstSetup: Boolean,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
+    cosmeticsLoaded: Boolean = true,
+    userXp: Long = 0L,
+    userLevel: Int = 1,
+    userStreakDays: Int = 0,
+    xpHistory: List<XpHistoryEntry> = emptyList(),
     onOpenSubscription: () -> Unit,
     onSaveProfile: (
         handle: String,
@@ -151,7 +156,7 @@ fun ArenaProfileSetupDialog(
     var avatarDecorationUrl by remember(existingProfile) { mutableStateOf(existingProfile?.avatarDecorationUrl) }
     var profileEffectId by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectId) }
     var profileEffectUrl by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectUrl) }
-    var selectedCosmeticCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
+    var showStudioFullscreen by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -335,108 +340,74 @@ fun ArenaProfileSetupDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Pro Cosmetics Customizer (Ring Colors & Animations)
+                // Full-screen Marketplace Profile Studio Launcher
+                val equippedCount = listOfNotNull(
+                    nameplateId?.takeIf { it.isNotBlank() },
+                    profileDesignId?.takeIf { it.isNotBlank() },
+                    avatarDecorationId?.takeIf { it.isNotBlank() },
+                    profileEffectId?.takeIf { it.isNotBlank() },
+                ).size
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = smile.blueSoft.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = smile.blueSoft.copy(alpha = 0.65f),
+                    border = BorderStroke(1.2.dp, primary.copy(alpha = 0.30f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { showStudioFullscreen = true }
+                        .testTag("arena_open_studio_card"),
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(primary),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Rounded.Storefront,
                                 contentDescription = null,
-                                tint = primary,
-                                modifier = Modifier.size(18.dp),
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp),
                             )
-                            Text(
-                                text = "Avatar Ring & Animation",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (!isProActive) {
-                                TextButton(onClick = onOpenSubscription) {
-                                    Text("Unlock Pro", maxLines = 1, softWrap = false)
-                                }
-                            } else {
-                                ArenaProBadgePill(compact = true)
-                            }
                         }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ArenaProRingStyle.entries.forEach { ring ->
-                                val selected = proRingStyle == ring.id
-                                val locked = ring != ArenaProRingStyle.CLASSIC && !isProActive
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (selected) primary else smile.cardSurface,
-                                    border = BorderStroke(1.dp, if (selected) primary else smile.divider),
-                                    modifier = Modifier
-                                        .height(40.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable {
-                                            if (locked) onOpenSubscription() else proRingStyle = ring.id
-                                        },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .clip(CircleShape)
-                                                .background(Brush.linearGradient(ring.colors.map { Color(it) })),
-                                        )
-                                        Text(
-                                            text = ring.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        if (locked) {
-                                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ArenaProAnimStyle.entries.forEach { anim ->
-                                val selected = proAnimStyle == anim.id
-                                val locked = anim != ArenaProAnimStyle.NONE && !isProActive
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        if (locked) onOpenSubscription() else proAnimStyle = anim.id
-                                    },
-                                    label = { Text(anim.label, maxLines = 1, softWrap = false) },
-                                    trailingIcon = if (locked) {
-                                        { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                    } else null,
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Profile Studio",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 )
+                                if (isProActive) ArenaProBadgePill(compact = true)
                             }
+                            Text(
+                                text = if (equippedCount > 0) {
+                                    "$equippedCount cosmetic${if (equippedCount == 1) "" else "s"} equipped • Tap to browse shop"
+                                } else {
+                                    "Browse animated decorations, nameplates & effects"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Profile Studio",
+                            tint = primary,
+                        )
                     }
                 }
 
-                // Discord-Style 4-Category Profile Customization Studio
+                // XP, Level, Streak & Recent XP Activity History
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = smile.mutedPill.copy(alpha = 0.55f),
@@ -452,207 +423,84 @@ fun ArenaProfileSetupDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Rounded.EmojiEvents,
                                 contentDescription = null,
-                                tint = primary,
+                                tint = smile.amberIcon,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Profile Studio (Collectibles)",
+                                text = "Sleep XP & Activity",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ProfileStatPill(
+                                label = "Level",
+                                value = "Lv. $userLevel",
+                                bg = smile.blueSoft,
+                                fg = primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ProfileStatPill(
+                                label = "Total XP",
+                                value = "$userXp",
+                                bg = smile.amberSoft,
+                                fg = smile.amberIcon,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ProfileStatPill(
+                                label = "Streak",
+                                value = "${userStreakDays}d",
+                                bg = smile.successSoft,
+                                fg = smile.successIcon,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ArenaCosmeticCategory.entries.forEach { cat ->
-                                val selected = selectedCosmeticCategory == cat
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (selected) primary else smile.cardSurface,
-                                    border = BorderStroke(1.dp, if (selected) primary else smile.divider),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { selectedCosmeticCategory = cat }
-                                        .testTag("cosmetic_cat_${cat.id}"),
+                        if (xpHistory.isNotEmpty()) {
+                            HorizontalDivider(color = smile.divider)
+                            Text(
+                                text = "Recent XP Earned",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
+                            xpHistory.take(6).forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 14.dp),
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = cat.label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            text = entry.sourceTitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${entry.category} • ${fmt.format(Date(entry.timestampMs))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Surface(shape = RoundedCornerShape(50), color = smile.successSoft) {
+                                        Text(
+                                            text = "+${entry.xpDelta} XP",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = smile.successIcon,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             maxLines = 1,
                                             softWrap = false,
                                         )
                                     }
                                 }
                             }
-                        }
-
-                        val categoryItems = remember(cosmetics, selectedCosmeticCategory) {
-                            cosmetics.filter { it.parsedCategory == selectedCosmeticCategory }
-                        }
-                        val equippedId = when (selectedCosmeticCategory) {
-                            ArenaCosmeticCategory.NAMEPLATE -> nameplateId
-                            ArenaCosmeticCategory.PROFILE_DESIGN -> profileDesignId
-                            ArenaCosmeticCategory.AVATAR_DECORATION -> avatarDecorationId
-                            ArenaCosmeticCategory.PROFILE_EFFECT -> profileEffectId
-                        }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            // "None" option to unequip cleanly
-                            val noneSelected = equippedId.isNullOrBlank()
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (noneSelected) smile.blueSoft else smile.cardSurface,
-                                border = BorderStroke(if (noneSelected) 1.6.dp else 1.dp, if (noneSelected) primary else smile.divider),
-                                modifier = Modifier
-                                    .width(86.dp)
-                                    .height(104.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        when (selectedCosmeticCategory) {
-                                            ArenaCosmeticCategory.NAMEPLATE -> {
-                                                nameplateId = null
-                                                nameplateUrl = null
-                                            }
-                                            ArenaCosmeticCategory.PROFILE_DESIGN -> {
-                                                profileDesignId = null
-                                                profileDesignUrl = null
-                                            }
-                                            ArenaCosmeticCategory.AVATAR_DECORATION -> {
-                                                avatarDecorationId = null
-                                                avatarDecorationUrl = null
-                                            }
-                                            ArenaCosmeticCategory.PROFILE_EFFECT -> {
-                                                profileEffectId = null
-                                                profileEffectUrl = null
-                                            }
-                                        }
-                                    },
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(8.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "None", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "None",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-
-                            categoryItems.forEach { item ->
-                                val isSelected = equippedId == item.id
-                                val isLocked = item.isProOnly && !isProActive
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isSelected) smile.blueSoft else smile.cardSurface,
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.8.dp else 1.dp,
-                                        color = if (isSelected) primary else smile.divider,
-                                    ),
-                                    modifier = Modifier
-                                        .width(104.dp)
-                                        .height(104.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            if (isLocked) {
-                                                onOpenSubscription()
-                                            } else {
-                                                when (selectedCosmeticCategory) {
-                                                    ArenaCosmeticCategory.NAMEPLATE -> {
-                                                        nameplateId = item.id
-                                                        nameplateUrl = item.imageUrl
-                                                    }
-                                                    ArenaCosmeticCategory.PROFILE_DESIGN -> {
-                                                        profileDesignId = item.id
-                                                        profileDesignUrl = item.imageUrl
-                                                    }
-                                                    ArenaCosmeticCategory.AVATAR_DECORATION -> {
-                                                        avatarDecorationId = item.id
-                                                        avatarDecorationUrl = item.imageUrl
-                                                    }
-                                                    ArenaCosmeticCategory.PROFILE_EFFECT -> {
-                                                        profileEffectId = item.id
-                                                        profileEffectUrl = item.imageUrl
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        .testTag("cosmetic_item_${item.id}"),
-                                ) {
-                                    Box(modifier = Modifier.padding(6.dp)) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            AnimatedCosmeticImage(
-                                                source = item.imageUrl,
-                                                contentDescription = item.title,
-                                                contentScale = if (selectedCosmeticCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
-                                                    ContentScale.Fit
-                                                } else {
-                                                    ContentScale.Crop
-                                                },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(64.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color(0xFF101B2E)),
-                                            )
-                                            Text(
-                                                text = item.title,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = if (item.isProOnly) primary else smile.successIcon,
-                                            modifier = Modifier.align(Alignment.TopEnd),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            ) {
-                                                if (isLocked) {
-                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
-                                                }
-                                                Text(
-                                                    text = if (item.isProOnly) "PRO" else "FREE",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (categoryItems.isEmpty()) {
+                        } else {
                             Text(
-                                text = "No ${selectedCosmeticCategory.label.lowercase()} added yet. Admins can add animated PNG/WebP links in Admin Studio → Cosmetics.",
+                                text = "Complete sleep sessions, nightly reads, or Arena events to build your XP history.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -759,5 +607,73 @@ fun ArenaProfileSetupDialog(
             },
             onDismiss = { pendingCropUri = null },
         )
+    }
+
+    if (showStudioFullscreen) {
+        ArenaProfileStudioDialog(
+            displayName = displayName.ifBlank { "Your Name" },
+            handle = normalizeArenaHandle(handle).ifBlank { "sleeper" },
+            avatarBase64 = avatarBase64,
+            isProActive = isProActive,
+            cosmetics = cosmetics,
+            cosmeticsLoaded = cosmeticsLoaded,
+            initialEquipped = ArenaEquippedCosmetics(
+                nameplateId = nameplateId,
+                nameplateUrl = nameplateUrl,
+                profileDesignId = profileDesignId,
+                profileDesignUrl = profileDesignUrl,
+                avatarDecorationId = avatarDecorationId,
+                avatarDecorationUrl = avatarDecorationUrl,
+                profileEffectId = profileEffectId,
+                profileEffectUrl = profileEffectUrl,
+            ),
+            onOpenSubscription = onOpenSubscription,
+            onApply = { eq ->
+                nameplateId = eq.nameplateId
+                nameplateUrl = eq.nameplateUrl
+                profileDesignId = eq.profileDesignId
+                profileDesignUrl = eq.profileDesignUrl
+                avatarDecorationId = eq.avatarDecorationId
+                avatarDecorationUrl = eq.avatarDecorationUrl
+                profileEffectId = eq.profileEffectId
+                profileEffectUrl = eq.profileEffectUrl
+            },
+            onDismiss = { showStudioFullscreen = false },
+        )
+    }
+}
+
+@Composable
+private fun ProfileStatPill(
+    label: String,
+    value: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

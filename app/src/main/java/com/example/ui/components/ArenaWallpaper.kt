@@ -68,6 +68,13 @@ import kotlin.math.sin
  * Calm Smilesleep WhatsApp-inspired vector doodle wallpaper.
  * Renders subtle crescents, stars, clouds, headphones, waves, and lanterns across tiles.
  */
+fun arenaWallpaperDrawableRes(style: ArenaWallpaperStyle): Int? = when (style) {
+    ArenaWallpaperStyle.STARLIGHT_CLOUDS -> com.example.R.drawable.img_wall_starlight
+    ArenaWallpaperStyle.FLOATING_LANTERNS -> com.example.R.drawable.img_wall_lanterns
+    ArenaWallpaperStyle.AURORA_PINES -> com.example.R.drawable.img_wall_aurora
+    else -> null
+}
+
 @Composable
 fun ArenaDoodleWallpaperCanvas(
     wallpaper: ArenaWallpaperStyle,
@@ -76,6 +83,28 @@ fun ArenaDoodleWallpaperCanvas(
     val isNight = SmileTheme.colors.isNight
     val bgColor = Color(if (isNight) wallpaper.darkBgHex else wallpaper.lightBgHex)
     val ink = Color(if (isNight) wallpaper.darkPatternHex else wallpaper.lightPatternHex)
+    val drawableRes = arenaWallpaperDrawableRes(wallpaper)
+
+    if (drawableRes != null) {
+        Box(modifier = modifier.fillMaxSize()) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = drawableRes),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Soft readability tint so chat bubbles always stay crisp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isNight) Color.Black.copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = if (wallpaper == ArenaWallpaperStyle.STARLIGHT_CLOUDS) 0.22f else 0.14f),
+                    ),
+            )
+        }
+        return
+    }
 
     Canvas(
         modifier = modifier
@@ -394,64 +423,118 @@ fun ArenaWallpaperPickerDialog(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "Choose a calm doodle background for your conversations.",
+                    text = "Pick an illustrated or calm doodle backdrop.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                ArenaWallpaperStyle.entries.forEach { style ->
-                    val selected = style.id == selectedWallpaperId
-                    val locked = style.isProOnly && !isProActive
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) smile.blueSoft else smile.mutedPill,
-                        border = BorderStroke(1.2.dp, if (selected) primary else smile.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                onSelectWallpaper(style)
-                                onDismiss()
-                            },
-                    ) {
-                        Row(
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp),
+                ) {
+                    items(ArenaWallpaperStyle.entries.size) { idx ->
+                        val style = ArenaWallpaperStyle.entries[idx]
+                        val selected = style.id == selectedWallpaperId
+                        val locked = style.isProOnly && !isProActive
+                        val artRes = arenaWallpaperDrawableRes(style)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) smile.blueSoft else smile.mutedPill,
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else smile.divider),
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .fillMaxWidth()
+                                .height(132.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    onSelectWallpaper(style)
+                                    onDismiss()
+                                }
+                                .testTag("wallpaper_option_${style.id}"),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(if (smile.isNight) style.darkBgHex else style.lightBgHex))
-                                    .border(1.5.dp, primary.copy(alpha = 0.4f), CircleShape),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = style.label,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (style.isProOnly) {
-                                ArenaProBadgePill(compact = true)
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            if (locked) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Pro wallpaper",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (artRes != null) {
+                                    androidx.compose.foundation.Image(
+                                        painter = androidx.compose.ui.res.painterResource(id = artRes),
+                                        contentDescription = style.label,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(if (smile.isNight) style.darkBgHex else style.lightBgHex)),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.64f)),
+                                            ),
+                                        ),
                                 )
-                            } else if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (style.isProOnly) primary else smile.successIcon,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(7.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        if (locked) {
+                                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                                        }
+                                        Text(
+                                            text = if (style.isProOnly) "PRO" else "FREE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 9.sp),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = primary,
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(7.dp)
+                                            .size(22.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(9.dp),
+                                ) {
+                                    Text(
+                                        text = style.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = style.subtitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }

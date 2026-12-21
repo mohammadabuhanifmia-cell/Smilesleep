@@ -89,8 +89,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Switch
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
@@ -102,6 +105,7 @@ import com.example.data.ArenaEventBanner
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.CreditTopUpOrder
+import com.example.data.HomeBanner
 import com.example.data.MusicRecommendation
 import com.example.data.SleepStory
 import com.example.data.firebase.FirestoreExploreRepository
@@ -137,6 +141,7 @@ fun AdminScreen(
     allCreditOrders: List<CreditTopUpOrder> = emptyList(),
     arenaEvents: List<ArenaEventBanner> = emptyList(),
     arenaCosmetics: List<ArenaCosmeticItem> = emptyList(),
+    homeBanners: List<HomeBanner> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -159,7 +164,11 @@ fun AdminScreen(
     onPublishArenaEvent: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onDeleteArenaEvent: (ArenaEventBanner) -> Unit = {},
     onPublishArenaCosmetic: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false, "Unavailable") },
+    onUpdateArenaCosmetic: (itemId: String, title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onDeleteArenaCosmetic: (ArenaCosmeticItem) -> Unit = {},
+    onPublishHomeBanner: (title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onUpdateHomeBanner: (bannerId: String, title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onDeleteHomeBanner: (HomeBanner) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -318,9 +327,10 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 9-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable 10-tab section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
+                    "Home",
                     "Audio",
                     "Nightly",
                     if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
@@ -369,12 +379,19 @@ fun AdminScreen(
                         currentUserEmail = currentUserEmail,
                         exploreState = exploreState,
                         storyCount = cloudStories.size,
-                        onGoAdd = { activeSection = 1 },
-                        onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 8 },
+                        onGoAdd = { activeSection = 2 },
+                        onGoNightly = { activeSection = 3 },
+                        onGoManage = { activeSection = 9 },
                     )
 
-                    1 -> AdminPublishSection(
+                    1 -> AdminHomeBannersSection(
+                        banners = homeBanners,
+                        onPublish = onPublishHomeBanner,
+                        onUpdate = onUpdateHomeBanner,
+                        onDelete = onDeleteHomeBanner,
+                    )
+
+                    2 -> AdminPublishSection(
                         adminUploadState = adminUploadState,
                         ytState = ytState,
                         onLookupYouTube = onLookupYouTube,
@@ -383,7 +400,7 @@ fun AdminScreen(
                         onClearUploadState = onClearUploadState,
                     )
 
-                    2 -> AdminNightlySection(
+                    3 -> AdminNightlySection(
                         cloudStories = cloudStories,
                         adminStoryState = adminStoryState,
                         onPublishStory = onPublishStory,
@@ -391,43 +408,44 @@ fun AdminScreen(
                         onClearStoryState = onClearStoryState,
                     )
 
-                    3 -> AdminRequestsSection(
+                    4 -> AdminRequestsSection(
                         recommendations = allRecommendations,
                         onApprove = onApproveRecommendation,
                         onDecline = onDeclineRecommendation,
                         onDelete = onDeleteRecommendation,
                     )
 
-                    4 -> AdminBugsSection(
+                    5 -> AdminBugsSection(
                         reports = allBugReports,
                         onReview = onReviewBugReport,
                         onDelete = onDeleteBugReport,
                     )
 
-                    5 -> AdminOrdersSection(
+                    6 -> AdminOrdersSection(
                         orders = allCreditOrders,
                         onApprove = onApproveCreditOrder,
                         onDecline = onDeclineCreditOrder,
                         onDelete = onDeleteCreditOrder,
                     )
 
-                    6 -> AdminArenaEventsSection(
+                    7 -> AdminArenaEventsSection(
                         events = arenaEvents,
                         onPublish = onPublishArenaEvent,
                         onDelete = onDeleteArenaEvent,
                     )
 
-                    7 -> AdminArenaCosmeticsSection(
+                    8 -> AdminArenaCosmeticsSection(
                         cosmetics = arenaCosmetics,
                         onPublish = onPublishArenaCosmetic,
+                        onUpdate = onUpdateArenaCosmetic,
                         onDelete = onDeleteArenaCosmetic,
                     )
 
-                    8 -> AdminManageSection(
+                    9 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
-                        onGoAdd = { activeSection = 1 },
+                        onGoAdd = { activeSection = 2 },
                     )
                 }
             }
@@ -2455,6 +2473,7 @@ private fun AdminArenaEventsSection(
 private fun AdminArenaCosmeticsSection(
     cosmetics: List<ArenaCosmeticItem>,
     onPublish: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
+    onUpdate: (itemId: String, title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
     onDelete: (ArenaCosmeticItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -2462,6 +2481,7 @@ private fun AdminArenaCosmeticsSection(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
+    var editingItem by remember { mutableStateOf<ArenaCosmeticItem?>(null) }
     var title by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
     var imageUrl by remember { mutableStateOf("") }
@@ -2472,6 +2492,13 @@ private fun AdminArenaCosmeticsSection(
     var isPublishing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
+
+    // Mix & Match Sandbox Preview Studio (combine all 4 cosmetic slots together)
+    var showMixStudio by remember { mutableStateOf(false) }
+    var mixNameplateId by remember { mutableStateOf<String?>(null) }
+    var mixDesignId by remember { mutableStateOf<String?>(null) }
+    var mixDecorationId by remember { mutableStateOf<String?>(null) }
+    var mixEffectId by remember { mutableStateOf<String?>(null) }
 
     // Zero-permission raw file picker — preserves APNG (acTL), Animated WebP, and GIF frames untouched
     val filePicker = rememberLauncherForActivityResult(
@@ -2498,17 +2525,132 @@ private fun AdminArenaCosmeticsSection(
 
     val activeSource = uploadedDataUri ?: imageUrl.trim()
     val cleanPreviewUrl = activeSource.takeIf { CosmeticMediaSupport.isValidCosmeticSource(it) }
+    val categoryHint = when (selectedCategory) {
+        ArenaCosmeticCategory.NAMEPLATE -> "Previewing as a Nameplate banner behind the member name"
+        ArenaCosmeticCategory.PROFILE_DESIGN -> "Previewing as the Profile Card background artwork"
+        ArenaCosmeticCategory.AVATAR_DECORATION -> "Previewing as an animated frame around the avatar circle"
+        ArenaCosmeticCategory.PROFILE_EFFECT -> "Previewing as a full-card animated overlay effect"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Collapsible Mix & Match Preview Studio
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.blueSoft.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showMixStudio = !showMixStudio }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = primary)
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mix & Match Preview Studio",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                            Text(
+                                text = "Test any combination of published Nameplate + Design + Decoration + Effect",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = if (showMixStudio) "Hide" else "Open",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = primary,
+                        )
+                    }
+                    if (showMixStudio) {
+                        val npUrl = cosmetics.firstOrNull { it.id == mixNameplateId }?.imageUrl
+                        val pdUrl = cosmetics.firstOrNull { it.id == mixDesignId }?.imageUrl
+                        val adUrl = cosmetics.firstOrNull { it.id == mixDecorationId }?.imageUrl
+                        val peUrl = cosmetics.firstOrNull { it.id == mixEffectId }?.imageUrl
+                        ArenaLayeredProfileHeader(
+                            displayName = "Showcase Member",
+                            handle = "preview_studio",
+                            avatarBase64 = null,
+                            isPro = true,
+                            ringStyleId = "classic",
+                            animStyleId = "none",
+                            nameplateUrl = npUrl,
+                            profileDesignUrl = pdUrl,
+                            avatarDecorationUrl = adUrl,
+                            profileEffectUrl = peUrl,
+                            avatarSize = 76.dp,
+                            badgeNote = "Combined Studio Preview",
+                        )
+                        ArenaCosmeticCategory.entries.forEach { cat ->
+                            val itemsInCat = cosmetics.filter { it.parsedCategory == cat }
+                            val selectedId = when (cat) {
+                                ArenaCosmeticCategory.NAMEPLATE -> mixNameplateId
+                                ArenaCosmeticCategory.PROFILE_DESIGN -> mixDesignId
+                                ArenaCosmeticCategory.AVATAR_DECORATION -> mixDecorationId
+                                ArenaCosmeticCategory.PROFILE_EFFECT -> mixEffectId
+                            }
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    FilterChip(
+                                        selected = selectedId == null,
+                                        onClick = {
+                                            when (cat) {
+                                                ArenaCosmeticCategory.NAMEPLATE -> mixNameplateId = null
+                                                ArenaCosmeticCategory.PROFILE_DESIGN -> mixDesignId = null
+                                                ArenaCosmeticCategory.AVATAR_DECORATION -> mixDecorationId = null
+                                                ArenaCosmeticCategory.PROFILE_EFFECT -> mixEffectId = null
+                                            }
+                                        },
+                                        label = { Text("None", maxLines = 1, softWrap = false) },
+                                    )
+                                }
+                                items(itemsInCat, key = { "mix_${it.id}" }) { c ->
+                                    FilterChip(
+                                        selected = selectedId == c.id,
+                                        onClick = {
+                                            when (cat) {
+                                                ArenaCosmeticCategory.NAMEPLATE -> mixNameplateId = c.id
+                                                ArenaCosmeticCategory.PROFILE_DESIGN -> mixDesignId = c.id
+                                                ArenaCosmeticCategory.AVATAR_DECORATION -> mixDecorationId = c.id
+                                                ArenaCosmeticCategory.PROFILE_EFFECT -> mixEffectId = c.id
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (c.isProOnly) "${c.title} • PRO" else c.title,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, smile.divider),
+                border = BorderStroke(1.dp, if (editingItem != null) primary else smile.divider),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -2522,7 +2664,7 @@ private fun AdminArenaCosmeticsSection(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    imageVector = if (editingItem != null) Icons.Rounded.Edit else Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
                                     tint = primary,
                                     modifier = Modifier.size(20.dp),
@@ -2530,34 +2672,47 @@ private fun AdminArenaCosmeticsSection(
                             }
                         }
                         Spacer(Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Add Profile Collectible",
+                                text = if (editingItem != null) "Edit Collectible" else "Add Profile Collectible",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Paste an HTTPS PNG, APNG, WebP, or GIF link — cached & animated for all users.",
+                                text = categoryHint,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = primary,
                             )
+                        }
+                        if (editingItem != null) {
+                            TextButton(
+                                onClick = {
+                                    editingItem = null
+                                    title = ""
+                                    imageUrl = ""
+                                    uploadedDataUri = null
+                                    uploadedSummary = null
+                                    isProOnly = false
+                                    statusMessage = null
+                                },
+                            ) { Text("Cancel") }
                         }
                     }
 
-                    // Live layered Discord-style preview
+                    // Live layered preview focused strictly on the selected tab
                     ArenaLayeredProfileHeader(
                         displayName = title.ifBlank { "Preview Member" },
                         handle = "smilesleep",
                         avatarBase64 = null,
                         isPro = isProOnly,
-                        ringStyleId = "aurora",
-                        animStyleId = if (isProOnly) "orbit" else "none",
+                        ringStyleId = "classic",
+                        animStyleId = "none",
                         nameplateUrl = if (selectedCategory == ArenaCosmeticCategory.NAMEPLATE) cleanPreviewUrl else null,
                         profileDesignUrl = if (selectedCategory == ArenaCosmeticCategory.PROFILE_DESIGN) cleanPreviewUrl else null,
                         avatarDecorationUrl = if (selectedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) cleanPreviewUrl else null,
                         profileEffectUrl = if (selectedCategory == ArenaCosmeticCategory.PROFILE_EFFECT) cleanPreviewUrl else null,
                         avatarSize = 72.dp,
-                        badgeNote = "${selectedCategory.shortLabel} • ${if (isProOnly) "PRO" else "FREE"}",
+                        badgeNote = "${selectedCategory.label} • ${if (isProOnly) "PRO ONLY" else "FREE"}",
                     )
 
                     Text(
@@ -2774,21 +2929,37 @@ private fun AdminArenaCosmeticsSection(
                                 else -> {
                                     isPublishing = true
                                     statusMessage = null
-                                    onPublish(
-                                        title.trim(),
-                                        selectedCategory.id,
-                                        cleanSource,
-                                        isProOnly,
-                                    ) { ok, msg ->
+                                    val targetEdit = editingItem
+                                    val callback: (Boolean, String) -> Unit = { ok, msg ->
                                         isPublishing = false
                                         statusIsError = !ok
                                         statusMessage = msg
                                         if (ok) {
+                                            editingItem = null
                                             title = ""
                                             imageUrl = ""
                                             uploadedDataUri = null
                                             uploadedSummary = null
+                                            isProOnly = false
                                         }
+                                    }
+                                    if (targetEdit != null) {
+                                        onUpdate(
+                                            targetEdit.id,
+                                            title.trim(),
+                                            selectedCategory.id,
+                                            cleanSource,
+                                            isProOnly,
+                                            callback,
+                                        )
+                                    } else {
+                                        onPublish(
+                                            title.trim(),
+                                            selectedCategory.id,
+                                            cleanSource,
+                                            isProOnly,
+                                            callback,
+                                        )
                                     }
                                 }
                             }
@@ -2808,11 +2979,20 @@ private fun AdminArenaCosmeticsSection(
                             )
                             Spacer(Modifier.width(8.dp))
                         } else {
-                            Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = if (editingItem != null) Icons.Rounded.CheckCircle else Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            text = if (isPublishing) "Publishing…" else "Publish Collectible",
+                            text = when {
+                                isPublishing && editingItem != null -> "Saving…"
+                                isPublishing -> "Publishing…"
+                                editingItem != null -> "Save Changes"
+                                else -> "Publish Collectible"
+                            },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             softWrap = false,
@@ -2927,6 +3107,32 @@ private fun AdminArenaCosmeticsSection(
                             )
                         }
                         IconButton(
+                            onClick = {
+                                editingItem = item
+                                title = item.title
+                                selectedCategory = item.parsedCategory
+                                isProOnly = item.isProOnly
+                                if (CosmeticMediaSupport.isDataUri(item.imageUrl)) {
+                                    uploadedDataUri = item.imageUrl
+                                    uploadedSummary = "Existing uploaded animation"
+                                    imageUrl = ""
+                                } else {
+                                    imageUrl = item.imageUrl
+                                    uploadedDataUri = null
+                                    uploadedSummary = null
+                                }
+                                statusMessage = "Editing \"${item.title}\""
+                                statusIsError = false
+                            },
+                            modifier = Modifier.testTag("admin_edit_cosmetic_${item.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit collectible",
+                                tint = primary,
+                            )
+                        }
+                        IconButton(
                             onClick = { onDelete(item) },
                             modifier = Modifier.testTag("admin_delete_cosmetic_${item.id}"),
                         ) {
@@ -2943,6 +3149,354 @@ private fun AdminArenaCosmeticsSection(
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
+
+private val HOME_BANNER_ROUTES = listOf(
+    "explore" to "Explore",
+    "arena" to "Chat Arena",
+    "alarms" to "Alarms",
+    "prayer" to "Prayer Adhan",
+    "breathing" to "Breathing",
+    "nightly" to "Nightly Reads",
+    "subscription" to "Pro Plan",
+    "timer" to "Sleep Timer",
+    "credits" to "Credits",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminHomeBannersSection(
+    banners: List<HomeBanner>,
+    onPublish: (title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onUpdate: (bannerId: String, title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onDelete: (HomeBanner) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var editingBanner by remember { mutableStateOf<HomeBanner?>(null) }
+    var title by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("") }
+    var buttonText by remember { mutableStateOf("Explore") }
+    var actionRoute by remember { mutableStateOf("explore") }
+    var isBusy by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusErr by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (editingBanner != null) primary else smile.divider),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (editingBanner != null) "Edit Home Banner" else "Add Home Hero Banner",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = "Replaces default slides on the Home page live for everyone.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (editingBanner != null) {
+                            TextButton(
+                                onClick = {
+                                    editingBanner = null
+                                    title = ""
+                                    content = ""
+                                    imageUrl = ""
+                                    buttonText = "Explore"
+                                    actionRoute = "explore"
+                                    statusMsg = null
+                                },
+                            ) { Text("Cancel") }
+                        }
+                    }
+
+                    // Live Hero Banner Preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(152.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF0E1B33)),
+                    ) {
+                        if (FirestoreExploreRepository.isValidHttpsUrl(imageUrl)) {
+                            AsyncImage(
+                                model = imageUrl.trim(),
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x20091A2E), Color(0xC0091A2E)),
+                                    ),
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = title.ifBlank { "Banner Headline" },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = content.ifBlank { "Short calm message shown to users" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.9f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Surface(shape = RoundedCornerShape(50), color = Color.White) {
+                                Text(
+                                    text = buttonText.ifBlank { "Explore" },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color(0xFF0E4A8A),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it.take(60); statusMsg = null },
+                        label = { Text("Banner Title *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_home_banner_title"),
+                    )
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it.take(180); statusMsg = null },
+                        label = { Text("Short Content / Subtitle *") },
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = imageUrl,
+                        onValueChange = { imageUrl = it; statusMsg = null },
+                        label = { Text("Image URL (https://...) *") },
+                        placeholder = { Text("https://images.unsplash.com/...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = buttonText,
+                        onValueChange = { buttonText = it.take(24) },
+                        label = { Text("Button Label (e.g. Open Arena)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Button Action",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HOME_BANNER_ROUTES.forEach { (route, label) ->
+                            FilterChip(
+                                selected = actionRoute == route,
+                                onClick = { actionRoute = route },
+                                label = { Text(label, maxLines = 1, softWrap = false) },
+                            )
+                        }
+                    }
+
+                    statusMsg?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (statusErr) smile.coralIcon else smile.successIcon,
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            when {
+                                title.isBlank() -> {
+                                    statusErr = true
+                                    statusMsg = "Please enter a title."
+                                }
+                                content.isBlank() -> {
+                                    statusErr = true
+                                    statusMsg = "Please enter banner content."
+                                }
+                                !FirestoreExploreRepository.isValidHttpsUrl(imageUrl) -> {
+                                    statusErr = true
+                                    statusMsg = "Paste a valid https:// image URL."
+                                }
+                                else -> {
+                                    isBusy = true
+                                    val done: (Boolean, String) -> Unit = { ok, msg ->
+                                        isBusy = false
+                                        statusErr = !ok
+                                        statusMsg = msg
+                                        if (ok) {
+                                            editingBanner = null
+                                            title = ""
+                                            content = ""
+                                            imageUrl = ""
+                                            buttonText = "Explore"
+                                            actionRoute = "explore"
+                                        }
+                                    }
+                                    val edit = editingBanner
+                                    if (edit != null) {
+                                        onUpdate(edit.id, title.trim(), content.trim(), imageUrl.trim(), buttonText.trim().ifBlank { "Explore" }, actionRoute, done)
+                                    } else {
+                                        onPublish(title.trim(), content.trim(), imageUrl.trim(), buttonText.trim().ifBlank { "Explore" }, actionRoute, done)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_publish_home_banner_button"),
+                    ) {
+                        Text(
+                            text = when {
+                                isBusy -> "Saving…"
+                                editingBanner != null -> "Save Banner Changes"
+                                else -> "Publish Home Banner"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Published Home Banners (${banners.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+        }
+
+        if (banners.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Text(
+                        text = "No custom Home banners published yet. Home shows one peaceful fallback banner until you publish here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        } else {
+            items(banners, key = { it.id }) { b ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(
+                            model = b.imageUrl,
+                            contentDescription = b.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = b.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = b.content,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Button: ${b.buttonText} → ${b.actionRoute}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = primary,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                editingBanner = b
+                                title = b.title
+                                content = b.content
+                                imageUrl = b.imageUrl
+                                buttonText = b.buttonText
+                                actionRoute = b.actionRoute
+                                statusMsg = "Editing \"${b.title}\""
+                                statusErr = false
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit banner", tint = primary)
+                        }
+                        IconButton(onClick = { onDelete(b) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete banner", tint = smile.coralIcon)
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
 
 
 

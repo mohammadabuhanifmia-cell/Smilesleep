@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.alarm.AlarmScheduler
 import com.example.audio.PlaybackSnapshot
@@ -74,11 +75,13 @@ import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.CloudExploreTrack
 import com.example.data.FREE_MAX_ALARMS
+import com.example.data.HomeBanner
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
 import com.example.ui.components.PillSearchBar
+import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
 import com.example.ui.components.ambientIconFor
 import com.example.ui.theme.SmileTheme
@@ -88,10 +91,11 @@ import com.example.util.PermissionStatusSummary
 import kotlinx.coroutines.delay
 
 private data class HeroSlide(
-    val imageRes: Int,
-    val badge: String,
+    val imageUrl: String? = null,
+    val imageRes: Int = R.drawable.img_hero_rain,
     val title: String,
     val subtitle: String,
+    val buttonText: String,
     val action: () -> Unit,
 )
 
@@ -105,6 +109,8 @@ fun HomeScreen(
     alarms: List<AlarmEntity> = emptyList(),
     exploreTracks: List<CloudExploreTrack> = emptyList(),
     stories: List<SleepStory> = emptyList(),
+    homeBanners: List<HomeBanner> = emptyList(),
+    homeBannersLoaded: Boolean = true,
     isProActive: Boolean = false,
     isSignedIn: Boolean = false,
     tracks: List<TrackEntity>,
@@ -125,6 +131,7 @@ fun HomeScreen(
     onOpenCommunity: () -> Unit = {},
     onOpenNightlyReads: () -> Unit = {},
     onOpenExploreTab: () -> Unit = {},
+    onHomeBannerAction: (String) -> Unit = {},
     onPlayExploreTrack: (CloudExploreTrack) -> Unit = {},
     onOpenStory: (SleepStory) -> Unit = {},
     onOpenSubscription: () -> Unit = {},
@@ -139,38 +146,39 @@ fun HomeScreen(
 ) {
     val smile = SmileTheme.colors
 
-    val slides = remember(smile.isNight) {
-        listOf(
-            HeroSlide(
-                imageRes = R.drawable.img_hero_rain,
-                badge = "OFFLINE SLEEP MIX",
-                title = "Deep Rain & Warm Noise",
-                subtitle = "Zero loops seams • Plays with screen off",
-                action = { onQuickStartAmbient("rain", 0.68f) },
-            ),
-            HeroSlide(
-                imageRes = R.drawable.img_hero_waves,
-                badge = "AUTO-FADE TIMER",
-                title = "Drift Off Gently Tonight",
-                subtitle = "Smooth fade-out when you fall asleep",
-                action = onOpenTimerSheet,
-            ),
-            HeroSlide(
-                imageRes = R.drawable.img_hero_wake,
-                badge = "GENTLE ALARM",
-                title = "Wake Up Refreshed",
-                subtitle = "Escalating chimes over lock screen",
-                action = onGoToAlarms,
-            ),
-        )
+    val slides = remember(homeBanners) {
+        if (homeBanners.isNotEmpty()) {
+            homeBanners.map { b ->
+                HeroSlide(
+                    imageUrl = b.imageUrl.takeIf { it.isNotBlank() },
+                    imageRes = R.drawable.img_hero_rain,
+                    title = b.title,
+                    subtitle = b.content,
+                    buttonText = b.buttonText.ifBlank { "Explore" },
+                    action = { onHomeBannerAction(b.actionRoute) },
+                )
+            }
+        } else {
+            listOf(
+                HeroSlide(
+                    imageRes = R.drawable.img_hero_rain,
+                    title = "Deep Rain & Warm Noise",
+                    subtitle = "Peaceful offline sleep mixes ready for tonight",
+                    buttonText = "Play Rain",
+                    action = { onQuickStartAmbient("rain", 0.68f) },
+                ),
+            )
+        }
     }
 
     val pagerState = rememberPagerState(pageCount = { slides.size })
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000L)
-            val next = (pagerState.currentPage + 1) % slides.size
-            pagerState.animateScrollToPage(next)
+    LaunchedEffect(slides.size) {
+        if (slides.size > 1) {
+            while (true) {
+                delay(5500L)
+                val next = (pagerState.currentPage + 1) % slides.size
+                pagerState.animateScrollToPage(next)
+            }
         }
     }
 
@@ -329,104 +337,134 @@ fun HomeScreen(
                 }
             }
 
-            // Hero Carousel Banner matching screenshot's exact proportions & pill pagination dots
+            // Dynamic Admin-Driven Hero Carousel Banner with shimmer skeleton
             item {
                 Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(188.dp)
-                        .clip(RoundedCornerShape(18.dp)),
-                ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                    ) { page ->
-                        val slide = slides[page]
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable { slide.action() },
-                        ) {
-                            Image(
-                                painter = painterResource(id = slide.imageRes),
-                                contentDescription = slide.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                if (!homeBannersLoaded) {
+                    ShimmerSkeletonBox(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(192.dp),
+                        shape = RoundedCornerShape(20.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(192.dp)
+                            .clip(RoundedCornerShape(20.dp)),
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            val slide = slides[page]
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color(0x280D2338),
-                                                Color(0x780D2338),
-                                            ),
-                                        ),
-                                    ),
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 18.dp, end = 90.dp, bottom = 20.dp),
+                                    .clickable { slide.action() },
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.White.copy(alpha = 0.88f),
-                                ) {
-                                    Text(
-                                        text = slide.badge,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp,
-                                        ),
-                                        color = Color(0xFF145CA8),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                if (!slide.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = slide.imageUrl,
+                                        contentDescription = slide.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = slide.imageRes),
+                                        contentDescription = slide.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = slide.title,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color(0x18091A2E),
+                                                    Color(0xB8091A2E),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = 18.dp, end = 88.dp, bottom = 18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = slide.title,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = slide.subtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = Color.White.copy(alpha = 0.92f),
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
                                         color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = slide.subtitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = Color.White.copy(alpha = 0.92f),
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { slide.action() },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                        ) {
+                                            Text(
+                                                text = slide.buttonText,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                ),
+                                                color = Color(0xFF0E4A8A),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    // Bottom-right pill indicator dots (exact signature from uploaded screenshot)
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 14.dp, bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(slides.size) { index ->
-                            val selected = pagerState.currentPage == index
-                            Box(
+                        if (slides.size > 1) {
+                            Row(
                                 modifier = Modifier
-                                    .height(7.dp)
-                                    .width(if (selected) 24.dp else 7.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected) Color.White else Color.White.copy(alpha = 0.55f),
-                                    ),
-                            )
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 14.dp, bottom = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                repeat(slides.size) { index ->
+                                    val selected = pagerState.currentPage == index
+                                    Box(
+                                        modifier = Modifier
+                                            .height(7.dp)
+                                            .width(if (selected) 22.dp else 7.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (selected) Color.White else Color.White.copy(alpha = 0.55f),
+                                            ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

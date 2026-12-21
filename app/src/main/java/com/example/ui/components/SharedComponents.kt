@@ -159,6 +159,40 @@ fun ambientIconFor(id: String): ImageVector = when (id) {
     else -> Icons.Rounded.MusicNote
 }
 
+/**
+ * Calm shimmer skeleton placeholder used while cloud profiles, banners, or cosmetics load.
+ */
+@Composable
+fun ShimmerSkeletonBox(
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+) {
+    val isNight = SmileTheme.colors.isNight
+    val base = if (isNight) Color(0xFF1F2B40) else Color(0xFFE6EDF6)
+    val highlight = if (isNight) Color(0xFF2D3E5B) else Color(0xFFF3F7FC)
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(durationMillis = 1250),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "shimmer_shift",
+    )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(base, highlight, base),
+                    start = androidx.compose.ui.geometry.Offset(shift, 0f),
+                    end = androidx.compose.ui.geometry.Offset(shift + 320f, 180f),
+                ),
+            ),
+    )
+}
+
 @Composable
 fun SmilesleepTopBar(
     displayTitle: String,
@@ -195,16 +229,19 @@ fun SmilesleepTopBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Circular Brand Logo Avatar with subtle blue ring (mirrors screenshot's top-left avatar)
-        Box {
+        // Circular Brand Logo Avatar with subtle animated decoration overlay
+        Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Surface(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(42.dp)
                     .clickable { menuExpanded = true }
                     .testTag("top_logo_button"),
                 shape = CircleShape,
                 color = Color.White,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                 shadowElevation = 1.dp,
             ) {
                 Image(
@@ -212,10 +249,21 @@ fun SmilesleepTopBar(
                     contentDescription = "Smilesleep logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .padding(3.dp)
+                        .padding(2.dp)
                         .clip(CircleShape),
                 )
             }
+            AnimatedCosmeticImage(
+                source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = 1.24f
+                        scaleY = 1.24f
+                    },
+            )
         }
 
         Spacer(modifier = Modifier.width(12.dp))

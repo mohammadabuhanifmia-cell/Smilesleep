@@ -31,6 +31,7 @@ import com.example.data.AppNotificationEntity
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
+import com.example.data.ArenaDirectoryMember
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
@@ -46,7 +47,9 @@ import com.example.data.DownloadState
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
+import com.example.data.HomeBanner
 import com.example.data.LoopMode
+import com.example.data.XpHistoryEntry
 import com.example.data.MONTH_MILLIS
 import com.example.data.MixPresetEntity
 import com.example.data.MusicRecommendation
@@ -312,6 +315,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaContactsListenerJob: Job? = null
     private var arenaEventsListenerJob: Job? = null
     private var arenaCosmeticsListenerJob: Job? = null
+    private var arenaDirectoryListenerJob: Job? = null
+    private var homeBannersListenerJob: Job? = null
+    private var arenaOutboxRetryJob: Job? = null
     private var arenaDmRoomsListenerJob: Job? = null
     private var arenaGlobalRoomListenerJob: Job? = null
     private var arenaMessagesListenerJob: Job? = null
@@ -365,6 +371,66 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _arenaCosmetics = MutableStateFlow<List<ArenaCosmeticItem>>(emptyList())
     val arenaCosmetics: StateFlow<List<ArenaCosmeticItem>> = _arenaCosmetics.asStateFlow()
+
+    private val _arenaCosmeticsLoaded = MutableStateFlow(false)
+    val arenaCosmeticsLoaded: StateFlow<Boolean> = _arenaCosmeticsLoaded.asStateFlow()
+
+    private val _arenaDirectory = MutableStateFlow<List<ArenaDirectoryMember>>(emptyList())
+    val arenaDirectory: StateFlow<List<ArenaDirectoryMember>> = _arenaDirectory.asStateFlow()
+
+    private val _arenaDirectoryLoaded = MutableStateFlow(false)
+    val arenaDirectoryLoaded: StateFlow<Boolean> = _arenaDirectoryLoaded.asStateFlow()
+
+    private val _homeBanners = MutableStateFlow<List<HomeBanner>>(emptyList())
+    val homeBanners: StateFlow<List<HomeBanner>> = _homeBanners.asStateFlow()
+
+    private val _homeBannersLoaded = MutableStateFlow(false)
+    val homeBannersLoaded: StateFlow<Boolean> = _homeBannersLoaded.asStateFlow()
+
+    val xpHistory: StateFlow<List<XpHistoryEntry>> = preferences
+        .map { prefs -> decodeXpHistoryJson(prefs.xpHistoryJson) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val joinedEventIds: StateFlow<Set<String>> = preferences
+        .map { it.joinedEventIds }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val countryMemberCounts: StateFlow<Map<String, Int>> = _arenaDirectory
+        .map { list ->
+            list.filter { it.countryCode.isNotBlank() }
+                .groupingBy { it.countryCode.uppercase() }
+                .eachCount()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private fun decodeXpHistoryJson(json: String): List<XpHistoryEntry> = runCatching {
+        val arr = org.json.JSONArray(json)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(
+                    XpHistoryEntry(
+                        id = obj.optString("id", "xp_$i"),
+                        sourceTitle = obj.optString("sourceTitle", "Sleep Activity"),
+                        xpDelta = obj.optInt("xpDelta", 0),
+                        category = obj.optString("category", "Sleep"),
+                        timestampMs = obj.optLong("timestampMs", 0L),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun friendlyXpSourceLabel(reason: String): Pair<String, String> = when (reason.lowercase()) {
+        "sleep_timer" -> "Sleep Timer Session" to "Sleep"
+        "breathing" -> "Calm Breathing Session" to "Wellness"
+        "daily_checkin" -> "Daily Check-In Bonus" to "Streak"
+        "story" -> "Read Nightly Journal" to "Read"
+        "cheer" -> "Sent Kind Cheer" to "Community"
+        "arena challenge" -> "Completed Arena Challenge" to "Arena"
+        "event_join" -> "Joined Arena Event" to "Event"
+        else -> reason.replace("_", " ").replaceFirstChar { it.uppercase() } to "Sleep"
+    }
 
     private val _detectedCountryCode = MutableStateFlow(SubscriptionPricingHelper.detectCountryCode(app).uppercase())
     private val _activeLoungeCountryCode = MutableStateFlow(_detectedCountryCode.value)
@@ -503,6 +569,28 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 _isAuthSignedIn.value = false
                 repo.clearEntitlementForLogout()
+            }
+        }
+
+        // Load public dynamic Home Banners immediately (works for guests & signed-in users)
+        homeBannersListenerJob = viewModelScope.launch {
+            repo.observeHomeBanners().collect { res ->
+                res.onSuccess { list ->
+                    _homeBanners.value = list
+                    _homeBannersLoaded.value = true
+                }.onFailure {
+                    _homeBannersLoaded.value = true
+                }
+            }
+        }
+
+        // Silent background retry loop guarantees queued messages flush as soon as internet stabilizes
+        arenaOutboxRetryJob = viewModelScope.launch {
+            while (true) {
+                delay(4000L)
+                if (_isDeviceOnline.value && arenaOutbox.value.isNotEmpty() && Firebase.auth.currentUser != null) {
+                    flushArenaOutbox()
+                }
             }
         }
 
@@ -1403,9 +1491,27 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        _arenaCosmeticsLoaded.value = false
         arenaCosmeticsListenerJob = viewModelScope.launch {
             repo.observeArenaCosmetics().collect { res ->
-                res.onSuccess { _arenaCosmetics.value = it }
+                res.onSuccess {
+                    _arenaCosmetics.value = it
+                    _arenaCosmeticsLoaded.value = true
+                }.onFailure {
+                    _arenaCosmeticsLoaded.value = true
+                }
+            }
+        }
+
+        _arenaDirectoryLoaded.value = false
+        arenaDirectoryListenerJob = viewModelScope.launch {
+            repo.observeArenaDirectory().collect { res ->
+                res.onSuccess {
+                    _arenaDirectory.value = it
+                    _arenaDirectoryLoaded.value = true
+                }.onFailure {
+                    _arenaDirectoryLoaded.value = true
+                }
             }
         }
 
@@ -1440,6 +1546,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaContactsListenerJob?.cancel()
         arenaEventsListenerJob?.cancel()
         arenaCosmeticsListenerJob?.cancel()
+        arenaDirectoryListenerJob?.cancel()
         arenaDmRoomsListenerJob?.cancel()
         arenaGlobalRoomListenerJob?.cancel()
         arenaMessagesListenerJob?.cancel()
@@ -1459,6 +1566,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaContactsListenerJob = null
         arenaEventsListenerJob = null
         arenaCosmeticsListenerJob = null
+        arenaDirectoryListenerJob = null
         arenaDmRoomsListenerJob = null
         arenaGlobalRoomListenerJob = null
         arenaMessagesListenerJob = null
@@ -1482,6 +1590,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaContacts.value = emptyList()
         _arenaEvents.value = emptyList()
         _arenaCosmetics.value = emptyList()
+        _arenaCosmeticsLoaded.value = false
+        _arenaDirectory.value = emptyList()
+        _arenaDirectoryLoaded.value = false
         _arenaDmRooms.value = emptyList()
         _arenaGlobalRoom.value = null
         _activeArenaChatId.value = null
@@ -1720,6 +1831,37 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             val res = repo.upsertSleepCircleMember(updated)
             if (res.isSuccess && countSession) {
                 repo.setLastStreakDay(today)
+            }
+            if (xpDelta != 0L) {
+                val (label, cat) = friendlyXpSourceLabel(reason)
+                repo.appendXpHistory(
+                    XpHistoryEntry(
+                        id = "xp_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                        sourceTitle = label,
+                        xpDelta = xpDelta.toInt(),
+                        category = cat,
+                        timestampMs = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            _arenaProfile.value?.let { prof ->
+                repo.upsertArenaDirectory(
+                    profile = prof.copy(isPro = prof.isPro || entitlement.value.isProActive()),
+                    xp = newXp.toInt(),
+                    level = updated.level,
+                    streakDays = newStreak,
+                )
+            }
+        }
+    }
+
+    fun joinArenaEvent(event: ArenaEventBanner) {
+        viewModelScope.launch {
+            val alreadyJoined = event.id in joinedEventIds.value
+            repo.markEventJoined(event.id)
+            if (!alreadyJoined) {
+                val rewardNum = Regex("\\d+").find(event.rewardLabel)?.value?.toLongOrNull() ?: 25L
+                awardSleepXp(xpDelta = rewardNum.coerceIn(10L, 150L), minutesDelta = 0L, countSession = false, reason = "event_join")
             }
         }
     }
@@ -3196,8 +3338,6 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.enqueueArenaOutbox(outboxItem)
             if (checkCurrentOnlineState()) {
                 flushArenaOutbox()
-            } else {
-                showMessage("Offline — message queued (⏱) and will send automatically")
             }
         }
     }
@@ -3211,7 +3351,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             val queued = repo.getAllArenaOutbox()
             for (item in queued) {
                 if (item.senderUid != uid) continue
-                val members = item.memberUidsCsv.split(",").filter { it.isNotBlank() }
+                var members = item.memberUidsCsv.split(",").filter { it.isNotBlank() }
+                // Derive DM memberUids cleanly if legacy queued item had an empty CSV
+                if (!isRegionalLoungeChatId(item.chatId) && members.size < 2 && item.chatId.startsWith("dm_")) {
+                    val rest = item.chatId.removePrefix("dm_")
+                    val other = rest.replace(uid, "").trim('_')
+                    if (other.isNotBlank()) members = listOf(uid, other).sorted()
+                }
                 val res = repo.cloudArena.sendMessage(
                     messageId = item.id,
                     chatId = item.chatId,
@@ -3234,9 +3380,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 if (res.isSuccess) {
                     repo.removeArenaOutbox(item.id)
-                } else {
-                    break
                 }
+                // Do NOT break on one bad/stale item — continue flushing all remaining messages!
             }
         }
     }
@@ -3347,6 +3492,25 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun adminUpdateArenaCosmetic(
+        itemId: String,
+        title: String,
+        categoryId: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repo.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly)
+            res.onSuccess {
+                showMessage("Updated \"$title\"")
+                onDone(true, "Collectible updated!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Failed to update collectible.")
+            }
+        }
+    }
+
     fun adminDeleteArenaCosmetic(item: ArenaCosmeticItem) {
         viewModelScope.launch {
             repo.deleteArenaCosmetic(item.id)
@@ -3355,8 +3519,57 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun adminPublishHomeBanner(
+        title: String,
+        content: String,
+        imageUrl: String,
+        buttonText: String,
+        actionRoute: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repo.publishHomeBanner(title, content, imageUrl, buttonText, actionRoute)
+            res.onSuccess {
+                showMessage("Published Home banner \"${it.title}\"")
+                onDone(true, "Banner published live to Home!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Failed to publish banner.")
+            }
+        }
+    }
+
+    fun adminUpdateHomeBanner(
+        bannerId: String,
+        title: String,
+        content: String,
+        imageUrl: String,
+        buttonText: String,
+        actionRoute: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repo.updateHomeBanner(bannerId, title, content, imageUrl, buttonText, actionRoute)
+            res.onSuccess {
+                showMessage("Updated banner \"$title\"")
+                onDone(true, "Banner updated!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Failed to update banner.")
+            }
+        }
+    }
+
+    fun adminDeleteHomeBanner(banner: HomeBanner) {
+        viewModelScope.launch {
+            repo.deleteHomeBanner(banner.id)
+                .onSuccess { showMessage("Deleted banner \"${banner.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
     override fun onCleared() {
         stopReciterPreview()
+        homeBannersListenerJob?.cancel()
+        arenaOutboxRetryJob?.cancel()
         if (networkCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(arenaNetworkCallback) }
             networkCallbackRegistered = false

@@ -673,6 +673,76 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function isValidHomeBanner(d) {
+      return d.keys().hasAll(['title', 'content', 'imageUrl', 'buttonText', 'actionRoute', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'content', 'imageUrl', 'buttonText', 'actionRoute', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 100
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 240
+        && isHttpsUrl(d.imageUrl)
+        && d.buttonText is string && d.buttonText.size() >= 1 && d.buttonText.size() <= 32
+        && d.actionRoute is string && d.actionRoute.size() <= 40
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidArenaDirectory(d) {
+      return d.keys().hasAll(['handle', 'displayName', 'countryCode', 'isPro', 'lastSeenMs', 'updatedAt'])
+        && d.keys().hasOnly([
+          'handle', 'displayName', 'countryCode', 'bio', 'avatarBase64', 'isPro',
+          'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
+          'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
+          'xp', 'level', 'streakDays', 'lastSeenMs', 'updatedAt'
+        ])
+        && isValidArenaHandle(d.handle)
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
+        && d.countryCode is string && d.countryCode.size() <= 8
+        && (!('bio' in d) || (d.bio is string && d.bio.size() <= 240))
+        && (!('avatarBase64' in d) || (d.avatarBase64 is string && d.avatarBase64.size() <= 240000))
+        && d.isPro is bool
+        && (!('nameplateId' in d) || (d.nameplateId is string && d.nameplateId.size() <= 128))
+        && (!('nameplateUrl' in d) || isHttpsUrl(d.nameplateUrl))
+        && (!('profileDesignId' in d) || (d.profileDesignId is string && d.profileDesignId.size() <= 128))
+        && (!('profileDesignUrl' in d) || isHttpsUrl(d.profileDesignUrl))
+        && (!('avatarDecorationId' in d) || (d.avatarDecorationId is string && d.avatarDecorationId.size() <= 128))
+        && (!('avatarDecorationUrl' in d) || isHttpsUrl(d.avatarDecorationUrl))
+        && (!('profileEffectId' in d) || (d.profileEffectId is string && d.profileEffectId.size() <= 128))
+        && (!('profileEffectUrl' in d) || isHttpsUrl(d.profileEffectUrl))
+        && (!('xp' in d) || (d.xp is number && d.xp >= 0 && d.xp <= 1000000))
+        && (!('level' in d) || (d.level is number && d.level >= 1 && d.level <= 100))
+        && (!('streakDays' in d) || (d.streakDays is number && d.streakDays >= 0 && d.streakDays <= 3650))
+        && d.lastSeenMs is number && d.lastSeenMs >= 0
+        && d.updatedAt is timestamp;
+    }
+
+    // Dynamic Home Banners (public read-only marketing cards; admin-only writes)
+    match /home_banners/{bannerId} {
+      allow get, list: if true;
+      allow create: if isAdmin()
+        && isValidId(bannerId)
+        && isValidHomeBanner(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(bannerId)
+        && isValidHomeBanner(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Safe Public Arena Member Directory (NO phone numbers or birthDates exposed!)
+    match /arena_directory/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidArenaDirectory(incoming())
+        && incoming().updatedAt <= request.time;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
     match /arena_cosmetics/{itemId} {
       allow get, list: if isSignedIn();
       allow create: if isAdmin()

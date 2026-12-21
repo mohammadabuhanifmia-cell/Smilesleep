@@ -449,21 +449,88 @@ enum class ArenaProAnimStyle(
 enum class ArenaWallpaperStyle(
     val id: String,
     val label: String,
+    val subtitle: String,
     val isProOnly: Boolean,
     val lightBgHex: Long,
     val lightPatternHex: Long,
     val darkBgHex: Long,
     val darkPatternHex: Long,
+    val isIllustrated: Boolean = false,
 ) {
-    CALM_SKY("calm_sky", "Smilesleep Sky", false, 0xFFEAF2FA, 0x16147CE5, 0xFF0B1424, 0x185BA6FF),
-    AURORA_MIST("aurora_mist", "Aurora Mint", true, 0xFFE8F6F3, 0x180D9488, 0xFF0A1B1D, 0x1A2DD4BF),
-    MOONLIT_INDIGO("moonlit_indigo", "Moon Indigo", true, 0xFFEDEFFE, 0x184F46E5, 0xFF0E1026, 0x1A818CF8),
-    WARM_SAND("warm_sand", "Warm Parchment", true, 0xFFF7F2EA, 0x1A92400E, 0xFF1C1710, 0x1AFBBF24);
+    CALM_SKY("calm_sky", "Smilesleep Sky", "Classic doodle", false, 0xFFEAF2FA, 0x16147CE5, 0xFF0B1424, 0x185BA6FF, false),
+    STARLIGHT_CLOUDS("starlight_clouds", "Starlight Clouds", "Illustrated", false, 0xFFDCEAF8, 0x12147CE5, 0xFF0E1D33, 0x1493C5FD, true),
+    FLOATING_LANTERNS("floating_lanterns", "Lantern Cove", "Illustrated", true, 0xFF1A2942, 0x16FBBF24, 0xFF0E1728, 0x16FBBF24, true),
+    AURORA_PINES("aurora_pines", "Aurora Pines", "Illustrated", true, 0xFF142430, 0x162DD4BF, 0xFF0B1720, 0x162DD4BF, true),
+    MOONLIT_INDIGO("moonlit_indigo", "Moon Indigo", "Minimal doodle", true, 0xFFEDEFFE, 0x184F46E5, 0xFF0E1026, 0x1A818CF8, false),
+    WARM_SAND("warm_sand", "Warm Parchment", "Minimal doodle", true, 0xFFF7F2EA, 0x1A92400E, 0xFF1C1710, 0x1AFBBF24, false);
 
     companion object {
         fun byId(id: String?): ArenaWallpaperStyle =
             entries.firstOrNull { it.id == id } ?: CALM_SKY
     }
+}
+
+data class HomeBanner(
+    val id: String,
+    val title: String,
+    val content: String,
+    val imageUrl: String,
+    val buttonText: String,
+    val actionRoute: String = "explore",
+    val createdBy: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class XpHistoryEntry(
+    val id: String,
+    val sourceTitle: String,
+    val xpDelta: Int,
+    val category: String = "Sleep",
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
+data class ArenaDirectoryMember(
+    val userId: String,
+    val handle: String,
+    val displayName: String,
+    val countryCode: String = "",
+    val bio: String = "",
+    val avatarBase64: String? = null,
+    val isPro: Boolean = false,
+    val nameplateId: String? = null,
+    val nameplateUrl: String? = null,
+    val profileDesignId: String? = null,
+    val profileDesignUrl: String? = null,
+    val avatarDecorationId: String? = null,
+    val avatarDecorationUrl: String? = null,
+    val profileEffectId: String? = null,
+    val profileEffectUrl: String? = null,
+    val xp: Int = 0,
+    val level: Int = 1,
+    val streakDays: Int = 0,
+    val lastSeenMs: Long = System.currentTimeMillis(),
+) {
+    fun toArenaProfile(): ArenaUserProfile = ArenaUserProfile(
+        userId = userId,
+        handle = handle,
+        displayName = displayName,
+        phoneNumber = "",
+        phoneNormalized = "",
+        birthDate = "",
+        bio = bio,
+        avatarBase64 = avatarBase64,
+        countryCode = countryCode,
+        isPro = isPro,
+        nameplateId = nameplateId,
+        nameplateUrl = nameplateUrl,
+        profileDesignId = profileDesignId,
+        profileDesignUrl = profileDesignUrl,
+        avatarDecorationId = avatarDecorationId,
+        avatarDecorationUrl = avatarDecorationUrl,
+        profileEffectId = profileEffectId,
+        profileEffectUrl = profileEffectUrl,
+        lastSeenMs = lastSeenMs,
+    )
 }
 
 val ARENA_EVENT_CATEGORIES = listOf(

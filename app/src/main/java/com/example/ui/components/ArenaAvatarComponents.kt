@@ -138,106 +138,40 @@ fun ArenaProBadgePill(
 fun ArenaAvatar(
     displayName: String,
     avatarBase64: String?,
-    isPro: Boolean,
-    ringStyleId: String,
-    animStyleId: String,
+    isPro: Boolean = false,
+    ringStyleId: String = "classic",
+    animStyleId: String = "none",
     size: Dp = 48.dp,
     decorationUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
-    val animStyle = remember(animStyleId, isPro) {
-        if (isPro) ArenaProAnimStyle.byId(animStyleId) else ArenaProAnimStyle.NONE
-    }
-    val ringColors = remember(ringStyle, isPro) {
-        if (isPro) ringStyle.colors.map { Color(it) } else listOf(Color(0xFFBBD7F5), Color(0xFF93C5FD))
-    }
-
     val decodedBitmap = remember(avatarBase64) {
         if (avatarBase64.isNullOrBlank()) null else decodeBase64Image(avatarBase64)
     }
-
-    val infinite = rememberInfiniteTransition(label = "arena_avatar_anim")
-    val animPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (animStyle == ArenaProAnimStyle.ORBIT) 3600 else 2200,
-                easing = if (animStyle == ArenaProAnimStyle.ORBIT) LinearEasing else FastOutSlowInEasing,
-            ),
-            repeatMode = if (animStyle == ArenaProAnimStyle.PULSE) RepeatMode.Reverse else RepeatMode.Restart,
-        ),
-        label = "arena_phase",
-    )
-
-    val outerPadding = if (isPro) 4.dp else 2.5.dp
-    val ringStroke = if (isPro) 2.8.dp else 1.5.dp
-    val scalePulse = if (isPro && animStyle == ArenaProAnimStyle.PULSE) {
-        0.97f + (0.06f * animPhase)
-    } else {
-        1f
-    }
+    val hasDecoration = CosmeticMediaSupport.isValidCosmeticSource(decorationUrl)
+    val innerPadding = if (hasDecoration) 3.dp else 1.dp
 
     Box(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scalePulse
-                scaleY = scalePulse
-            },
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = (this.size.minDimension / 2f) - (ringStroke.toPx() / 2f)
-            val sweepColors = if (ringColors.size >= 2) ringColors + ringColors.first() else ringColors
-            val brush = Brush.sweepGradient(colors = sweepColors, center = center)
-
-            if (isPro && (animStyle == ArenaProAnimStyle.FLOAT || animStyle == ArenaProAnimStyle.ORBIT)) {
-                rotate(degrees = animPhase * 360f, pivot = center) {
-                    drawCircle(
-                        brush = brush,
-                        radius = radius,
-                        style = Stroke(width = ringStroke.toPx()),
-                    )
-                }
-            } else {
-                drawCircle(
-                    brush = brush,
-                    radius = radius,
-                    style = Stroke(width = ringStroke.toPx()),
-                )
-            }
-
-            if (isPro && animStyle == ArenaProAnimStyle.ORBIT) {
-                val angleRad = Math.toRadians((animPhase * 360.0))
-                val cx = center.x + (radius * cos(angleRad)).toFloat()
-                val cy = center.y + (radius * sin(angleRad)).toFloat()
-                drawCircle(
-                    color = Color.White,
-                    radius = (ringStroke.toPx() * 1.15f),
-                    center = Offset(cx, cy),
-                )
-                drawCircle(
-                    color = ringColors.first(),
-                    radius = (ringStroke.toPx() * 0.72f),
-                    center = Offset(cx, cy),
-                )
-            }
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(outerPadding)
+                .padding(innerPadding)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            ringColors.last().copy(alpha = 0.82f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
                         ),
                     ),
+                )
+                .border(
+                    width = if (hasDecoration) 0.dp else 1.dp,
+                    color = if (hasDecoration) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -262,7 +196,7 @@ fun ArenaAvatar(
         }
 
         // Discord-style animated Avatar Decoration overlay (APNG / WebP / GIF / PNG)
-        if (CosmeticMediaSupport.isValidCosmeticSource(decorationUrl)) {
+        if (hasDecoration) {
             AnimatedCosmeticImage(
                 source = decorationUrl,
                 contentDescription = null,
@@ -396,10 +330,9 @@ fun ArenaLayeredProfileHeader(
 ) {
     val hasDesign = CosmeticMediaSupport.isValidCosmeticSource(profileDesignUrl)
     val hasEffect = CosmeticMediaSupport.isValidCosmeticSource(profileEffectUrl)
-    val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
-    val baseGradient = remember(ringStyle, isPro) {
+    val baseGradient = remember(isPro) {
         if (isPro) {
-            Brush.linearGradient(ringStyle.colors.map { Color(it).copy(alpha = 0.82f) } + listOf(Color(0xFF0E1B33)))
+            Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF312E81), Color(0xFF0F172A)))
         } else {
             Brush.linearGradient(listOf(Color(0xFF147CE5), Color(0xFF1E3A8A), Color(0xFF0F172A)))
         }

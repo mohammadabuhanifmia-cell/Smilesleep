@@ -67,6 +67,8 @@ data class UserPreferences(
     val arenaWallpaperId: String = ArenaWallpaperStyle.CALM_SKY.id,
     val notifiedArenaMsgIds: Set<String> = emptySet(),
     val selectedLoungeCountryCode: String = "",
+    val xpHistoryJson: String = "[]",
+    val joinedEventIds: Set<String> = emptySet(),
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -133,6 +135,8 @@ class PreferencesStore(private val context: Context) {
         val ARENA_WALLPAPER_ID = stringPreferencesKey("arena_wallpaper_id")
         val NOTIFIED_ARENA_MSG_IDS = stringPreferencesKey("notified_arena_msg_ids")
         val SELECTED_LOUNGE_COUNTRY_CODE = stringPreferencesKey("arena_lounge_country_code")
+        val XP_HISTORY_JSON = stringPreferencesKey("xp_history_json")
+        val JOINED_EVENT_IDS = stringPreferencesKey("arena_joined_event_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -224,6 +228,12 @@ class PreferencesStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet(),
             selectedLoungeCountryCode = prefs[Keys.SELECTED_LOUNGE_COUNTRY_CODE] ?: "",
+            xpHistoryJson = prefs[Keys.XP_HISTORY_JSON] ?: "[]",
+            joinedEventIds = prefs[Keys.JOINED_EVENT_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
         )
     }
 
@@ -468,6 +478,40 @@ class PreferencesStore(private val context: Context) {
     suspend fun setSelectedLoungeCountryCode(countryCode: String) {
         context.dataStore.edit {
             it[Keys.SELECTED_LOUNGE_COUNTRY_CODE] = normalizeLoungeCountryCode(countryCode).uppercase()
+        }
+    }
+
+    suspend fun appendXpHistory(entry: XpHistoryEntry) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                org.json.JSONArray(prefs[Keys.XP_HISTORY_JSON] ?: "[]")
+            }.getOrDefault(org.json.JSONArray())
+            val obj = org.json.JSONObject().apply {
+                put("id", entry.id)
+                put("sourceTitle", entry.sourceTitle.take(80))
+                put("xpDelta", entry.xpDelta)
+                put("category", entry.category.take(24))
+                put("timestampMs", entry.timestampMs)
+            }
+            val next = org.json.JSONArray()
+            next.put(obj)
+            val maxItems = minOf(current.length(), 49)
+            for (i in 0 until maxItems) {
+                next.put(current.get(i))
+            }
+            prefs[Keys.XP_HISTORY_JSON] = next.toString()
+        }
+    }
+
+    suspend fun markEventJoined(eventId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.JOINED_EVENT_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(eventId)
+            prefs[Keys.JOINED_EVENT_IDS] = current.joinToString(",")
         }
     }
 

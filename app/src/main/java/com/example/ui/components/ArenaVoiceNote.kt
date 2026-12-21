@@ -78,6 +78,7 @@ fun VoiceNoteRecorderBar(
     var activeFile by remember { mutableStateOf<File?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var isSending by remember { mutableStateOf(false) }
 
     fun releaseRecorderSafely() {
         runCatching { recorder?.stop() }
@@ -87,24 +88,29 @@ fun VoiceNoteRecorderBar(
     }
 
     fun finishAndSend() {
+        if (isSending) return
+        isSending = true
         val file = activeFile
         val duration = elapsedSec.coerceAtLeast(1)
         releaseRecorderSafely()
         if (file == null || !file.exists() || file.length() <= 100L) {
-            onError("Recording was too short. Hold and speak briefly.")
+            isSending = false
+            onError("Recording was too short. Speak clearly and try again.")
             onCancel()
             return
         }
         val bytes = runCatching { file.readBytes() }.getOrNull()
         runCatching { file.delete() }
         if (bytes == null || bytes.isEmpty()) {
-            onError("Could not read voice recording.")
+            isSending = false
+            onError("Could not process voice note.")
             onCancel()
             return
         }
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         if (b64.length > MAX_VOICE_BASE64_BYTES) {
-            onError("Voice note is slightly too long. Keep it under 25 seconds.")
+            isSending = false
+            onError("Voice note slightly exceeded limit. Please record under 25 seconds.")
             onCancel()
             return
         }
@@ -184,9 +190,11 @@ fun VoiceNoteRecorderBar(
         ) {
             IconButton(
                 onClick = {
-                    releaseRecorderSafely()
-                    runCatching { activeFile?.delete() }
-                    onCancel()
+                    if (!isSending) {
+                        releaseRecorderSafely()
+                        runCatching { activeFile?.delete() }
+                        onCancel()
+                    }
                 },
                 modifier = Modifier.testTag("voice_cancel_button"),
             ) {
@@ -196,6 +204,7 @@ fun VoiceNoteRecorderBar(
                     tint = MaterialTheme.colorScheme.error,
                 )
             }
+
             Box(
                 modifier = Modifier
                     .size(10.dp)
@@ -204,26 +213,25 @@ fun VoiceNoteRecorderBar(
                     .background(MaterialTheme.colorScheme.error),
             )
             Spacer(Modifier.width(8.dp))
+
             Text(
                 text = String.format(Locale.getDefault(), "%02d:%02d", elapsedSec / 60, elapsedSec % 60),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.GraphicEq,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "Recording (${MAX_VOICE_NOTE_SECONDS - elapsedSec}s left)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Spacer(Modifier.width(10.dp))
+
+            // Dynamic live animated sound wave bars
+            VoiceWaveformBars(
+                isRecording = isRecording && !isSending,
                 modifier = Modifier.weight(1f),
+                barColor = MaterialTheme.colorScheme.primary,
             )
+
+            Spacer(Modifier.width(8.dp))
+
+            // Animated Send Button with smooth transition
             Surface(
                 onClick = { finishAndSend() },
                 shape = CircleShape,
@@ -233,14 +241,67 @@ fun VoiceNoteRecorderBar(
                     .testTag("voice_send_button"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send voice note",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = isSending,
+                        label = "voice_send_anim",
+                    ) { sending ->
+                        if (sending) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send voice note",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Animated undulating multi-bar sound wave visualizer shown while recording.
+ */
+@Composable
+fun VoiceWaveformBars(
+    isRecording: Boolean,
+    modifier: Modifier = Modifier,
+    barColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "waveform_anim")
+    val animations = listOf(
+        infiniteTransition.animateFloat(0.2f, 0.95f, infiniteRepeatable(tween(380), RepeatMode.Reverse), label = "w1"),
+        infiniteTransition.animateFloat(0.35f, 1f, infiniteRepeatable(tween(460), RepeatMode.Reverse), label = "w2"),
+        infiniteTransition.animateFloat(0.25f, 0.8f, infiniteRepeatable(tween(320), RepeatMode.Reverse), label = "w3"),
+        infiniteTransition.animateFloat(0.4f, 1f, infiniteRepeatable(tween(510), RepeatMode.Reverse), label = "w4"),
+        infiniteTransition.animateFloat(0.2f, 0.7f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "w5"),
+        infiniteTransition.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "w6"),
+        infiniteTransition.animateFloat(0.25f, 0.85f, infiniteRepeatable(tween(490), RepeatMode.Reverse), label = "w7"),
+        infiniteTransition.animateFloat(0.3f, 1f, infiniteRepeatable(tween(440), RepeatMode.Reverse), label = "w8"),
+        infiniteTransition.animateFloat(0.2f, 0.75f, infiniteRepeatable(tween(340), RepeatMode.Reverse), label = "w9"),
+    )
+
+    Row(
+        modifier = modifier.height(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        animations.forEach { anim ->
+            val factor = if (isRecording) anim.value else 0.25f
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .height(6.dp + (18.dp * factor))
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(barColor),
+            )
         }
     }
 }

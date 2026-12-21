@@ -475,7 +475,7 @@ service cloud.firestore {
 
     // --- Chat Arena Validators ---
     function isValidArenaHandle(handle) {
-      return handle is string && handle.size() >= 3 && handle.size() <= 24 && handle.matches('^[a-z0-9_]+$');
+      return handle is string && handle.size() >= 1 && handle.size() <= 32;
     }
 
     function isValidArenaPhoneKey(phoneKey) {

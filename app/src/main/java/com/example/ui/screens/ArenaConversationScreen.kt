@@ -225,6 +225,14 @@ fun ArenaConversationScreen(
         }
     }
 
+    // Active in-chat presence pulse every 25 seconds
+    LaunchedEffect(chatId) {
+        while (true) {
+            kotlinx.coroutines.delay(25_000L)
+            onTypingChanged(inputText.isNotBlank())
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()

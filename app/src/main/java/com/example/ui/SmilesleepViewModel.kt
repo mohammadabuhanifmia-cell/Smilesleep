@@ -330,6 +330,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaBlockedListenerJob: Job? = null
     private var arenaReportsListenerJob: Job? = null
     private var arenaTypingClearJob: Job? = null
+    private var activePeerProfileJob: Job? = null
     private var lastPresenceTouchMs: Long = 0L
     private var lastTypingPingMs: Long = 0L
     private var activeCloudUid: String? = null
@@ -1629,6 +1630,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaBlockedListenerJob?.cancel()
         arenaReportsListenerJob?.cancel()
         arenaTypingClearJob?.cancel()
+        activePeerProfileJob?.cancel()
+        activePeerProfileJob = null
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -3475,8 +3478,21 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _activeArenaRoomTitle.value = title
         _activeArenaMemberUids.value = memberUids
         ArenaNotificationHelper.cancelForChat(app, chatId)
-        touchArenaPresence()
+        touchArenaPresence(force = true)
+        activePeerProfileJob?.cancel()
         if (!isRegionalLoungeChatId(chatId)) {
+            val peerUid = memberUids.firstOrNull { it != uid }
+            if (peerUid != null) {
+                activePeerProfileJob = viewModelScope.launch {
+                    repo.observeArenaProfile(peerUid).collect { res ->
+                        res.onSuccess { liveProfile ->
+                            if (liveProfile != null) {
+                                _peerProfilesCache.value = _peerProfilesCache.value + (peerUid to liveProfile)
+                            }
+                        }
+                    }
+                }
+            }
             ensurePeerProfilesLoaded(memberUids.filter { it != uid })
         }
 
@@ -3548,6 +3564,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             viewModelScope.launch { repo.setArenaTypingState(closingId, false) }
         }
         arenaTypingClearJob?.cancel()
+        activePeerProfileJob?.cancel()
+        activePeerProfileJob = null
         _activeArenaChatId.value = null
         arenaMessagesListenerJob?.cancel()
         arenaMessagesListenerJob = null
@@ -3558,7 +3576,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
         if (_arenaProfile.value == null && !force) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastPresenceTouchMs < 60_000L) return
+        if (!force && now - lastPresenceTouchMs < 25_000L) return
         lastPresenceTouchMs = now
         viewModelScope.launch {
             if (uid.isNotBlank()) {

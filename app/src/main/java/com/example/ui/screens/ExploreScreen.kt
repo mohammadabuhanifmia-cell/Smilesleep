@@ -114,6 +114,9 @@ fun ExploreScreen(
     onOpenStory: (SleepStory) -> Unit,
     onToggleStoryBookmark: (SleepStory) -> Unit,
     onSubmitRecommendation: (title: String, kind: String, mediaUrl: String?, note: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    currentUid: String? = null,
+    onSubmitUserStory: ((title: String, subtitle: String, body: String, category: String, tags: List<String>, coverImageUrl: String?, coverImageBase64: String?, onDone: (Boolean, String) -> Unit) -> Unit)? = null,
+    onToggleStoryLike: ((SleepStory) -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -197,6 +200,9 @@ fun ExploreScreen(
                     onSignInClick = onSignInClick,
                     onOpenStory = onOpenStory,
                     onToggleBookmark = onToggleStoryBookmark,
+                    currentUid = currentUid,
+                    onSubmitStory = onSubmitUserStory,
+                    onToggleLike = onToggleStoryLike,
                 )
             } else {
         LazyColumn(

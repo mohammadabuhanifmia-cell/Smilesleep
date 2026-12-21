@@ -543,6 +543,16 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Could not load member profile."))
     }
 
+    fun observeArenaProfile(userId: String): Flow<Result<ArenaUserProfile?>> =
+        db.collection(COLLECTION_PROFILES)
+            .document(userId)
+            .snapshots()
+            .map { snap -> Result.success(snap.toArenaProfileOrNull()) }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to observe profile.")))
+            }
+
     fun observeArenaDirectory(): Flow<Result<List<ArenaDirectoryMember>>> =
         db.collection(COLLECTION_DIRECTORY)
             .snapshots()
@@ -1333,12 +1343,18 @@ class FirestoreArenaRepository(context: Context) {
                 (safeType == "STICKER" && !stickerUrl.isNullOrBlank()),
         ) { "Message cannot be empty." }
 
+        val safeHandle = senderProfile.handle.lowercase()
+            .replace(Regex("[^a-z0-9_]"), "_")
+            .trim('_')
+            .take(24)
+            .let { if (it.length < 3) (it + "___").take(3) else it }
+
         val msgPayload = mutableMapOf<String, Any>(
             "chatId" to chatId,
             "memberUids" to finalMembers,
             "senderUid" to uid,
-            "senderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
-            "senderHandle" to senderProfile.handle,
+            "senderName" to senderProfile.displayName.take(80).ifBlank { "@$safeHandle" },
+            "senderHandle" to safeHandle,
             "senderIsPro" to senderProfile.isPro,
             "senderProRingStyle" to ArenaProRingStyle.byId(senderProfile.proRingStyle).id,
             "senderProAnimStyle" to (if (senderProfile.isPro) ArenaProAnimStyle.byId(senderProfile.proAnimStyle).id else ArenaProAnimStyle.NONE.id),
@@ -1370,7 +1386,7 @@ class FirestoreArenaRepository(context: Context) {
         challengeStatus?.takeIf { it in listOf("INVITED", "ACCEPTED", "COMPLETED") }?.let {
             msgPayload["challengeStatus"] = it
         }
-        voiceBase64?.takeIf { it.isNotBlank() && it.length <= 275_000 }?.let {
+        voiceBase64?.takeIf { it.isNotBlank() && it.length <= 280_000 }?.let {
             msgPayload["voiceBase64"] = it
             msgPayload["voiceDurationSec"] = voiceDurationSec.coerceIn(1, 35)
         }

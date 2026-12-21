@@ -774,6 +774,9 @@ private fun SmilesleepMainApp(
                                 },
                                 onToggleStoryBookmark = vm::toggleStoryBookmark,
                                 onSubmitRecommendation = vm::submitRecommendation,
+                                currentUid = currentUser?.uid,
+                                onSubmitUserStory = vm::submitUserStoryWithSilentReview,
+                                onToggleStoryLike = vm::toggleStoryLike,
                             )
 
                             AppDestination.ARENA -> ChatArenaScreen(
@@ -824,6 +827,22 @@ private fun SmilesleepMainApp(
                                 onCloseChat = vm::closeActiveArenaChat,
                                 onSendText = { text, replyTo ->
                                     vm.sendArenaMessage(text = text, replyTo = replyTo)
+                                },
+                                onSendVoice = vm::sendArenaVoiceMessage,
+                                onSendSticker = vm::sendArenaStickerMessage,
+                                onTypingChanged = vm::updateArenaTyping,
+                                onBlockUser = vm::blockArenaUser,
+                                onUnblockUser = vm::unblockArenaUser,
+                                onReportTarget = { targetUid, targetName, chatId, messageId, messageExcerpt, reason, details ->
+                                    vm.submitArenaSafetyReport(
+                                        targetUid = targetUid,
+                                        targetName = targetName,
+                                        chatId = chatId,
+                                        messageId = messageId,
+                                        messageExcerpt = messageExcerpt,
+                                        reason = reason,
+                                        details = details,
+                                    )
                                 },
                                 onSendChallenge = { title, reward ->
                                     vm.sendArenaMessage(

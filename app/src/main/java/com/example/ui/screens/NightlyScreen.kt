@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +38,9 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
@@ -60,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,6 +78,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.NIGHTLY_CATEGORIES
 import com.example.data.SleepStory
+import com.example.ui.components.NightlyStoryComposerDialog
 import com.example.ui.theme.SmileTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -110,17 +117,34 @@ fun NightlyFeedContent(
     onSignInClick: () -> Unit,
     onOpenStory: (SleepStory) -> Unit,
     onToggleBookmark: (SleepStory) -> Unit,
+    currentUid: String? = null,
+    onSubmitStory: ((
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit)? = null,
+    onToggleLike: ((SleepStory) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     var selectedCategory by remember { mutableStateOf("All") }
+    var showComposerDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(stories, selectedCategory, bookmarkedIds) {
+    val visibleStories = remember(stories, currentUid) {
+        stories.filter { it.isApproved || (currentUid != null && it.authorUid == currentUid) }
+    }
+
+    val filtered = remember(visibleStories, selectedCategory, bookmarkedIds) {
         when (selectedCategory) {
-            "All" -> stories
-            "Saved" -> stories.filter { it.id in bookmarkedIds }
-            else -> stories.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+            "All" -> visibleStories
+            "Saved" -> visibleStories.filter { it.id in bookmarkedIds }
+            else -> visibleStories.filter { it.category.equals(selectedCategory, ignoreCase = true) }
         }
     }
 
@@ -196,6 +220,37 @@ fun NightlyFeedContent(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.88f),
                         )
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            onClick = {
+                                if (isSignedIn) {
+                                    showComposerDialog = true
+                                } else {
+                                    onSignInClick()
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.95f),
+                            modifier = Modifier.testTag("write_story_banner_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EditNote,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Write a Sleep Story",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF0F172A),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -320,16 +375,30 @@ fun NightlyFeedContent(
         } else {
             items(filtered, key = { it.id }) { story ->
                 val isBookmarked = story.id in bookmarkedIds
+                val isLiked = story.isLikedBy(currentUid)
                 NightlyStoryCard(
                     story = story,
                     isBookmarked = isBookmarked,
+                    isLiked = isLiked,
+                    likeCount = story.likedByUids.size,
+                    currentUid = currentUid,
                     onClick = { onOpenStory(story) },
                     onToggleBookmark = { onToggleBookmark(story) },
+                    onToggleLike = { onToggleLike?.invoke(story) },
                     onShare = { shareSleepStory(context, story) },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }
+    }
+
+    if (showComposerDialog && onSubmitStory != null) {
+        NightlyStoryComposerDialog(
+            onSubmit = { title, subtitle, body, cat, tags, coverUrl, coverB64, onDone ->
+                onSubmitStory(title, subtitle, body, cat, tags, coverUrl, coverB64, onDone)
+            },
+            onDismiss = { showComposerDialog = false },
+        )
     }
 }
 
@@ -337,8 +406,12 @@ fun NightlyFeedContent(
 private fun NightlyStoryCard(
     story: SleepStory,
     isBookmarked: Boolean,
+    isLiked: Boolean = false,
+    likeCount: Int = 0,
+    currentUid: String? = null,
     onClick: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onToggleLike: () -> Unit = {},
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -347,6 +420,14 @@ private fun NightlyStoryCard(
     val fallbackRes = remember(story.category) { fallbackDrawableForStory(story) }
     val dateText = remember(story.createdAt) {
         SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(story.createdAt))
+    }
+    val decodedBitmap = remember(story.coverImageBase64) {
+        story.coverImageBase64?.let { b64 ->
+            runCatching {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
     }
 
     Surface(
@@ -361,14 +442,21 @@ private fun NightlyStoryCard(
             .testTag("nightly_story_card_${story.id}"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Cover Illustration / Remote Image URL
+            // Cover Illustration / Remote Image URL / Base64 User Cover
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(smile.blueSoft),
             ) {
-                if (!story.coverImageUrl.isNullOrBlank()) {
+                if (decodedBitmap != null) {
+                    Image(
+                        bitmap = decodedBitmap.asImageBitmap(),
+                        contentDescription = story.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (!story.coverImageUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = story.coverImageUrl,
                         contentDescription = story.title,
@@ -399,21 +487,38 @@ private fun NightlyStoryCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
-                val isRecent = (System.currentTimeMillis() - story.createdAt) < 7L * 24 * 60 * 60 * 1000L
-                if (isRecent) {
+                if (!story.isApproved && story.authorUid == currentUid) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = primary,
+                        color = Color(0xFFD97706),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(12.dp),
                     ) {
                         Text(
-                            text = "NEW",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+                            text = "Pending Review",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
+                    }
+                } else {
+                    val isRecent = (System.currentTimeMillis() - story.createdAt) < 7L * 24 * 60 * 60 * 1000L
+                    if (isRecent) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = primary,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp),
+                        ) {
+                            Text(
+                                text = "NEW",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -457,6 +562,24 @@ private fun NightlyStoryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onToggleLike) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (isLiked) "Unlike story" else "Like story",
+                                tint = if (isLiked) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        if (likeCount > 0) {
+                            Text(
+                                text = "$likeCount",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isLiked) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
+                        }
+                    }
                     IconButton(onClick = onShare) {
                         Icon(
                             imageVector = Icons.Rounded.Share,

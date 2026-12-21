@@ -495,6 +495,7 @@ class SmilesleepRepository(
 
     fun observeMyArenaProfile(userId: String) = cloudArena.observeMyArenaProfile(userId)
     suspend fun getArenaProfile(userId: String) = cloudArena.getArenaProfile(userId)
+    fun observeArenaProfile(userId: String) = cloudArena.observeArenaProfile(userId)
     suspend fun isArenaHandleAvailable(handle: String, myUid: String) = cloudArena.isHandleAvailableForMe(handle, myUid)
     suspend fun saveMyArenaProfile(
         handle: String,

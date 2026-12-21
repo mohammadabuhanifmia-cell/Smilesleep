@@ -83,14 +83,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material3.Switch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.ArenaCosmeticCategory
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
@@ -103,6 +108,7 @@ import com.example.ui.AdminStoryUiState
 import com.example.ui.AdminUploadUiState
 import com.example.ui.ExploreUiState
 import com.example.ui.YouTubeFetchUiState
+import com.example.ui.components.ArenaLayeredProfileHeader
 import com.example.ui.components.PaymentProviderLogoBadge
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.decodeBase64Image
@@ -125,6 +131,7 @@ fun AdminScreen(
     allBugReports: List<BugReport> = emptyList(),
     allCreditOrders: List<CreditTopUpOrder> = emptyList(),
     arenaEvents: List<ArenaEventBanner> = emptyList(),
+    arenaCosmetics: List<ArenaCosmeticItem> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -146,6 +153,8 @@ fun AdminScreen(
     onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onPublishArenaEvent: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onDeleteArenaEvent: (ArenaEventBanner) -> Unit = {},
+    onPublishArenaCosmetic: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false, "Unavailable") },
+    onDeleteArenaCosmetic: (ArenaCosmeticItem) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -304,7 +313,7 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 8-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable 9-tab section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
                     "Audio",
@@ -313,6 +322,7 @@ fun AdminScreen(
                     if (pendingBugCount > 0) "Bugs ($pendingBugCount)" else "Bugs",
                     if (pendingOrderCount > 0) "Orders ($pendingOrderCount)" else "Orders",
                     "Arena",
+                    "Cosmetics",
                     "Manage",
                 )
                 LazyRow(
@@ -356,7 +366,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
                         onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 7 },
+                        onGoManage = { activeSection = 8 },
                     )
 
                     1 -> AdminPublishSection(
@@ -402,7 +412,13 @@ fun AdminScreen(
                         onDelete = onDeleteArenaEvent,
                     )
 
-                    7 -> AdminManageSection(
+                    7 -> AdminArenaCosmeticsSection(
+                        cosmetics = arenaCosmetics,
+                        onPublish = onPublishArenaCosmetic,
+                        onDelete = onDeleteArenaCosmetic,
+                    )
+
+                    8 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -2428,6 +2444,362 @@ private fun AdminArenaEventsSection(
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminArenaCosmeticsSection(
+    cosmetics: List<ArenaCosmeticItem>,
+    onPublish: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
+    onDelete: (ArenaCosmeticItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var title by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
+    var imageUrl by remember { mutableStateOf("") }
+    var isProOnly by remember { mutableStateOf(false) }
+    var isPublishing by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+
+    val cleanPreviewUrl = imageUrl.trim().takeIf { it.startsWith("https://") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, smile.divider),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Add Profile Collectible",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Paste an HTTPS PNG, APNG, WebP, or GIF link — cached & animated for all users.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    // Live layered Discord-style preview
+                    ArenaLayeredProfileHeader(
+                        displayName = title.ifBlank { "Preview Member" },
+                        handle = "smilesleep",
+                        avatarBase64 = null,
+                        isPro = isProOnly,
+                        ringStyleId = "aurora",
+                        animStyleId = if (isProOnly) "orbit" else "none",
+                        nameplateUrl = if (selectedCategory == ArenaCosmeticCategory.NAMEPLATE) cleanPreviewUrl else null,
+                        profileDesignUrl = if (selectedCategory == ArenaCosmeticCategory.PROFILE_DESIGN) cleanPreviewUrl else null,
+                        avatarDecorationUrl = if (selectedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) cleanPreviewUrl else null,
+                        profileEffectUrl = if (selectedCategory == ArenaCosmeticCategory.PROFILE_EFFECT) cleanPreviewUrl else null,
+                        avatarSize = 72.dp,
+                        badgeNote = "${selectedCategory.shortLabel} • ${if (isProOnly) "PRO" else "FREE"}",
+                    )
+
+                    Text(
+                        text = "Category",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ArenaCosmeticCategory.entries.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = cat },
+                                label = {
+                                    Text(
+                                        text = cat.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                                modifier = Modifier.height(48.dp),
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it.take(60); statusMessage = null },
+                        label = { Text("Collectible Name (e.g. Celestial Halo)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_cosmetic_title_input"),
+                    )
+
+                    OutlinedTextField(
+                        value = imageUrl,
+                        onValueChange = { imageUrl = it; statusMessage = null },
+                        label = { Text("HTTPS Image / Animation URL") },
+                        placeholder = { Text("https://elwey.fr/assets/collectibles/avatar_decorations/a_xxx.png") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_cosmetic_url_input"),
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.mutedPill.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isProOnly) "Pro Exclusive Collectible" else "Free for All Members",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = if (isProOnly) "Requires active Smilesleep Pro to equip." else "Every signed-in user can equip this item.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = isProOnly,
+                                onCheckedChange = { isProOnly = it },
+                                modifier = Modifier.testTag("admin_cosmetic_pro_switch"),
+                            )
+                        }
+                    }
+
+                    statusMessage?.let { msg ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = (if (statusIsError) smile.coralIcon else smile.successIcon).copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (statusIsError) smile.coralIcon else smile.successIcon,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val cleanUrl = imageUrl.trim()
+                            when {
+                                title.isBlank() -> {
+                                    statusIsError = true
+                                    statusMessage = "Please enter a name for this collectible."
+                                }
+                                !FirestoreExploreRepository.isValidHttpsUrl(cleanUrl) -> {
+                                    statusIsError = true
+                                    statusMessage = "Please paste a valid https:// image or APNG link."
+                                }
+                                else -> {
+                                    isPublishing = true
+                                    statusMessage = null
+                                    onPublish(
+                                        title.trim(),
+                                        selectedCategory.id,
+                                        cleanUrl,
+                                        isProOnly,
+                                    ) { ok, msg ->
+                                        isPublishing = false
+                                        statusIsError = !ok
+                                        statusMessage = msg
+                                        if (ok) {
+                                            title = ""
+                                            imageUrl = ""
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isPublishing,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_publish_cosmetic_button"),
+                    ) {
+                        if (isPublishing) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (isPublishing) "Publishing…" else "Publish Collectible",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Published Collectibles (${cosmetics.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        if (cosmetics.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Text(
+                        text = "No profile collectibles published yet. Paste an animated PNG/WebP URL above to share it with your members.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        } else {
+            items(cosmetics, key = { it.id }) { item ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(item.imageUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = item.title,
+                            contentScale = if (item.parsedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
+                                ContentScale.Fit
+                            } else {
+                                ContentScale.Crop
+                            },
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF101B2E)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = primary.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = item.parsedCategory.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = (if (item.isProOnly) primary else smile.successIcon).copy(alpha = 0.16f),
+                                ) {
+                                    Text(
+                                        text = if (item.isProOnly) "PRO" else "FREE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (item.isProOnly) primary else smile.successIcon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = item.imageUrl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDelete(item) },
+                            modifier = Modifier.testTag("admin_delete_cosmetic_${item.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete collectible",
+                                tint = smile.coralIcon,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
 
 
 

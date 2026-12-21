@@ -131,7 +131,7 @@ fun SubscriptionSheet(
     var showDowngradeWarning by remember { mutableStateOf(false) }
     val rewardedAdState by RewardedAdManager.adState.collectAsStateWithLifecycle()
 
-    val isPro = entitlement.isProActive()
+    val isPro = isSignedIn && entitlement.isProActive()
 
     // Preload Rewarded Ad ("Pro 1 Month Reward") when not yet subscribed so watching is instant
     LaunchedEffect(isPro) {
@@ -217,10 +217,10 @@ fun SubscriptionSheet(
                         }
                     }
                     Text(
-                        text = if (isPro) {
-                            "${entitlement.planDisplayLabel()} • ${entitlement.aiCredits} AI credits available"
-                        } else {
-                            "${entitlement.aiCredits} AI credits left • Local currency pricing"
+                        text = when {
+                            !isSignedIn -> "Guest mode • Sign in to link your plan & credits"
+                            isPro -> "${entitlement.planDisplayLabel()} • ${entitlement.aiCredits} AI credits available"
+                            else -> "${entitlement.aiCredits} AI credits left • Local currency pricing"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,6 +274,45 @@ fun SubscriptionSheet(
                 Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close subscription sheet")
+                }
+            }
+
+            if (!isSignedIn) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = smile.blueSoft,
+                    border = BorderStroke(1.2.dp, primaryBlue.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Sign in to link your Pro plan",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Your Smilesleep Pro subscription, AI credits, and profile collectibles stay securely tied to your Google account. Local sleep sounds still work in Guest mode.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onSignInClick()
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sub_guest_sign_in_button"),
+                        ) {
+                            Text("Sign In with Google", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
             }
 
@@ -597,6 +636,10 @@ fun SubscriptionSheet(
                             )
                             Button(
                                 onClick = {
+                                    if (!isSignedIn) {
+                                        adStatusMessage = "Please sign in with Google first to save your ad progress and unlock Pro."
+                                        return@Button
+                                    }
                                     if (activity == null) {
                                         adStatusMessage = "Open from main app screen to watch rewarded video."
                                         return@Button
@@ -615,7 +658,7 @@ fun SubscriptionSheet(
                                         },
                                     )
                                 },
-                                enabled = !buttonBusy && cooldownLeft <= 0,
+                                enabled = !buttonBusy && cooldownLeft <= 0 && isSignedIn,
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = primaryBlue,

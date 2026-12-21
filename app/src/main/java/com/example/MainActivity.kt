@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -313,6 +315,7 @@ private fun SmilesleepMainApp(
     val myCreditOrders by vm.myCreditOrders.collectAsStateWithLifecycle()
     val allCreditOrders by vm.allCreditOrders.collectAsStateWithLifecycle()
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
+    val entitlementLoading by vm.entitlementLoading.collectAsStateWithLifecycle()
     val showSubscriptionSheet by vm.showSubscriptionSheet.collectAsStateWithLifecycle()
     val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
     val celebrationEvent by vm.celebrationEvent.collectAsStateWithLifecycle()
@@ -328,6 +331,10 @@ private fun SmilesleepMainApp(
     val arenaProfile by vm.arenaProfile.collectAsStateWithLifecycle()
     val arenaContacts by vm.arenaContacts.collectAsStateWithLifecycle()
     val arenaEvents by vm.arenaEvents.collectAsStateWithLifecycle()
+    val arenaCosmetics by vm.arenaCosmetics.collectAsStateWithLifecycle()
+    val activeLoungeCountryCode by vm.activeLoungeCountryCode.collectAsStateWithLifecycle()
+    val activeLoungeChatId by vm.activeLoungeChatId.collectAsStateWithLifecycle()
+    val activeLoungeTitle by vm.activeLoungeTitle.collectAsStateWithLifecycle()
     val arenaGlobalRoom by vm.arenaGlobalRoom.collectAsStateWithLifecycle()
     val arenaDmRooms by vm.arenaDmRooms.collectAsStateWithLifecycle()
     val activeArenaChatId by vm.activeArenaChatId.collectAsStateWithLifecycle()
@@ -531,7 +538,11 @@ private fun SmilesleepMainApp(
             val useRail = maxWidth >= 600.dp
 
             Scaffold(
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = if (inArenaConversation) {
+                    WindowInsets.safeDrawing.exclude(WindowInsets.ime)
+                } else {
+                    WindowInsets.safeDrawing
+                },
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
@@ -692,6 +703,11 @@ private fun SmilesleepMainApp(
                                 wallpaperId = prefs.arenaWallpaperId,
                                 isOnline = isDeviceOnline,
                                 isBusy = arenaBusy,
+                                cosmetics = arenaCosmetics,
+                                activeLoungeCountryCode = activeLoungeCountryCode,
+                                activeLoungeChatId = activeLoungeChatId,
+                                activeLoungeTitle = activeLoungeTitle,
+                                onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onSaveProfile = vm::saveMyArenaProfile,
@@ -833,6 +849,7 @@ private fun SmilesleepMainApp(
                                 isSignedIn = currentUser != null,
                                 isAdminUser = isAdminUser,
                                 entitlement = entitlement,
+                                entitlementLoading = entitlementLoading,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onOpenBugReport = { showBugReportSheet = true },
                                 onSelectProPalette = vm::setProPaletteId,
@@ -1130,6 +1147,7 @@ private fun SmilesleepMainApp(
                     allBugReports = allBugReports,
                     allCreditOrders = allCreditOrders,
                     arenaEvents = arenaEvents,
+                    arenaCosmetics = arenaCosmetics,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -1154,6 +1172,8 @@ private fun SmilesleepMainApp(
                     onDeleteCreditOrder = vm::adminDeleteCreditOrder,
                     onPublishArenaEvent = vm::adminPublishArenaEvent,
                     onDeleteArenaEvent = vm::adminDeleteArenaEvent,
+                    onPublishArenaCosmetic = vm::adminPublishArenaCosmetic,
+                    onDeleteArenaCosmetic = vm::adminDeleteArenaCosmetic,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },

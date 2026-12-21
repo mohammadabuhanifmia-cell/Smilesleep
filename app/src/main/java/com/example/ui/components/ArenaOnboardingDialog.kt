@@ -62,12 +62,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.ArenaCosmeticCategory
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaUserProfile
@@ -86,6 +93,7 @@ fun ArenaProfileSetupDialog(
     isProActive: Boolean,
     isBusy: Boolean,
     isMandatoryFirstSetup: Boolean,
+    cosmetics: List<ArenaCosmeticItem> = emptyList(),
     onOpenSubscription: () -> Unit,
     onSaveProfile: (
         handle: String,
@@ -96,10 +104,19 @@ fun ArenaProfileSetupDialog(
         avatarBase64: String?,
         proRingStyle: String,
         proAnimStyle: String,
+        nameplateId: String?,
+        nameplateUrl: String?,
+        profileDesignId: String?,
+        profileDesignUrl: String?,
+        avatarDecorationId: String?,
+        avatarDecorationUrl: String?,
+        profileEffectId: String?,
+        profileEffectUrl: String?,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
@@ -129,6 +146,15 @@ fun ArenaProfileSetupDialog(
     var proAnimStyle by remember(existingProfile) {
         mutableStateOf(existingProfile?.proAnimStyle ?: ArenaProAnimStyle.NONE.id)
     }
+    var nameplateId by remember(existingProfile) { mutableStateOf(existingProfile?.nameplateId) }
+    var nameplateUrl by remember(existingProfile) { mutableStateOf(existingProfile?.nameplateUrl) }
+    var profileDesignId by remember(existingProfile) { mutableStateOf(existingProfile?.profileDesignId) }
+    var profileDesignUrl by remember(existingProfile) { mutableStateOf(existingProfile?.profileDesignUrl) }
+    var avatarDecorationId by remember(existingProfile) { mutableStateOf(existingProfile?.avatarDecorationId) }
+    var avatarDecorationUrl by remember(existingProfile) { mutableStateOf(existingProfile?.avatarDecorationUrl) }
+    var profileEffectId by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectId) }
+    var profileEffectUrl by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectUrl) }
+    var selectedCosmeticCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -185,58 +211,26 @@ fun ArenaProfileSetupDialog(
                     }
                 }
 
-                // Live Avatar + Pro Badge + Cropper Trigger
+                // Live Discord-Style Layered Preview + Photo Cropper Trigger
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        ArenaAvatar(
-                            displayName = displayName.ifBlank { handle },
-                            avatarBase64 = avatarBase64,
-                            isPro = isProActive,
-                            ringStyleId = proRingStyle,
-                            animStyleId = proAnimStyle,
-                            size = 92.dp,
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = primary,
-                            border = BorderStroke(2.dp, smile.cardSurface),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    photoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                }
-                                .testTag("arena_pick_crop_photo_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = "Upload and crop photo",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = displayName.ifBlank { "Your Name" },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        if (isProActive) {
-                            ArenaProBadgePill()
-                        }
-                    }
+                    ArenaLayeredProfileHeader(
+                        displayName = displayName.ifBlank { "Your Name" },
+                        handle = normalizeArenaHandle(handle).ifBlank { "sleeper" },
+                        avatarBase64 = avatarBase64,
+                        isPro = isProActive,
+                        ringStyleId = proRingStyle,
+                        animStyleId = proAnimStyle,
+                        nameplateUrl = nameplateUrl,
+                        profileDesignUrl = profileDesignUrl,
+                        avatarDecorationUrl = avatarDecorationUrl,
+                        profileEffectUrl = profileEffectUrl,
+                        avatarSize = 78.dp,
+                        badgeNote = "Live Profile Preview",
+                    )
 
                     OutlinedButton(
                         onClick = {
@@ -246,8 +240,16 @@ fun ArenaProfileSetupDialog(
                         },
                         shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        modifier = Modifier.height(42.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("arena_pick_crop_photo_button"),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = "Upload and crop photo",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (avatarBase64 == null) "Upload & Crop Photo" else "Change & Crop Photo",
                             maxLines = 1,
@@ -437,6 +439,233 @@ fun ArenaProfileSetupDialog(
                     }
                 }
 
+                // Discord-Style 4-Category Profile Customization Studio
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.mutedPill.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Profile Studio (Collectibles)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ArenaCosmeticCategory.entries.forEach { cat ->
+                                val selected = selectedCosmeticCategory == cat
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) primary else smile.cardSurface,
+                                    border = BorderStroke(1.dp, if (selected) primary else smile.divider),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { selectedCosmeticCategory = cat }
+                                        .testTag("cosmetic_cat_${cat.id}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    ) {
+                                        Text(
+                                            text = cat.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val categoryItems = remember(cosmetics, selectedCosmeticCategory) {
+                            cosmetics.filter { it.parsedCategory == selectedCosmeticCategory }
+                        }
+                        val equippedId = when (selectedCosmeticCategory) {
+                            ArenaCosmeticCategory.NAMEPLATE -> nameplateId
+                            ArenaCosmeticCategory.PROFILE_DESIGN -> profileDesignId
+                            ArenaCosmeticCategory.AVATAR_DECORATION -> avatarDecorationId
+                            ArenaCosmeticCategory.PROFILE_EFFECT -> profileEffectId
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // "None" option to unequip cleanly
+                            val noneSelected = equippedId.isNullOrBlank()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (noneSelected) smile.blueSoft else smile.cardSurface,
+                                border = BorderStroke(if (noneSelected) 1.6.dp else 1.dp, if (noneSelected) primary else smile.divider),
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .height(104.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        when (selectedCosmeticCategory) {
+                                            ArenaCosmeticCategory.NAMEPLATE -> {
+                                                nameplateId = null
+                                                nameplateUrl = null
+                                            }
+                                            ArenaCosmeticCategory.PROFILE_DESIGN -> {
+                                                profileDesignId = null
+                                                profileDesignUrl = null
+                                            }
+                                            ArenaCosmeticCategory.AVATAR_DECORATION -> {
+                                                avatarDecorationId = null
+                                                avatarDecorationUrl = null
+                                            }
+                                            ArenaCosmeticCategory.PROFILE_EFFECT -> {
+                                                profileEffectId = null
+                                                profileEffectUrl = null
+                                            }
+                                        }
+                                    },
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "None", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "None",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            categoryItems.forEach { item ->
+                                val isSelected = equippedId == item.id
+                                val isLocked = item.isProOnly && !isProActive
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) smile.blueSoft else smile.cardSurface,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.8.dp else 1.dp,
+                                        color = if (isSelected) primary else smile.divider,
+                                    ),
+                                    modifier = Modifier
+                                        .width(104.dp)
+                                        .height(104.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            if (isLocked) {
+                                                onOpenSubscription()
+                                            } else {
+                                                when (selectedCosmeticCategory) {
+                                                    ArenaCosmeticCategory.NAMEPLATE -> {
+                                                        nameplateId = item.id
+                                                        nameplateUrl = item.imageUrl
+                                                    }
+                                                    ArenaCosmeticCategory.PROFILE_DESIGN -> {
+                                                        profileDesignId = item.id
+                                                        profileDesignUrl = item.imageUrl
+                                                    }
+                                                    ArenaCosmeticCategory.AVATAR_DECORATION -> {
+                                                        avatarDecorationId = item.id
+                                                        avatarDecorationUrl = item.imageUrl
+                                                    }
+                                                    ArenaCosmeticCategory.PROFILE_EFFECT -> {
+                                                        profileEffectId = item.id
+                                                        profileEffectUrl = item.imageUrl
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .testTag("cosmetic_item_${item.id}"),
+                                ) {
+                                    Box(modifier = Modifier.padding(6.dp)) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(item.imageUrl)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = item.title,
+                                                contentScale = if (selectedCosmeticCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
+                                                    ContentScale.Fit
+                                                } else {
+                                                    ContentScale.Crop
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(64.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFF101B2E)),
+                                            )
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (item.isProOnly) primary else smile.successIcon,
+                                            modifier = Modifier.align(Alignment.TopEnd),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                if (isLocked) {
+                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                                                }
+                                                Text(
+                                                    text = if (item.isProOnly) "PRO" else "FREE",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (categoryItems.isEmpty()) {
+                            Text(
+                                text = "No ${selectedCosmeticCategory.label.lowercase()} added yet. Admins can add animated PNG/WebP links in Admin Studio → Cosmetics.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
                 if (!localError.isNullOrBlank()) {
                     Text(
                         text = localError!!,
@@ -464,6 +693,14 @@ fun ArenaProfileSetupDialog(
                                 avatarBase64,
                                 proRingStyle,
                                 proAnimStyle,
+                                nameplateId,
+                                nameplateUrl,
+                                profileDesignId,
+                                profileDesignUrl,
+                                avatarDecorationId,
+                                avatarDecorationUrl,
+                                profileEffectId,
+                                profileEffectUrl,
                             ) { ok, msg ->
                                 if (ok) onDismiss() else localError = msg
                             }

@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
 import com.example.ui.theme.SmileTheme
@@ -142,8 +144,10 @@ fun ArenaAvatar(
     ringStyleId: String,
     animStyleId: String,
     size: Dp = 48.dp,
+    decorationUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
     val animStyle = remember(animStyleId, isPro) {
         if (isPro) ArenaProAnimStyle.byId(animStyleId) else ArenaProAnimStyle.NONE
@@ -257,6 +261,276 @@ fun ArenaAvatar(
                     ),
                     color = Color.White,
                 )
+            }
+        }
+
+        // Discord-style animated Avatar Decoration overlay (APNG / WebP / GIF / PNG)
+        if (!decorationUrl.isNullOrBlank() && decorationUrl.startsWith("https://")) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(decorationUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.24f
+                        scaleY = 1.24f
+                    },
+            )
+        }
+    }
+}
+
+/**
+ * Discord-style Nameplate container that layers an animated or static nameplate
+ * image behind a user's display name, optional @handle, and PRO badge.
+ */
+@Composable
+fun ArenaNameplateBanner(
+    displayName: String,
+    nameplateUrl: String?,
+    isPro: Boolean,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    compact: Boolean = false,
+) {
+    val context = LocalContext.current
+    val hasPlate = !nameplateUrl.isNullOrBlank() && nameplateUrl.startsWith("https://")
+    if (!hasPlate && compact) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+            if (isPro) ArenaProBadgePill(compact = true)
+        }
+        return
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(if (compact) 10.dp else 14.dp))
+            .background(
+                if (hasPlate) Color(0xFF101B2E) else Color.Transparent,
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (hasPlate) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(nameplateUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.56f),
+                                Color.Black.copy(alpha = 0.24f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (hasPlate) (if (compact) 8.dp else 12.dp) else 0.dp,
+                vertical = if (hasPlate) (if (compact) 3.dp else 6.dp) else 0.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = displayName,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                    } else {
+                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                    },
+                    color = if (hasPlate) Color.White else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasPlate) Color.White.copy(alpha = 0.86f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (isPro) {
+                ArenaProBadgePill(compact = compact)
+            }
+        }
+    }
+}
+
+/**
+ * Full Discord-style layered profile banner card used in Peer Profile Dialog,
+ * Profile Setup Live Preview, and Admin Cosmetics Preview.
+ * Layer order: Profile Design -> Legibility Scrim -> Animated Profile Effect ->
+ * Avatar (Pro Ring + Pro Anim + Avatar Decoration) -> Nameplate -> PRO Badge.
+ */
+@Composable
+fun ArenaLayeredProfileHeader(
+    displayName: String,
+    handle: String,
+    avatarBase64: String?,
+    isPro: Boolean,
+    ringStyleId: String,
+    animStyleId: String,
+    nameplateUrl: String?,
+    profileDesignUrl: String?,
+    avatarDecorationUrl: String?,
+    profileEffectUrl: String?,
+    modifier: Modifier = Modifier,
+    avatarSize: Dp = 76.dp,
+    badgeNote: String? = null,
+) {
+    val context = LocalContext.current
+    val hasDesign = !profileDesignUrl.isNullOrBlank() && profileDesignUrl.startsWith("https://")
+    val hasEffect = !profileEffectUrl.isNullOrBlank() && profileEffectUrl.startsWith("https://")
+    val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
+    val baseGradient = remember(ringStyle, isPro) {
+        if (isPro) {
+            Brush.linearGradient(ringStyle.colors.map { Color(it).copy(alpha = 0.82f) } + listOf(Color(0xFF0E1B33)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFF147CE5), Color(0xFF1E3A8A), Color(0xFF0F172A)))
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(baseGradient),
+    ) {
+        // Layer 1: Profile Design (banner / animated backdrop)
+        if (hasDesign) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(profileDesignUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
+        // Layer 2: Calm contrast scrim so text stays sharp over bright designs
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = if (hasDesign) 0.30f else 0.14f),
+                            Color.Black.copy(alpha = if (hasDesign) 0.68f else 0.42f),
+                        ),
+                    ),
+                ),
+        )
+
+        // Layer 3: Profile Effect (animated translucent overlay)
+        if (hasEffect) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(profileEffectUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.72f,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
+        // Layer 4 & 5: Foreground Avatar + Decoration + Nameplate + Badge
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                ArenaAvatar(
+                    displayName = displayName,
+                    avatarBase64 = avatarBase64,
+                    isPro = isPro,
+                    ringStyleId = ringStyleId,
+                    animStyleId = animStyleId,
+                    size = avatarSize,
+                    decorationUrl = avatarDecorationUrl,
+                )
+            }
+
+            if (!nameplateUrl.isNullOrBlank() && nameplateUrl.startsWith("https://")) {
+                ArenaNameplateBanner(
+                    displayName = displayName,
+                    subtitle = "@$handle",
+                    nameplateUrl = nameplateUrl,
+                    isPro = isPro,
+                    compact = false,
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        if (isPro) ArenaProBadgePill()
+                    }
+                    Text(
+                        text = "@$handle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.86f),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (!badgeNote.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = 0.18f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                ) {
+                    Text(
+                        text = badgeNote,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

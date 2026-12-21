@@ -74,17 +74,21 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
-import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
+import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.ArenaAvatar
+import com.example.ui.components.ArenaLayeredProfileHeader
+import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaProfileSetupDialog
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.theme.SmileTheme
+import com.example.util.SubscriptionPricingHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +119,11 @@ fun ChatArenaScreen(
     wallpaperId: String,
     isOnline: Boolean,
     isBusy: Boolean,
+    cosmetics: List<ArenaCosmeticItem> = emptyList(),
+    activeLoungeCountryCode: String = "BD",
+    activeLoungeChatId: String = "lounge_bd",
+    activeLoungeTitle: String = "Bangladesh Lounge",
+    onSwitchLoungeCountry: (String) -> Unit = {},
     onSignInClick: () -> Unit,
     onOpenSubscription: () -> Unit,
     onSaveProfile: (
@@ -126,6 +135,14 @@ fun ChatArenaScreen(
         avatarBase64: String?,
         proRingStyle: String,
         proAnimStyle: String,
+        nameplateId: String?,
+        nameplateUrl: String?,
+        profileDesignId: String?,
+        profileDesignUrl: String?,
+        avatarDecorationId: String?,
+        avatarDecorationUrl: String?,
+        profileEffectId: String?,
+        profileEffectUrl: String?,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
     onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
@@ -153,13 +170,14 @@ fun ChatArenaScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
+    var showRegionPickerDialog by remember { mutableStateOf(false) }
     var inspectPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
     var activeChatPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room
     LaunchedEffect(activeChatId, activeMemberUids, myUid) {
         val peerUid = activeMemberUids.firstOrNull { it != myUid }
-        if (activeChatId != null && activeChatId != GLOBAL_SLEEP_ARENA_CHAT_ID && peerUid != null) {
+        if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && peerUid != null) {
             onLoadPeerProfile(peerUid) { loaded ->
                 activeChatPeerProfile = loaded
             }
@@ -340,6 +358,7 @@ fun ChatArenaScreen(
                                     isPro = isProActive,
                                     ringStyleId = myProfile?.proRingStyle ?: "classic",
                                     animStyleId = myProfile?.proAnimStyle ?: "none",
+                                    decorationUrl = myProfile?.avatarDecorationUrl,
                                     size = 42.dp,
                                 )
                             }
@@ -433,7 +452,7 @@ fun ChatArenaScreen(
                                             fallbackRes = R.drawable.img_arena_hero,
                                             onClick = {
                                                 if (myProfile == null) showProfileDialog = true
-                                                else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                                else onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
                                             },
                                         )
                                     }
@@ -448,7 +467,7 @@ fun ChatArenaScreen(
                                             fallbackRes = R.drawable.img_arena_hero,
                                             onClick = {
                                                 if (myProfile == null) showProfileDialog = true
-                                                else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                                else onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
                                             },
                                         )
                                     }
@@ -493,8 +512,11 @@ fun ChatArenaScreen(
 
                     when (subTab) {
                         0 -> {
-                            // Sleep Arena Global Lounge Card
-                            item(key = "global_lounge_card") {
+                            // Regional Country Lounge Card
+                            item(key = "regional_lounge_card") {
+                                val currentCountry = remember(activeLoungeCountryCode) {
+                                    SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = smile.cardSurface,
@@ -506,7 +528,7 @@ fun ChatArenaScreen(
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable {
                                             if (myProfile == null) showProfileDialog = true
-                                            else onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                            else onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
                                         }
                                         .testTag("arena_global_lounge_card"),
                                 ) {
@@ -521,7 +543,7 @@ fun ChatArenaScreen(
                                                 .background(smile.blueSoft),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(Icons.Rounded.Forum, contentDescription = null, tint = primary, modifier = Modifier.size(26.dp))
+                                            Text(text = currentCountry.flagEmoji, fontSize = 24.sp)
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -530,12 +552,15 @@ fun ChatArenaScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
                                                 Text(
-                                                    text = "Sleep Arena Lounge",
+                                                    text = activeLoungeTitle,
                                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
                                                 )
                                                 Surface(shape = RoundedCornerShape(50), color = smile.blueSoft) {
                                                     Text(
-                                                        text = "LIVE",
+                                                        text = currentCountry.countryCode,
                                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
                                                         color = primary,
                                                         maxLines = 1,
@@ -547,19 +572,43 @@ fun ChatArenaScreen(
                                             Text(
                                                 text = globalRoom?.lastMessageText?.takeIf { it.isNotBlank() }
                                                     ?.let { "${globalRoom.lastMessageSenderName}: $it" }
-                                                    ?: "Tap to chat with everyone in Smilesleep",
+                                                    ?: "Chat with Smilesleep members in ${currentCountry.countryName}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        Spacer(Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = smile.mutedPill,
+                                            border = BorderStroke(1.dp, smile.divider),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { showRegionPickerDialog = true }
+                                                .testTag("arena_switch_region_button"),
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Switch",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = primary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
                             // 1-on-1 Direct Message Rooms
-                            val privateRooms = dmRooms.filter { !it.isGlobal && it.id != GLOBAL_SLEEP_ARENA_CHAT_ID }
+                            val privateRooms = dmRooms.filter { !it.isGlobal && !isRegionalLoungeChatId(it.id) }
                             if (privateRooms.isEmpty()) {
                                 item(key = "empty_dms_hint") {
                                     Surface(
@@ -623,23 +672,17 @@ fun ChatArenaScreen(
                                                 isPro = contact?.isPro == true,
                                                 ringStyleId = contact?.proRingStyle ?: "classic",
                                                 animStyleId = contact?.proAnimStyle ?: "none",
+                                                decorationUrl = contact?.avatarDecorationUrl,
                                                 size = 48.dp,
                                             )
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        text = label,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false),
-                                                    )
-                                                    if (contact?.isPro == true) {
-                                                        Spacer(Modifier.width(6.dp))
-                                                        ArenaProBadgePill(compact = true)
-                                                    }
-                                                }
+                                                ArenaNameplateBanner(
+                                                    displayName = label,
+                                                    nameplateUrl = contact?.nameplateUrl,
+                                                    isPro = contact?.isPro == true,
+                                                    compact = true,
+                                                )
                                                 Text(
                                                     text = room.lastMessageText.ifBlank { "Open conversation" },
                                                     style = MaterialTheme.typography.bodySmall,
@@ -726,7 +769,7 @@ fun ChatArenaScreen(
                                                 if (myProfile == null) {
                                                     showProfileDialog = true
                                                 } else {
-                                                    onOpenChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+                                                    onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
                                                     onSendChallenge(title, reward)
                                                 }
                                             },
@@ -806,24 +849,17 @@ fun ChatArenaScreen(
                                                 isPro = contact.isPro,
                                                 ringStyleId = contact.proRingStyle,
                                                 animStyleId = contact.proAnimStyle,
+                                                decorationUrl = contact.avatarDecorationUrl,
                                                 size = 48.dp,
                                             )
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    Text(
-                                                        text = contact.preferredName,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    if (contact.isPro) {
-                                                        ArenaProBadgePill(compact = true)
-                                                    }
-                                                }
+                                                ArenaNameplateBanner(
+                                                    displayName = contact.preferredName,
+                                                    nameplateUrl = contact.nameplateUrl,
+                                                    isPro = contact.isPro,
+                                                    compact = true,
+                                                )
                                                 Text(
                                                     text = "@${contact.handle} • ${contact.phoneNumber}",
                                                     style = MaterialTheme.typography.bodySmall,
@@ -861,6 +897,7 @@ fun ChatArenaScreen(
             isProActive = isProActive,
             isBusy = isBusy,
             isMandatoryFirstSetup = myProfile == null,
+            cosmetics = cosmetics,
             onOpenSubscription = onOpenSubscription,
             onSaveProfile = onSaveProfile,
             onDismiss = { showProfileDialog = false },
@@ -914,6 +951,69 @@ fun ChatArenaScreen(
             isProActive = isProActive,
             onSelectWallpaper = onSelectWallpaper,
             onDismiss = { showWallpaperDialog = false },
+        )
+    }
+
+    if (showRegionPickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showRegionPickerDialog = false },
+            title = { Text("Switch Regional Lounge", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(SubscriptionPricingHelper.SUPPORTED_COUNTRIES, key = { it.countryCode }) { country ->
+                        val isSelected = country.countryCode.equals(activeLoungeCountryCode, ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) smile.blueSoft else smile.mutedPill.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, if (isSelected) primary else smile.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onSwitchLoungeCountry(country.countryCode)
+                                    showRegionPickerDialog = false
+                                }
+                                .testTag("lounge_country_${country.countryCode.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(country.flagEmoji, fontSize = 18.sp)
+                                Text(
+                                    text = "${country.countryName} Lounge",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isSelected) {
+                                    Surface(shape = RoundedCornerShape(50), color = primary) {
+                                        Text(
+                                            text = "ACTIVE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRegionPickerDialog = false }) { Text("Close") }
+            },
         )
     }
 }
@@ -1088,6 +1188,7 @@ private fun AddArenaContactDialog(
                             isPro = p.isPro,
                             ringStyleId = p.proRingStyle,
                             animStyleId = p.proAnimStyle,
+                            decorationUrl = p.avatarDecorationUrl,
                             size = 46.dp,
                         )
                         Spacer(Modifier.width(10.dp))
@@ -1138,30 +1239,19 @@ private fun ArenaPeerProfileDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ArenaAvatar(
-                    displayName = peer.displayName,
-                    avatarBase64 = peer.avatarBase64,
-                    isPro = peer.isPro,
-                    ringStyleId = peer.proRingStyle,
-                    animStyleId = peer.proAnimStyle,
-                    size = 78.dp,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = peer.displayName,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                    if (peer.isPro) ArenaProBadgePill()
-                }
-            }
+            ArenaLayeredProfileHeader(
+                displayName = peer.displayName,
+                handle = peer.handle,
+                avatarBase64 = peer.avatarBase64,
+                isPro = peer.isPro,
+                ringStyleId = peer.proRingStyle,
+                animStyleId = peer.proAnimStyle,
+                nameplateUrl = peer.nameplateUrl,
+                profileDesignUrl = peer.profileDesignUrl,
+                avatarDecorationUrl = peer.avatarDecorationUrl,
+                profileEffectUrl = peer.profileEffectUrl,
+                avatarSize = 74.dp,
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

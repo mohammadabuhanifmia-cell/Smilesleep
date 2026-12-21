@@ -6,6 +6,8 @@ import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
+import com.example.data.ArenaCosmeticCategory
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaProAnimStyle
@@ -13,8 +15,10 @@ import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaUserProfile
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.dmChatIdFor
+import com.example.data.isRegionalLoungeChatId
 import com.example.data.normalizeArenaHandle
 import com.example.data.normalizeArenaPhone
+import com.example.data.normalizeLoungeCountryCode
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -45,10 +49,19 @@ data class ArenaProfileDoc(
     val birthDate: String = "",
     val bio: String? = null,
     val avatarBase64: String? = null,
+    val countryCode: String = "",
     val isPro: Boolean = false,
     val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
     val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
     val bubbleTintId: String = "sky",
+    val nameplateId: String? = null,
+    val nameplateUrl: String? = null,
+    val profileDesignId: String? = null,
+    val profileDesignUrl: String? = null,
+    val avatarDecorationId: String? = null,
+    val avatarDecorationUrl: String? = null,
+    val profileEffectId: String? = null,
+    val profileEffectUrl: String? = null,
     val lastSeenMs: Long = 0L,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -62,10 +75,19 @@ data class ArenaProfileDoc(
         birthDate = birthDate,
         bio = bio.orEmpty(),
         avatarBase64 = avatarBase64,
+        countryCode = countryCode,
         isPro = isPro,
         proRingStyle = proRingStyle,
         proAnimStyle = proAnimStyle,
         bubbleTintId = bubbleTintId,
+        nameplateId = nameplateId,
+        nameplateUrl = nameplateUrl?.takeIf { it.startsWith("https://") },
+        profileDesignId = profileDesignId,
+        profileDesignUrl = profileDesignUrl?.takeIf { it.startsWith("https://") },
+        avatarDecorationId = avatarDecorationId,
+        avatarDecorationUrl = avatarDecorationUrl?.takeIf { it.startsWith("https://") },
+        profileEffectId = profileEffectId,
+        profileEffectUrl = profileEffectUrl?.takeIf { it.startsWith("https://") },
         lastSeenMs = lastSeenMs,
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
@@ -84,6 +106,8 @@ data class ArenaContactDoc(
     val isPro: Boolean = false,
     val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
     val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val avatarDecorationUrl: String? = null,
+    val nameplateUrl: String? = null,
     val updatedAt: Timestamp? = null,
 ) {
     fun toDomain(): ArenaContact = ArenaContact(
@@ -96,7 +120,32 @@ data class ArenaContactDoc(
         isPro = isPro,
         proRingStyle = proRingStyle,
         proAnimStyle = proAnimStyle,
+        avatarDecorationUrl = avatarDecorationUrl?.takeIf { it.startsWith("https://") },
+        nameplateUrl = nameplateUrl?.takeIf { it.startsWith("https://") },
         updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArenaCosmeticDoc(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val category: String = ArenaCosmeticCategory.AVATAR_DECORATION.id,
+    val imageUrl: String = "",
+    val isProOnly: Boolean = false,
+    val createdBy: String = "",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(): ArenaCosmeticItem = ArenaCosmeticItem(
+        id = id,
+        title = title,
+        category = category,
+        imageUrl = imageUrl,
+        isProOnly = isProOnly,
+        createdBy = createdBy,
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
     )
 }
 
@@ -164,6 +213,10 @@ data class ArenaMessageDoc(
     val senderHandle: String = "",
     val senderAvatarBase64: String? = null,
     val senderIsPro: Boolean = false,
+    val senderProRingStyle: String? = null,
+    val senderProAnimStyle: String? = null,
+    val senderAvatarDecorationUrl: String? = null,
+    val senderNameplateUrl: String? = null,
     val text: String = "",
     val messageType: String = "TEXT",
     val replyToId: String? = null,
@@ -190,6 +243,10 @@ data class ArenaMessageDoc(
         senderHandle = senderHandle,
         senderAvatarBase64 = senderAvatarBase64,
         senderIsPro = senderIsPro,
+        senderProRingStyle = senderProRingStyle,
+        senderProAnimStyle = senderProAnimStyle,
+        senderAvatarDecorationUrl = senderAvatarDecorationUrl?.takeIf { it.startsWith("https://") },
+        senderNameplateUrl = senderNameplateUrl?.takeIf { it.startsWith("https://") },
         text = text,
         messageType = messageType,
         replyToId = replyToId,
@@ -220,6 +277,7 @@ class FirestoreArenaRepository(context: Context) {
         const val COLLECTION_HANDLES = "arena_handles"
         const val COLLECTION_PHONES = "arena_phones"
         const val COLLECTION_EVENTS = "arena_events"
+        const val COLLECTION_COSMETICS = "arena_cosmetics"
         const val COLLECTION_CHATS = "arena_chats"
         const val SUBCOLLECTION_MESSAGES = "messages"
         const val COLLECTION_USERS = "users"
@@ -292,10 +350,19 @@ class FirestoreArenaRepository(context: Context) {
         birthDate: String,
         bio: String,
         avatarBase64: String?,
+        countryCode: String = "",
         isPro: Boolean,
         proRingStyle: String,
         proAnimStyle: String,
         bubbleTintId: String = "sky",
+        nameplateId: String? = null,
+        nameplateUrl: String? = null,
+        profileDesignId: String? = null,
+        profileDesignUrl: String? = null,
+        avatarDecorationId: String? = null,
+        avatarDecorationUrl: String? = null,
+        profileEffectId: String? = null,
+        profileEffectUrl: String? = null,
     ): Result<ArenaUserProfile> = try {
         val uid = requireUid()
         val cleanHandle = normalizeArenaHandle(handleRaw)
@@ -312,6 +379,16 @@ class FirestoreArenaRepository(context: Context) {
         val safeAnim = if (isPro) ArenaProAnimStyle.byId(proAnimStyle).id else ArenaProAnimStyle.NONE.id
         val safeAvatar = avatarBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
         val safeBio = bio.trim().take(240).takeIf { it.isNotEmpty() }
+        val safeCountry = normalizeLoungeCountryCode(countryCode).uppercase()
+
+        val safeNameplateId = nameplateId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeNameplateUrl = nameplateUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeDesignId = profileDesignId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeDesignUrl = profileDesignUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeDecoId = avatarDecorationId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeDecoUrl = avatarDecorationUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeEffectId = profileEffectId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeEffectUrl = profileEffectUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
 
         // Check handle ownership before overwriting
         val handleRef = db.collection(COLLECTION_HANDLES).document(cleanHandle)
@@ -361,6 +438,7 @@ class FirestoreArenaRepository(context: Context) {
             "phoneNumber" to cleanPhone,
             "phoneNormalized" to phoneNorm,
             "birthDate" to cleanBirthDate,
+            "countryCode" to safeCountry,
             "isPro" to isPro,
             "proRingStyle" to safeRing,
             "proAnimStyle" to safeAnim,
@@ -371,6 +449,22 @@ class FirestoreArenaRepository(context: Context) {
         )
         if (safeBio != null) profileData["bio"] = safeBio
         if (safeAvatar != null) profileData["avatarBase64"] = safeAvatar
+        if (safeNameplateId != null && safeNameplateUrl != null) {
+            profileData["nameplateId"] = safeNameplateId
+            profileData["nameplateUrl"] = safeNameplateUrl
+        }
+        if (safeDesignId != null && safeDesignUrl != null) {
+            profileData["profileDesignId"] = safeDesignId
+            profileData["profileDesignUrl"] = safeDesignUrl
+        }
+        if (safeDecoId != null && safeDecoUrl != null) {
+            profileData["avatarDecorationId"] = safeDecoId
+            profileData["avatarDecorationUrl"] = safeDecoUrl
+        }
+        if (safeEffectId != null && safeEffectUrl != null) {
+            profileData["profileEffectId"] = safeEffectId
+            profileData["profileEffectUrl"] = safeEffectUrl
+        }
 
         batch.set(profileRef, profileData)
         batch.commit().await()
@@ -385,10 +479,19 @@ class FirestoreArenaRepository(context: Context) {
                 birthDate = cleanBirthDate,
                 bio = safeBio.orEmpty(),
                 avatarBase64 = safeAvatar,
+                countryCode = safeCountry,
                 isPro = isPro,
                 proRingStyle = safeRing,
                 proAnimStyle = safeAnim,
                 bubbleTintId = bubbleTintId,
+                nameplateId = if (safeNameplateUrl != null) safeNameplateId else null,
+                nameplateUrl = safeNameplateUrl,
+                profileDesignId = if (safeDesignUrl != null) safeDesignId else null,
+                profileDesignUrl = safeDesignUrl,
+                avatarDecorationId = if (safeDecoUrl != null) safeDecoId else null,
+                avatarDecorationUrl = safeDecoUrl,
+                profileEffectId = if (safeEffectUrl != null) safeEffectId else null,
+                profileEffectUrl = safeEffectUrl,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,
@@ -491,6 +594,12 @@ class FirestoreArenaRepository(context: Context) {
         )
         targetProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
             payload["avatarBase64"] = it
+        }
+        targetProfile.avatarDecorationUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            payload["avatarDecorationUrl"] = it
+        }
+        targetProfile.nameplateUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            payload["nameplateUrl"] = it
         }
         db.collection(COLLECTION_USERS)
             .document(uid)
@@ -595,6 +704,77 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Failed to delete Arena event."))
     }
 
+    // --- Admin Discord-Style Profile Cosmetics ---
+
+    fun observeArenaCosmetics(): Flow<Result<List<ArenaCosmeticItem>>> =
+        db.collection(COLLECTION_COSMETICS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        ArenaCosmeticDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.toDomain()
+                }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load profile cosmetics.")))
+            }
+
+    suspend fun publishArenaCosmetic(
+        title: String,
+        categoryId: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+    ): Result<ArenaCosmeticItem> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim().take(80)
+        val cleanUrl = imageUrl.trim()
+        val validCat = ArenaCosmeticCategory.byId(categoryId).id
+        require(cleanTitle.isNotEmpty()) { "Enter a collectible title." }
+        require(FirestoreExploreRepository.isValidHttpsUrl(cleanUrl)) {
+            "Enter a valid https:// image or animation URL."
+        }
+        val docId = "cos_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val payload = mapOf(
+            "title" to cleanTitle,
+            "category" to validCat,
+            "imageUrl" to cleanUrl,
+            "isProOnly" to isProOnly,
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_COSMETICS).document(docId).set(payload).await()
+        Result.success(
+            ArenaCosmeticItem(
+                id = docId,
+                title = cleanTitle,
+                category = validCat,
+                imageUrl = cleanUrl,
+                isProOnly = isProOnly,
+                createdBy = uid,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to publish collectible."))
+    }
+
+    suspend fun deleteArenaCosmetic(itemId: String): Result<Unit> = try {
+        db.collection(COLLECTION_COSMETICS).document(itemId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete collectible."))
+    }
+
     // --- Chat Rooms & Messages ---
 
     fun observeMyDmRooms(userId: String): Flow<Result<List<ArenaChatRoom>>> =
@@ -615,9 +795,12 @@ class FirestoreArenaRepository(context: Context) {
                 emit(Result.failure(mapError(err, "Unable to sync DM conversations.")))
             }
 
-    fun observeGlobalRoom(): Flow<Result<ArenaChatRoom?>> =
+    fun observeGlobalRoom(
+        loungeChatId: String = GLOBAL_SLEEP_ARENA_CHAT_ID,
+        defaultTitle: String = "Sleep Arena Lounge",
+    ): Flow<Result<ArenaChatRoom?>> =
         db.collection(COLLECTION_CHATS)
-            .document(GLOBAL_SLEEP_ARENA_CHAT_ID)
+            .document(loungeChatId)
             .snapshots()
             .map { snap ->
                 val room = if (snap.exists()) {
@@ -627,23 +810,23 @@ class FirestoreArenaRepository(context: Context) {
                     )?.toDomain()
                 } else {
                     ArenaChatRoom(
-                        id = GLOBAL_SLEEP_ARENA_CHAT_ID,
+                        id = loungeChatId,
                         isGlobal = true,
-                        title = "Sleep Arena Lounge",
+                        title = defaultTitle,
                     )
                 }
                 Result.success(room)
             }
             .catch { err ->
                 if (err is CancellationException) throw err
-                emit(Result.failure(mapError(err, "Unable to sync Sleep Arena Lounge.")))
+                emit(Result.failure(mapError(err, "Unable to sync $defaultTitle.")))
             }
 
     fun observeChatMessages(chatId: String, currentUid: String): Flow<Result<List<ArenaMessage>>> {
         val baseRef = db.collection(COLLECTION_CHATS)
             .document(chatId)
             .collection(SUBCOLLECTION_MESSAGES)
-        val query = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+        val query = if (isRegionalLoungeChatId(chatId)) {
             baseRef.orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
         } else {
             // Single whereArrayContains aligns 100% with security rule without requiring composite index
@@ -681,7 +864,7 @@ class FirestoreArenaRepository(context: Context) {
         challengeStatus: String? = null,
     ): Result<Unit> = try {
         val uid = requireUid()
-        val isGlobal = chatId == GLOBAL_SLEEP_ARENA_CHAT_ID
+        val isGlobal = isRegionalLoungeChatId(chatId)
         val finalMembers = if (isGlobal) emptyList() else memberUids.distinct().take(2)
         if (!isGlobal) {
             require(uid in finalMembers && finalMembers.size == 2) {
@@ -698,6 +881,8 @@ class FirestoreArenaRepository(context: Context) {
             "senderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
             "senderHandle" to senderProfile.handle,
             "senderIsPro" to senderProfile.isPro,
+            "senderProRingStyle" to ArenaProRingStyle.byId(senderProfile.proRingStyle).id,
+            "senderProAnimStyle" to (if (senderProfile.isPro) ArenaProAnimStyle.byId(senderProfile.proAnimStyle).id else ArenaProAnimStyle.NONE.id),
             "text" to cleanText,
             "messageType" to (if (messageType == "CHALLENGE") "CHALLENGE" else "TEXT"),
             "isEdited" to false,
@@ -711,6 +896,12 @@ class FirestoreArenaRepository(context: Context) {
         )
         senderProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
             msgPayload["senderAvatarBase64"] = it
+        }
+        senderProfile.avatarDecorationUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            msgPayload["senderAvatarDecorationUrl"] = it
+        }
+        senderProfile.nameplateUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            msgPayload["senderNameplateUrl"] = it
         }
         replyToId?.takeIf { it.isNotBlank() }?.let { msgPayload["replyToId"] = it.take(128) }
         replyToText?.takeIf { it.isNotBlank() }?.let { msgPayload["replyToText"] = it.take(300) }
@@ -794,7 +985,7 @@ class FirestoreArenaRepository(context: Context) {
 
     suspend fun markAllUnreadInChatAsRead(chatId: String, uid: String): Result<Unit> = try {
         val baseRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
-        val snap = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+        val snap = if (isRegionalLoungeChatId(chatId)) {
             baseRef.orderBy("createdAt", Query.Direction.DESCENDING).limit(40).get().await()
         } else {
             baseRef.whereArrayContains("memberUids", uid).get().await()
@@ -933,7 +1124,7 @@ class FirestoreArenaRepository(context: Context) {
         val uid = requireUid()
         val myProfile = getArenaProfile(uid).getOrNull()
             ?: throw IllegalStateException("Complete your Chat Arena profile first.")
-        val isGlobal = chatId == GLOBAL_SLEEP_ARENA_CHAT_ID
+        val isGlobal = isRegionalLoungeChatId(chatId)
         val members = if (isGlobal) {
             emptyList()
         } else if (chatId.startsWith("dm_")) {

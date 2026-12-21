@@ -66,6 +66,7 @@ data class UserPreferences(
     val notifiedApprovedCreditOrderIds: Set<String> = emptySet(),
     val arenaWallpaperId: String = ArenaWallpaperStyle.CALM_SKY.id,
     val notifiedArenaMsgIds: Set<String> = emptySet(),
+    val selectedLoungeCountryCode: String = "",
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -131,6 +132,7 @@ class PreferencesStore(private val context: Context) {
         val NOTIFIED_CREDIT_ORDER_IDS = stringPreferencesKey("notified_credit_order_ids")
         val ARENA_WALLPAPER_ID = stringPreferencesKey("arena_wallpaper_id")
         val NOTIFIED_ARENA_MSG_IDS = stringPreferencesKey("notified_arena_msg_ids")
+        val SELECTED_LOUNGE_COUNTRY_CODE = stringPreferencesKey("arena_lounge_country_code")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -221,6 +223,7 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
+            selectedLoungeCountryCode = prefs[Keys.SELECTED_LOUNGE_COUNTRY_CODE] ?: "",
         )
     }
 
@@ -459,6 +462,24 @@ class PreferencesStore(private val context: Context) {
                 ?: mutableSetOf()
             current.add(id)
             prefs[Keys.NOTIFIED_ARENA_MSG_IDS] = current.toList().takeLast(120).joinToString(",")
+        }
+    }
+
+    suspend fun setSelectedLoungeCountryCode(countryCode: String) {
+        context.dataStore.edit {
+            it[Keys.SELECTED_LOUNGE_COUNTRY_CODE] = normalizeLoungeCountryCode(countryCode).uppercase()
+        }
+    }
+
+    suspend fun clearEntitlementForLogout() {
+        context.dataStore.edit {
+            it[Keys.PLAN_TYPE] = "free"
+            it[Keys.AI_CREDITS] = 0
+            it[Keys.PRO_EXPIRES_AT_MS] = 0L
+            it[Keys.CREDITS_RESET_AT_MS] = 0L
+            it[Keys.ADS_WATCHED_FOR_PRO] = 0
+            it[Keys.PAYMENT_METHOD_LABEL] = ""
+            it[Keys.PRO_PALETTE_ID] = AppColorPalette.OCEAN_BLUE.id
         }
     }
 }

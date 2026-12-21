@@ -75,11 +75,12 @@ import com.example.data.ArenaMessage
 import com.example.data.ArenaMessageDeliveryState
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
-import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
+import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.ArenaDoodleWallpaperCanvas
 import com.example.ui.components.ArenaMessageActionSheet
 import com.example.ui.components.ArenaMessageStatusTicks
+import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.theme.SmileTheme
@@ -133,7 +134,7 @@ fun ArenaConversationScreen(
     var showChallengePicker by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
 
-    val isGlobal = chatId == GLOBAL_SLEEP_ARENA_CHAT_ID
+    val isGlobal = isRegionalLoungeChatId(chatId)
     val pendingOfflineCount = remember(messages) { messages.count { it.isPendingLocal } }
 
     // Group messages with clean date separator headers
@@ -204,6 +205,7 @@ fun ArenaConversationScreen(
                             isPro = peerProfile?.isPro == true,
                             ringStyleId = peerProfile?.proRingStyle ?: "classic",
                             animStyleId = peerProfile?.proAnimStyle ?: "none",
+                            decorationUrl = peerProfile?.avatarDecorationUrl,
                             size = 42.dp,
                         )
                     }
@@ -699,20 +701,27 @@ private fun ArenaMessageBubble(
                 if (!isOwn && isGlobalRoom) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onSenderClick() }
-                            .padding(bottom = 3.dp),
+                            .padding(bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = message.senderName,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = primary,
+                        ArenaAvatar(
+                            displayName = message.senderName,
+                            avatarBase64 = message.senderAvatarBase64,
+                            isPro = message.senderIsPro,
+                            ringStyleId = message.senderProRingStyle ?: "classic",
+                            animStyleId = message.senderProAnimStyle ?: "none",
+                            decorationUrl = message.senderAvatarDecorationUrl,
+                            size = 28.dp,
                         )
-                        if (message.senderIsPro) {
-                            ArenaProBadgePill(compact = true)
-                        }
+                        ArenaNameplateBanner(
+                            displayName = message.senderName,
+                            nameplateUrl = message.senderNameplateUrl,
+                            isPro = message.senderIsPro,
+                            compact = true,
+                        )
                     }
                 }
 

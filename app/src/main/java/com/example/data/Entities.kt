@@ -355,6 +355,18 @@ data class SleepCheer(
 
 const val GLOBAL_SLEEP_ARENA_CHAT_ID = "global_sleep_arena"
 
+fun normalizeLoungeCountryCode(raw: String?): String {
+    val clean = raw.orEmpty().trim().lowercase().filter { it in 'a'..'z' }.take(2)
+    return if (clean.length == 2) clean else "us"
+}
+
+fun arenaLoungeChatIdFor(countryCode: String?): String =
+    "lounge_${normalizeLoungeCountryCode(countryCode)}"
+
+fun isRegionalLoungeChatId(chatId: String): Boolean =
+    chatId == GLOBAL_SLEEP_ARENA_CHAT_ID ||
+        (chatId.length == 9 && chatId.startsWith("lounge_") && chatId[7] in 'a'..'z' && chatId[8] in 'a'..'z')
+
 fun normalizeArenaPhone(raw: String): String {
     val digits = raw.filter { it.isDigit() }
     return digits.take(18)
@@ -371,6 +383,35 @@ fun normalizeArenaHandle(raw: String): String {
 fun dmChatIdFor(uidA: String, uidB: String): String {
     val sorted = listOf(uidA.trim(), uidB.trim()).sorted()
     return "dm_${sorted[0]}_${sorted[1]}"
+}
+
+enum class ArenaCosmeticCategory(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    NAMEPLATE("nameplate", "Nameplates", "Nameplate"),
+    PROFILE_DESIGN("profile_design", "Profile Designs", "Design"),
+    AVATAR_DECORATION("avatar_decoration", "Avatar Decorations", "Decoration"),
+    PROFILE_EFFECT("profile_effect", "Profile Effects", "Effect");
+
+    companion object {
+        fun byId(id: String?): ArenaCosmeticCategory =
+            entries.firstOrNull { it.id == id } ?: AVATAR_DECORATION
+    }
+}
+
+data class ArenaCosmeticItem(
+    val id: String,
+    val title: String,
+    val category: String = ArenaCosmeticCategory.AVATAR_DECORATION.id,
+    val imageUrl: String,
+    val isProOnly: Boolean = false,
+    val createdBy: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val parsedCategory: ArenaCosmeticCategory
+        get() = ArenaCosmeticCategory.byId(category)
 }
 
 enum class ArenaProRingStyle(
@@ -443,10 +484,19 @@ data class ArenaUserProfile(
     val birthDate: String,
     val bio: String = "",
     val avatarBase64: String? = null,
+    val countryCode: String = "",
     val isPro: Boolean = false,
     val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
     val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
     val bubbleTintId: String = "sky",
+    val nameplateId: String? = null,
+    val nameplateUrl: String? = null,
+    val profileDesignId: String? = null,
+    val profileDesignUrl: String? = null,
+    val avatarDecorationId: String? = null,
+    val avatarDecorationUrl: String? = null,
+    val profileEffectId: String? = null,
+    val profileEffectUrl: String? = null,
     val lastSeenMs: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -462,6 +512,8 @@ data class ArenaContact(
     val isPro: Boolean = false,
     val proRingStyle: String = ArenaProRingStyle.CLASSIC.id,
     val proAnimStyle: String = ArenaProAnimStyle.NONE.id,
+    val avatarDecorationUrl: String? = null,
+    val nameplateUrl: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val preferredName: String
@@ -510,6 +562,10 @@ data class ArenaMessage(
     val senderHandle: String,
     val senderAvatarBase64: String? = null,
     val senderIsPro: Boolean = false,
+    val senderProRingStyle: String? = null,
+    val senderProAnimStyle: String? = null,
+    val senderAvatarDecorationUrl: String? = null,
+    val senderNameplateUrl: String? = null,
     val text: String,
     val messageType: String = "TEXT", // TEXT, CHALLENGE
     val replyToId: String? = null,

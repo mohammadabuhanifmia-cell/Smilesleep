@@ -457,6 +457,9 @@ class SmilesleepRepository(
 
     suspend fun setArenaWallpaperId(wallpaperId: String) = preferencesStore.setArenaWallpaperId(wallpaperId)
     suspend fun markArenaMsgNotified(msgId: String) = preferencesStore.markArenaMsgNotified(msgId)
+    suspend fun setSelectedLoungeCountryCode(countryCode: String) =
+        preferencesStore.setSelectedLoungeCountryCode(countryCode)
+    suspend fun clearEntitlementForLogout() = preferencesStore.clearEntitlementForLogout()
 
     fun observeMyArenaProfile(userId: String) = cloudArena.observeMyArenaProfile(userId)
     suspend fun getArenaProfile(userId: String) = cloudArena.getArenaProfile(userId)
@@ -468,10 +471,19 @@ class SmilesleepRepository(
         birthDate: String,
         bio: String,
         avatarBase64: String?,
+        countryCode: String,
         isPro: Boolean,
         proRingStyle: String,
         proAnimStyle: String,
         bubbleTintId: String,
+        nameplateId: String? = null,
+        nameplateUrl: String? = null,
+        profileDesignId: String? = null,
+        profileDesignUrl: String? = null,
+        avatarDecorationId: String? = null,
+        avatarDecorationUrl: String? = null,
+        profileEffectId: String? = null,
+        profileEffectUrl: String? = null,
     ) = cloudArena.saveMyArenaProfile(
         handleRaw = handle,
         displayName = displayName,
@@ -479,10 +491,19 @@ class SmilesleepRepository(
         birthDate = birthDate,
         bio = bio,
         avatarBase64 = avatarBase64,
+        countryCode = countryCode,
         isPro = isPro,
         proRingStyle = proRingStyle,
         proAnimStyle = proAnimStyle,
         bubbleTintId = bubbleTintId,
+        nameplateId = nameplateId,
+        nameplateUrl = nameplateUrl,
+        profileDesignId = profileDesignId,
+        profileDesignUrl = profileDesignUrl,
+        avatarDecorationId = avatarDecorationId,
+        avatarDecorationUrl = avatarDecorationUrl,
+        profileEffectId = profileEffectId,
+        profileEffectUrl = profileEffectUrl,
     )
 
     suspend fun findArenaMemberByPhoneOrHandle(query: String) = cloudArena.findMemberByPhoneOrHandle(query)
@@ -501,8 +522,20 @@ class SmilesleepRepository(
     ) = cloudArena.publishArenaEvent(title, subtitle, category, rewardLabel, coverImageUrl)
     suspend fun deleteArenaEvent(eventId: String) = cloudArena.deleteArenaEvent(eventId)
 
+    fun observeArenaCosmetics() = cloudArena.observeArenaCosmetics()
+    suspend fun publishArenaCosmetic(
+        title: String,
+        categoryId: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+    ) = cloudArena.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly)
+    suspend fun deleteArenaCosmetic(itemId: String) = cloudArena.deleteArenaCosmetic(itemId)
+
     fun observeMyArenaDmRooms(userId: String) = cloudArena.observeMyDmRooms(userId)
-    fun observeGlobalArenaRoom() = cloudArena.observeGlobalRoom()
+    fun observeGlobalArenaRoom(
+        loungeChatId: String = GLOBAL_SLEEP_ARENA_CHAT_ID,
+        defaultTitle: String = "Sleep Arena Lounge",
+    ) = cloudArena.observeGlobalRoom(loungeChatId, defaultTitle)
     fun observeArenaMessages(chatId: String, currentUid: String) = cloudArena.observeChatMessages(chatId, currentUid)
 }
 

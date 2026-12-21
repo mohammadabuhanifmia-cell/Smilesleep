@@ -106,6 +106,7 @@ fun SettingsScreen(
     isSignedIn: Boolean,
     isAdminUser: Boolean,
     entitlement: UserEntitlement = UserEntitlement(),
+    entitlementLoading: Boolean = false,
     onOpenSubscription: () -> Unit = {},
     onOpenBugReport: () -> Unit = {},
     onSelectProPalette: (String) -> Unit = {},
@@ -323,7 +324,7 @@ fun SettingsScreen(
 
             // Smilesleep Pro Plan & AI Credits Card
             item {
-                val isPro = entitlement.isProActive()
+                val isPro = isSignedIn && entitlement.isProActive()
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = if (isPro) smile.blueSoft else smile.cardSurface,
@@ -335,7 +336,9 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable { onOpenSubscription() }
+                        .clickable {
+                            if (!isSignedIn) onSignInClick() else onOpenSubscription()
+                        }
                         .testTag("settings_subscription_card"),
                 ) {
                     Row(
@@ -346,13 +349,27 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
-                                .background(if (isPro) MaterialTheme.colorScheme.primary else smile.amberSoft),
+                                .background(
+                                    when {
+                                        !isSignedIn -> smile.mutedPill
+                                        isPro -> MaterialTheme.colorScheme.primary
+                                        else -> smile.amberSoft
+                                    },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (isPro) Icons.Rounded.WorkspacePremium else Icons.Rounded.AutoAwesome,
+                                imageVector = when {
+                                    !isSignedIn -> Icons.Rounded.AccountCircle
+                                    isPro -> Icons.Rounded.WorkspacePremium
+                                    else -> Icons.Rounded.AutoAwesome
+                                },
                                 contentDescription = "Smilesleep Pro plan",
-                                tint = if (isPro) Color.White else smile.amberIcon,
+                                tint = when {
+                                    !isSignedIn -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    isPro -> Color.White
+                                    else -> smile.amberIcon
+                                },
                                 modifier = Modifier.size(24.dp),
                             )
                         }
@@ -363,13 +380,35 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = if (isPro) "Subscribed • Pro Active" else entitlement.planDisplayLabel(),
+                                    text = when {
+                                        !isSignedIn -> "Guest Plan • Sign In"
+                                        entitlementLoading -> "Loading your plan…"
+                                        isPro -> "Subscribed • Pro Active"
+                                        else -> entitlement.planDisplayLabel()
+                                    },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (isPro) {
+                                if (!isSignedIn) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = smile.mutedPill,
+                                    ) {
+                                        Text(
+                                            text = "GUEST",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                } else if (isPro) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = MaterialTheme.colorScheme.primary,
@@ -389,17 +428,22 @@ fun SettingsScreen(
                                 }
                             }
                             Text(
-                                text = if (isPro) {
-                                    "${entitlement.aiCredits} AI credits • ${entitlement.remainingProDays()}d left • Multi-alarm & Themes"
-                                } else {
-                                    "${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits • Up to $FREE_MAX_ALARMS alarms"
+                                text = when {
+                                    !isSignedIn -> "Sign in with Google to sync Pro status, credits, and Arena."
+                                    entitlementLoading -> "Syncing your subscription & AI credits..."
+                                    isPro -> "${entitlement.aiCredits} AI credits • ${entitlement.remainingProDays()}d left • Multi-alarm & Themes"
+                                    else -> "${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits • Up to $FREE_MAX_ALARMS alarms"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (isPro) "Tap to manage plan, buy +100 AI credits, or report an issue" else "Watch 5 ads to unlock 1 Month Pro",
+                                text = when {
+                                    !isSignedIn -> "Tap to sign in with Google"
+                                    isPro -> "Tap to manage plan, buy +100 AI credits, or report an issue"
+                                    else -> "Watch 5 ads to unlock 1 Month Pro"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                             )

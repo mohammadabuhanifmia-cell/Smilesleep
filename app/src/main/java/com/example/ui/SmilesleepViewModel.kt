@@ -30,6 +30,7 @@ import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
@@ -63,7 +64,10 @@ import com.example.data.TrackSourceType
 import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
+import com.example.data.arenaLoungeChatIdFor
 import com.example.data.dmChatIdFor
+import com.example.data.isRegionalLoungeChatId
+import com.example.data.normalizeLoungeCountryCode
 import com.example.data.sleepLevelForXp
 import com.example.data.sleepLevelTitle
 import com.example.data.ai.AiToolAction
@@ -235,9 +239,34 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _allCreditOrders = MutableStateFlow<List<CreditTopUpOrder>>(emptyList())
     val allCreditOrders: StateFlow<List<CreditTopUpOrder>> = _allCreditOrders.asStateFlow()
 
-    val entitlement: StateFlow<UserEntitlement> = repo.preferencesFlow
-        .map { it.toEntitlement() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserEntitlement())
+    private val _isAuthSignedIn = MutableStateFlow(runCatching { Firebase.auth.currentUser != null }.getOrDefault(false))
+    val isAuthSignedIn: StateFlow<Boolean> = _isAuthSignedIn.asStateFlow()
+
+    private val _entitlementLoading = MutableStateFlow(false)
+    val entitlementLoading: StateFlow<Boolean> = _entitlementLoading.asStateFlow()
+
+    /**
+     * Strictly account-bound entitlement: signed-out guests ALWAYS see Free/Guest state
+     * (planType = "free", aiCredits = 0) so another account's Pro perks never linger after logout.
+     */
+    val entitlement: StateFlow<UserEntitlement> = combine(
+        repo.preferencesFlow,
+        _isAuthSignedIn,
+    ) { prefs, signedIn ->
+        if (!signedIn) {
+            UserEntitlement(
+                planType = "free",
+                aiCredits = 0,
+                proExpiresAtMs = 0L,
+                creditsResetAtMs = 0L,
+                adsWatched = 0,
+                paymentMethod = "",
+                countryCode = prefs.preferredCountryCode,
+            )
+        } else {
+            prefs.toEntitlement()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserEntitlement(planType = "free", aiCredits = 0))
 
     private val _showSubscriptionSheet = MutableStateFlow(false)
     val showSubscriptionSheet: StateFlow<Boolean> = _showSubscriptionSheet.asStateFlow()
@@ -282,6 +311,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaProfileListenerJob: Job? = null
     private var arenaContactsListenerJob: Job? = null
     private var arenaEventsListenerJob: Job? = null
+    private var arenaCosmeticsListenerJob: Job? = null
     private var arenaDmRoomsListenerJob: Job? = null
     private var arenaGlobalRoomListenerJob: Job? = null
     private var arenaMessagesListenerJob: Job? = null
@@ -333,6 +363,21 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _arenaEvents = MutableStateFlow<List<ArenaEventBanner>>(emptyList())
     val arenaEvents: StateFlow<List<ArenaEventBanner>> = _arenaEvents.asStateFlow()
 
+    private val _arenaCosmetics = MutableStateFlow<List<ArenaCosmeticItem>>(emptyList())
+    val arenaCosmetics: StateFlow<List<ArenaCosmeticItem>> = _arenaCosmetics.asStateFlow()
+
+    private val _detectedCountryCode = MutableStateFlow(SubscriptionPricingHelper.detectCountryCode(app).uppercase())
+    private val _activeLoungeCountryCode = MutableStateFlow(_detectedCountryCode.value)
+    val activeLoungeCountryCode: StateFlow<String> = _activeLoungeCountryCode.asStateFlow()
+
+    val activeLoungeChatId: StateFlow<String> = _activeLoungeCountryCode
+        .map { arenaLoungeChatIdFor(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), arenaLoungeChatIdFor(_detectedCountryCode.value))
+
+    val activeLoungeTitle: StateFlow<String> = _activeLoungeCountryCode
+        .map { code -> loungeTitleForCountry(code) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), loungeTitleForCountry(_detectedCountryCode.value))
+
     private val _arenaDmRooms = MutableStateFlow<List<ArenaChatRoom>>(emptyList())
     val arenaDmRooms: StateFlow<List<ArenaChatRoom>> = _arenaDmRooms.asStateFlow()
 
@@ -342,7 +387,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _activeArenaChatId = MutableStateFlow<String?>(null)
     val activeArenaChatId: StateFlow<String?> = _activeArenaChatId.asStateFlow()
 
-    private val _activeArenaRoomTitle = MutableStateFlow("Sleep Arena Lounge")
+    private val _activeArenaRoomTitle = MutableStateFlow(loungeTitleForCountry(_detectedCountryCode.value))
     val activeArenaRoomTitle: StateFlow<String> = _activeArenaRoomTitle.asStateFlow()
 
     private val _activeArenaMemberUids = MutableStateFlow<List<String>>(emptyList())
@@ -449,7 +494,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 enabled = initialPrefs.fajrReminderEnabled,
             )
             PrayerAdhanScheduler.syncAll(app, initialPrefs)
-            normalizeAndPersistEntitlement(initialPrefs.toEntitlement(), syncCloud = false)
+            val savedLoungeCc = initialPrefs.selectedLoungeCountryCode.trim().uppercase()
+            if (savedLoungeCc.length == 2) {
+                _activeLoungeCountryCode.value = savedLoungeCc
+            }
+            if (Firebase.auth.currentUser != null) {
+                normalizeAndPersistEntitlement(initialPrefs.toEntitlement(), syncCloud = false)
+            } else {
+                _isAuthSignedIn.value = false
+                repo.clearEntitlementForLogout()
+            }
         }
 
         viewModelScope.launch {
@@ -1016,6 +1070,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         detachCloudListeners()
         activeCloudUid = user.uid
+        _isAuthSignedIn.value = true
+        _entitlementLoading.value = true
+
+        viewModelScope.launch {
+            val savedLoungeCc = repo.preferencesFlow.first().selectedLoungeCountryCode.trim().uppercase()
+            val resolvedCc = if (savedLoungeCc.length == 2) savedLoungeCc else _detectedCountryCode.value
+            _activeLoungeCountryCode.value = resolvedCc
+            startObservingRegionalLounge(resolvedCc, user.uid)
+        }
 
         viewModelScope.launch {
             repo.ensureCloudUserProfile(user)
@@ -1060,8 +1123,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                             forceSaveLocal = merged != localEnt,
                         )
                     } else {
-                        normalizeAndPersistEntitlement(localEnt, syncCloud = true)
+                        // Brand-new account gets clean free plan with 50 AI credits
+                        val freshFree = UserEntitlement(
+                            planType = "free",
+                            aiCredits = FREE_AI_CREDITS,
+                            countryCode = SubscriptionPricingHelper.detectCountryCode(app),
+                        )
+                        normalizeAndPersistEntitlement(freshFree, syncCloud = true, forceSaveLocal = true)
                     }
+                    _entitlementLoading.value = false
+                }.onFailure {
+                    _entitlementLoading.value = false
                 }
             }
         }
@@ -1331,14 +1403,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        arenaGlobalRoomListenerJob = viewModelScope.launch {
-            repo.observeGlobalArenaRoom().collect { res ->
-                res.onSuccess { room ->
-                    _arenaGlobalRoom.value = room
-                    if (room != null) {
-                        maybeNotifyIncomingArenaRoom(user.uid, room)
-                    }
-                }
+        arenaCosmeticsListenerJob = viewModelScope.launch {
+            repo.observeArenaCosmetics().collect { res ->
+                res.onSuccess { _arenaCosmetics.value = it }
             }
         }
 
@@ -1372,6 +1439,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaProfileListenerJob?.cancel()
         arenaContactsListenerJob?.cancel()
         arenaEventsListenerJob?.cancel()
+        arenaCosmeticsListenerJob?.cancel()
         arenaDmRoomsListenerJob?.cancel()
         arenaGlobalRoomListenerJob?.cancel()
         arenaMessagesListenerJob?.cancel()
@@ -1390,10 +1458,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaProfileListenerJob = null
         arenaContactsListenerJob = null
         arenaEventsListenerJob = null
+        arenaCosmeticsListenerJob = null
         arenaDmRoomsListenerJob = null
         arenaGlobalRoomListenerJob = null
         arenaMessagesListenerJob = null
         activeCloudUid = null
+        _isAuthSignedIn.value = false
+        _entitlementLoading.value = false
         _isAdminUser.value = false
         _cloudStories.value = emptyList()
         _allStories.value = emptyList()
@@ -1410,6 +1481,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaProfileLoaded.value = false
         _arenaContacts.value = emptyList()
         _arenaEvents.value = emptyList()
+        _arenaCosmetics.value = emptyList()
         _arenaDmRooms.value = emptyList()
         _arenaGlobalRoom.value = null
         _activeArenaChatId.value = null
@@ -1418,6 +1490,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             isLoading = false,
             stats = CloudCatalogStats(databaseId = repo.cloudExplore.databaseId),
         )
+        // Clear cached Pro plan, credits, and Pro palette so logged-out Guest never inherits Pro perks
+        viewModelScope.launch {
+            if (Firebase.auth.currentUser == null) {
+                repo.clearEntitlementForLogout()
+            }
+        }
     }
 
     private suspend fun checkAndNotifyRankAndLevel(uid: String, members: List<SleepCircleMember>) {
@@ -2865,6 +2943,49 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    private fun loungeTitleForCountry(countryCode: String): String {
+        val cc = normalizeLoungeCountryCode(countryCode).uppercase()
+        val match = SubscriptionPricingHelper.SUPPORTED_COUNTRIES.firstOrNull { it.countryCode == cc }
+        return if (match != null) {
+            "${match.flagEmoji} ${match.countryName} Lounge"
+        } else {
+            "🌍 $cc Lounge"
+        }
+    }
+
+    private fun startObservingRegionalLounge(countryCode: String, userId: String) {
+        val cc = normalizeLoungeCountryCode(countryCode).uppercase()
+        val chatId = arenaLoungeChatIdFor(cc)
+        val title = loungeTitleForCountry(cc)
+        arenaGlobalRoomListenerJob?.cancel()
+        arenaGlobalRoomListenerJob = viewModelScope.launch {
+            repo.observeGlobalArenaRoom(chatId, title).collect { res ->
+                res.onSuccess { room ->
+                    _arenaGlobalRoom.value = room
+                    if (room != null) {
+                        maybeNotifyIncomingArenaRoom(userId, room)
+                    }
+                }
+            }
+        }
+    }
+
+    fun switchLoungeCountry(countryCode: String) {
+        val cc = normalizeLoungeCountryCode(countryCode).uppercase()
+        _activeLoungeCountryCode.value = cc
+        viewModelScope.launch {
+            repo.setSelectedLoungeCountryCode(cc)
+        }
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (uid != null) {
+            startObservingRegionalLounge(cc, uid)
+            if (_activeArenaChatId.value?.let { isRegionalLoungeChatId(it) } == true) {
+                openArenaChat(arenaLoungeChatIdFor(cc), loungeTitleForCountry(cc), emptyList())
+            }
+        }
+        showMessage("Switched to ${loungeTitleForCountry(cc)}")
+    }
+
     fun saveMyArenaProfile(
         handle: String,
         displayName: String,
@@ -2874,12 +2995,21 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         avatarBase64: String?,
         proRingStyle: String,
         proAnimStyle: String,
+        nameplateId: String? = null,
+        nameplateUrl: String? = null,
+        profileDesignId: String? = null,
+        profileDesignUrl: String? = null,
+        avatarDecorationId: String? = null,
+        avatarDecorationUrl: String? = null,
+        profileEffectId: String? = null,
+        profileEffectUrl: String? = null,
         onDone: (Boolean, String) -> Unit,
     ) {
         viewModelScope.launch {
             _arenaBusy.value = true
             _arenaError.value = null
             val isPro = entitlement.value.isProActive()
+            val countryCc = _activeLoungeCountryCode.value.ifBlank { _detectedCountryCode.value }
             val res = repo.saveMyArenaProfile(
                 handle = handle,
                 displayName = displayName,
@@ -2887,10 +3017,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 birthDate = birthDate,
                 bio = bio,
                 avatarBase64 = avatarBase64,
+                countryCode = countryCc,
                 isPro = isPro,
                 proRingStyle = proRingStyle,
                 proAnimStyle = if (isPro) proAnimStyle else ArenaProAnimStyle.NONE.id,
                 bubbleTintId = "sky",
+                nameplateId = nameplateId,
+                nameplateUrl = nameplateUrl,
+                profileDesignId = profileDesignId,
+                profileDesignUrl = profileDesignUrl,
+                avatarDecorationId = avatarDecorationId,
+                avatarDecorationUrl = avatarDecorationUrl,
+                profileEffectId = profileEffectId,
+                profileEffectUrl = profileEffectUrl,
             )
             _arenaBusy.value = false
             res.onSuccess {
@@ -2985,8 +3124,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openArenaChatFromNotification(chatId: String) {
         val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
-        if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
-            openArenaChat(GLOBAL_SLEEP_ARENA_CHAT_ID, "Sleep Arena Lounge", emptyList())
+        if (isRegionalLoungeChatId(chatId)) {
+            val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+            openArenaChat(chatId, loungeTitleForCountry(cc), emptyList())
             return
         }
         val room = _arenaDmRooms.value.firstOrNull { it.id == chatId }
@@ -3028,7 +3168,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         if (cleanText.isEmpty() && !isChallenge) return
 
         val msgId = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
-        val members = if (chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
+        val members = if (isRegionalLoungeChatId(chatId)) {
             emptyList()
         } else {
             _activeArenaMemberUids.value.distinct().take(2)
@@ -3076,8 +3216,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     messageId = item.id,
                     chatId = item.chatId,
                     memberUids = members,
-                    roomTitle = if (item.chatId == GLOBAL_SLEEP_ARENA_CHAT_ID) {
-                        "Sleep Arena Lounge"
+                    roomTitle = if (isRegionalLoungeChatId(item.chatId)) {
+                        val cc = if (item.chatId.startsWith("lounge_")) item.chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+                        loungeTitleForCountry(cc)
                     } else {
                         _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
                     },
@@ -3184,6 +3325,32 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repo.deleteArenaEvent(event.id)
                 .onSuccess { showMessage("Deleted event \"${event.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun adminPublishArenaCosmetic(
+        title: String,
+        categoryId: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repo.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly)
+            res.onSuccess {
+                showMessage("Published \"${it.title}\" to Profile Studio")
+                onDone(true, "Published collectible!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Failed to publish collectible.")
+            }
+        }
+    }
+
+    fun adminDeleteArenaCosmetic(item: ArenaCosmeticItem) {
+        viewModelScope.launch {
+            repo.deleteArenaCosmetic(item.id)
+                .onSuccess { showMessage("Removed \"${item.title}\"") }
                 .onFailure { err -> showMessage(err.message ?: "Delete failed") }
         }
     }

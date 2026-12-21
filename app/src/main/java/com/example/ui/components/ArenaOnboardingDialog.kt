@@ -71,8 +71,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaProAnimStyle
@@ -116,7 +114,6 @@ fun ArenaProfileSetupDialog(
     ) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
@@ -224,10 +221,10 @@ fun ArenaProfileSetupDialog(
                         isPro = isProActive,
                         ringStyleId = proRingStyle,
                         animStyleId = proAnimStyle,
-                        nameplateUrl = nameplateUrl,
-                        profileDesignUrl = profileDesignUrl,
-                        avatarDecorationUrl = avatarDecorationUrl,
-                        profileEffectUrl = profileEffectUrl,
+                        nameplateUrl = CosmeticMediaSupport.resolveCosmeticSource(nameplateId, nameplateUrl, cosmetics),
+                        profileDesignUrl = CosmeticMediaSupport.resolveCosmeticSource(profileDesignId, profileDesignUrl, cosmetics),
+                        avatarDecorationUrl = CosmeticMediaSupport.resolveCosmeticSource(avatarDecorationId, avatarDecorationUrl, cosmetics),
+                        profileEffectUrl = CosmeticMediaSupport.resolveCosmeticSource(profileEffectId, profileEffectUrl, cosmetics),
                         avatarSize = 78.dp,
                         badgeNote = "Live Profile Preview",
                     )
@@ -605,11 +602,8 @@ fun ArenaProfileSetupDialog(
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(item.imageUrl)
-                                                    .crossfade(true)
-                                                    .build(),
+                                            AnimatedCosmeticImage(
+                                                source = item.imageUrl,
                                                 contentDescription = item.title,
                                                 contentScale = if (selectedCosmeticCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
                                                     ContentScale.Fit

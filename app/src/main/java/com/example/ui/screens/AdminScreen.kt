@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -69,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +94,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
 import com.example.data.ArenaCosmeticCategory
@@ -108,11 +110,14 @@ import com.example.ui.AdminStoryUiState
 import com.example.ui.AdminUploadUiState
 import com.example.ui.ExploreUiState
 import com.example.ui.YouTubeFetchUiState
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaLayeredProfileHeader
+import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.PaymentProviderLogoBadge
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.decodeBase64Image
 import com.example.ui.theme.SmileTheme
+import kotlinx.coroutines.launch
 import com.example.util.FormatUtils
 import com.example.util.PaymentBadgeSpec
 import com.example.util.SubscriptionPricingHelper
@@ -2453,18 +2458,46 @@ private fun AdminArenaCosmeticsSection(
     onDelete: (ArenaCosmeticItem) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
     var title by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
     var imageUrl by remember { mutableStateOf("") }
+    var uploadedDataUri by remember { mutableStateOf<String?>(null) }
+    var uploadedSummary by remember { mutableStateOf<String?>(null) }
+    var isReadingFile by remember { mutableStateOf(false) }
     var isProOnly by remember { mutableStateOf(false) }
     var isPublishing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
 
-    val cleanPreviewUrl = imageUrl.trim().takeIf { it.startsWith("https://") }
+    // Zero-permission raw file picker — preserves APNG (acTL), Animated WebP, and GIF frames untouched
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isReadingFile = true
+        statusMessage = null
+        scope.launch {
+            val res = CosmeticMediaSupport.readRawCosmeticAsDataUri(context, uri)
+            isReadingFile = false
+            res.onSuccess { (dataUri, summary) ->
+                uploadedDataUri = dataUri
+                uploadedSummary = summary
+                imageUrl = ""
+                statusIsError = false
+                statusMessage = "Ready: $summary"
+            }.onFailure { err ->
+                statusIsError = true
+                statusMessage = err.message ?: "Could not read selected file."
+            }
+        }
+    }
+
+    val activeSource = uploadedDataUri ?: imageUrl.trim()
+    val cleanPreviewUrl = activeSource.takeIf { CosmeticMediaSupport.isValidCosmeticSource(it) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2565,14 +2598,121 @@ private fun AdminArenaCosmeticsSection(
 
                     OutlinedTextField(
                         value = imageUrl,
-                        onValueChange = { imageUrl = it; statusMessage = null },
-                        label = { Text("HTTPS Image / Animation URL") },
+                        onValueChange = {
+                            imageUrl = it
+                            if (it.isNotBlank()) {
+                                uploadedDataUri = null
+                                uploadedSummary = null
+                            }
+                            statusMessage = null
+                        },
+                        label = { Text("Option 1: HTTPS Image / Animation URL") },
                         placeholder = { Text("https://elwey.fr/assets/collectibles/avatar_decorations/a_xxx.png") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("admin_cosmetic_url_input"),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = smile.divider)
+                        Text(
+                            text = "OR",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = smile.divider)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            filePicker.launch(arrayOf("image/png", "image/webp", "image/gif", "image/jpeg"))
+                        },
+                        enabled = !isReadingFile && !isPublishing,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, primary.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_cosmetic_upload_file_button"),
+                    ) {
+                        if (isReadingFile) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Reading raw animation…", maxLines = 1, softWrap = false)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Option 2: Upload from Phone (APNG / WebP / GIF)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    uploadedSummary?.let { summary ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = smile.successSoft,
+                            border = BorderStroke(1.dp, smile.successIcon.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = smile.successIcon,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = smile.successIcon,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                IconButton(
+                                    onClick = {
+                                        uploadedDataUri = null
+                                        uploadedSummary = null
+                                        statusMessage = null
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear uploaded file",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Raw frames are preserved untouched with alpha transparency (no resizing). Direct phone upload supports up to ${CosmeticMediaSupport.MAX_UPLOAD_BYTES / 1024} KB.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     Surface(
@@ -2621,15 +2761,15 @@ private fun AdminArenaCosmeticsSection(
 
                     Button(
                         onClick = {
-                            val cleanUrl = imageUrl.trim()
+                            val cleanSource = activeSource
                             when {
                                 title.isBlank() -> {
                                     statusIsError = true
                                     statusMessage = "Please enter a name for this collectible."
                                 }
-                                !FirestoreExploreRepository.isValidHttpsUrl(cleanUrl) -> {
+                                !CosmeticMediaSupport.isValidCosmeticSource(cleanSource) -> {
                                     statusIsError = true
-                                    statusMessage = "Please paste a valid https:// image or APNG link."
+                                    statusMessage = "Paste a valid https:// animation link or upload an APNG/WebP/GIF file."
                                 }
                                 else -> {
                                     isPublishing = true
@@ -2637,7 +2777,7 @@ private fun AdminArenaCosmeticsSection(
                                     onPublish(
                                         title.trim(),
                                         selectedCategory.id,
-                                        cleanUrl,
+                                        cleanSource,
                                         isProOnly,
                                     ) { ok, msg ->
                                         isPublishing = false
@@ -2646,12 +2786,14 @@ private fun AdminArenaCosmeticsSection(
                                         if (ok) {
                                             title = ""
                                             imageUrl = ""
+                                            uploadedDataUri = null
+                                            uploadedSummary = null
                                         }
                                     }
                                 }
                             }
                         },
-                        enabled = !isPublishing,
+                        enabled = !isPublishing && !isReadingFile,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2717,11 +2859,8 @@ private fun AdminArenaCosmeticsSection(
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(item.imageUrl)
-                                .crossfade(true)
-                                .build(),
+                        AnimatedCosmeticImage(
+                            source = item.imageUrl,
                             contentDescription = item.title,
                             contentScale = if (item.parsedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
                                 ContentScale.Fit
@@ -2775,7 +2914,12 @@ private fun AdminArenaCosmeticsSection(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = item.imageUrl,
+                                text = if (CosmeticMediaSupport.isDataUri(item.imageUrl)) {
+                                    val mimeHint = item.imageUrl.substringAfter("data:image/", "").substringBefore(";").uppercase()
+                                    "Uploaded from phone ($mimeHint • animated)"
+                                } else {
+                                    item.imageUrl
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

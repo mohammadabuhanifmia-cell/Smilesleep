@@ -453,12 +453,21 @@ service cloud.firestore {
       return cat in ['nameplate', 'profile_design', 'avatar_decoration', 'profile_effect'];
     }
 
+    function isValidCosmeticImage(url) {
+      return isHttpsUrl(url) || (
+        url is string
+        && url.size() >= 30
+        && url.size() <= 900000
+        && url.matches('^data:image/(png|webp|gif|jpeg);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
     function isValidArenaCosmetic(d) {
       return d.keys().hasAll(['title', 'category', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['title', 'category', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
         && d.category is string && isValidArenaCosmeticCategory(d.category)
-        && isHttpsUrl(d.imageUrl)
+        && isValidCosmeticImage(d.imageUrl)
         && d.isProOnly is bool
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
         && d.createdAt is timestamp

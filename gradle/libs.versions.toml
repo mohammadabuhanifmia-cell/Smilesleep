@@ -42,6 +42,8 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 media3 = "1.5.1"
 playServicesAds = "23.6.0"
+penfeizhouAnimation = "3.0.5"
+vectordrawable = "1.2.0"
 
 
 [libraries]
@@ -101,6 +103,10 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 play-services-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "playServicesAds" }
+penfeizhou-apng = { group = "com.github.penfeizhou.android.animation", name = "apng", version.ref = "penfeizhouAnimation" }
+penfeizhou-awebp = { group = "com.github.penfeizhou.android.animation", name = "awebp", version.ref = "penfeizhouAnimation" }
+penfeizhou-gif = { group = "com.github.penfeizhou.android.animation", name = "gif", version.ref = "penfeizhouAnimation" }
+androidx-vectordrawable = { group = "androidx.vectordrawable", name = "vectordrawable-animated", version.ref = "vectordrawable" }
 
 
 [plugins]

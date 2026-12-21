@@ -83,8 +83,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
 import com.example.ui.theme.SmileTheme
@@ -147,7 +145,6 @@ fun ArenaAvatar(
     decorationUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
     val animStyle = remember(animStyleId, isPro) {
         if (isPro) ArenaProAnimStyle.byId(animStyleId) else ArenaProAnimStyle.NONE
@@ -265,12 +262,9 @@ fun ArenaAvatar(
         }
 
         // Discord-style animated Avatar Decoration overlay (APNG / WebP / GIF / PNG)
-        if (!decorationUrl.isNullOrBlank() && decorationUrl.startsWith("https://")) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(decorationUrl)
-                    .crossfade(true)
-                    .build(),
+        if (CosmeticMediaSupport.isValidCosmeticSource(decorationUrl)) {
+            AnimatedCosmeticImage(
+                source = decorationUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -297,8 +291,7 @@ fun ArenaNameplateBanner(
     subtitle: String? = null,
     compact: Boolean = false,
 ) {
-    val context = LocalContext.current
-    val hasPlate = !nameplateUrl.isNullOrBlank() && nameplateUrl.startsWith("https://")
+    val hasPlate = CosmeticMediaSupport.isValidCosmeticSource(nameplateUrl)
     if (!hasPlate && compact) {
         Row(
             modifier = modifier,
@@ -325,11 +318,8 @@ fun ArenaNameplateBanner(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (hasPlate) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(nameplateUrl)
-                    .crossfade(true)
-                    .build(),
+            AnimatedCosmeticImage(
+                source = nameplateUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
@@ -404,9 +394,8 @@ fun ArenaLayeredProfileHeader(
     avatarSize: Dp = 76.dp,
     badgeNote: String? = null,
 ) {
-    val context = LocalContext.current
-    val hasDesign = !profileDesignUrl.isNullOrBlank() && profileDesignUrl.startsWith("https://")
-    val hasEffect = !profileEffectUrl.isNullOrBlank() && profileEffectUrl.startsWith("https://")
+    val hasDesign = CosmeticMediaSupport.isValidCosmeticSource(profileDesignUrl)
+    val hasEffect = CosmeticMediaSupport.isValidCosmeticSource(profileEffectUrl)
     val ringStyle = remember(ringStyleId) { ArenaProRingStyle.byId(ringStyleId) }
     val baseGradient = remember(ringStyle, isPro) {
         if (isPro) {
@@ -424,11 +413,8 @@ fun ArenaLayeredProfileHeader(
     ) {
         // Layer 1: Profile Design (banner / animated backdrop)
         if (hasDesign) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(profileDesignUrl)
-                    .crossfade(true)
-                    .build(),
+            AnimatedCosmeticImage(
+                source = profileDesignUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
@@ -451,11 +437,8 @@ fun ArenaLayeredProfileHeader(
 
         // Layer 3: Profile Effect (animated translucent overlay)
         if (hasEffect) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(profileEffectUrl)
-                    .crossfade(true)
-                    .build(),
+            AnimatedCosmeticImage(
+                source = profileEffectUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alpha = 0.72f,
@@ -483,7 +466,7 @@ fun ArenaLayeredProfileHeader(
                 )
             }
 
-            if (!nameplateUrl.isNullOrBlank() && nameplateUrl.startsWith("https://")) {
+            if (CosmeticMediaSupport.isValidCosmeticSource(nameplateUrl)) {
                 ArenaNameplateBanner(
                     displayName = displayName,
                     subtitle = "@$handle",

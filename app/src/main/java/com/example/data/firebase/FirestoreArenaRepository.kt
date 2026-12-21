@@ -449,22 +449,14 @@ class FirestoreArenaRepository(context: Context) {
         )
         if (safeBio != null) profileData["bio"] = safeBio
         if (safeAvatar != null) profileData["avatarBase64"] = safeAvatar
-        if (safeNameplateId != null && safeNameplateUrl != null) {
-            profileData["nameplateId"] = safeNameplateId
-            profileData["nameplateUrl"] = safeNameplateUrl
-        }
-        if (safeDesignId != null && safeDesignUrl != null) {
-            profileData["profileDesignId"] = safeDesignId
-            profileData["profileDesignUrl"] = safeDesignUrl
-        }
-        if (safeDecoId != null && safeDecoUrl != null) {
-            profileData["avatarDecorationId"] = safeDecoId
-            profileData["avatarDecorationUrl"] = safeDecoUrl
-        }
-        if (safeEffectId != null && safeEffectUrl != null) {
-            profileData["profileEffectId"] = safeEffectId
-            profileData["profileEffectUrl"] = safeEffectUrl
-        }
+        if (safeNameplateId != null) profileData["nameplateId"] = safeNameplateId
+        if (safeNameplateUrl != null) profileData["nameplateUrl"] = safeNameplateUrl
+        if (safeDesignId != null) profileData["profileDesignId"] = safeDesignId
+        if (safeDesignUrl != null) profileData["profileDesignUrl"] = safeDesignUrl
+        if (safeDecoId != null) profileData["avatarDecorationId"] = safeDecoId
+        if (safeDecoUrl != null) profileData["avatarDecorationUrl"] = safeDecoUrl
+        if (safeEffectId != null) profileData["profileEffectId"] = safeEffectId
+        if (safeEffectUrl != null) profileData["profileEffectUrl"] = safeEffectUrl
 
         batch.set(profileRef, profileData)
         batch.commit().await()
@@ -484,13 +476,13 @@ class FirestoreArenaRepository(context: Context) {
                 proRingStyle = safeRing,
                 proAnimStyle = safeAnim,
                 bubbleTintId = bubbleTintId,
-                nameplateId = if (safeNameplateUrl != null) safeNameplateId else null,
+                nameplateId = safeNameplateId,
                 nameplateUrl = safeNameplateUrl,
-                profileDesignId = if (safeDesignUrl != null) safeDesignId else null,
+                profileDesignId = safeDesignId,
                 profileDesignUrl = safeDesignUrl,
-                avatarDecorationId = if (safeDecoUrl != null) safeDecoId else null,
+                avatarDecorationId = safeDecoId,
                 avatarDecorationUrl = safeDecoUrl,
-                profileEffectId = if (safeEffectUrl != null) safeEffectId else null,
+                profileEffectId = safeEffectId,
                 profileEffectUrl = safeEffectUrl,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
@@ -735,8 +727,8 @@ class FirestoreArenaRepository(context: Context) {
         val cleanUrl = imageUrl.trim()
         val validCat = ArenaCosmeticCategory.byId(categoryId).id
         require(cleanTitle.isNotEmpty()) { "Enter a collectible title." }
-        require(FirestoreExploreRepository.isValidHttpsUrl(cleanUrl)) {
-            "Enter a valid https:// image or animation URL."
+        require(com.example.ui.components.CosmeticMediaSupport.isValidCosmeticSource(cleanUrl)) {
+            "Enter a valid https:// animation URL or upload an image from your phone."
         }
         val docId = "cos_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         val payload = mapOf(

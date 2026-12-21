@@ -18,6 +18,7 @@ import com.example.data.SmilesleepRepository
 import com.example.data.YouTubeMetadataService
 import com.example.data.firebase.FirestoreArenaRepository
 import com.example.data.firebase.FirestoreExploreRepository
+import com.example.ui.components.ApngAndAwebpCoilDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,8 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .components {
+                // Prioritize APNG (disguised .png with acTL), Animated WebP, and GIF native decoders
+                add(ApngAndAwebpCoilDecoder.Factory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     add(ImageDecoderDecoder.Factory())
                 } else {
@@ -50,7 +53,7 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .respectCacheHeaders(false)
-            .crossfade(true)
+            .crossfade(false)
             .build()
 
     override fun onCreate() {

@@ -20,13 +20,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -70,6 +73,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ArenaChatRoom
@@ -78,15 +83,17 @@ import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
+import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.isRegionalLoungeChatId
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
-import com.example.ui.components.ArenaLayeredProfileHeader
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaProfileSetupDialog
 import com.example.ui.components.ArenaWallpaperPickerDialog
+import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.theme.SmileTheme
 import com.example.util.SubscriptionPricingHelper
 import java.text.SimpleDateFormat
@@ -203,6 +210,7 @@ fun ChatArenaScreen(
             wallpaperId = wallpaperId,
             isProActive = isProActive,
             isOnline = isOnline,
+            cosmetics = cosmetics,
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
                 onLoadPeerProfile(targetUid) { loaded ->
@@ -358,7 +366,11 @@ fun ChatArenaScreen(
                                     isPro = isProActive,
                                     ringStyleId = myProfile?.proRingStyle ?: "classic",
                                     animStyleId = myProfile?.proAnimStyle ?: "none",
-                                    decorationUrl = myProfile?.avatarDecorationUrl,
+                                    decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                        id = myProfile?.avatarDecorationId,
+                                        directUrl = myProfile?.avatarDecorationUrl,
+                                        cosmetics = cosmetics,
+                                    ),
                                     size = 42.dp,
                                 )
                             }
@@ -924,6 +936,7 @@ fun ChatArenaScreen(
         val savedNick = contacts.firstOrNull { it.contactUid == peer.userId }?.nickname.orEmpty()
         ArenaPeerProfileDialog(
             peer = peer,
+            cosmetics = cosmetics,
             initialNickname = savedNick,
             isMe = peer.userId == myUid,
             onSaveNickname = { nick ->
@@ -1226,6 +1239,7 @@ private fun AddArenaContactDialog(
 @Composable
 private fun ArenaPeerProfileDialog(
     peer: ArenaUserProfile,
+    cosmetics: List<ArenaCosmeticItem>,
     initialNickname: String,
     isMe: Boolean,
     onSaveNickname: (String) -> Unit,
@@ -1234,80 +1248,337 @@ private fun ArenaPeerProfileDialog(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
     var nickname by remember(peer, initialNickname) { mutableStateOf(initialNickname) }
 
-    AlertDialog(
+    val resolvedDesign = remember(peer, cosmetics) {
+        CosmeticMediaSupport.resolveCosmeticSource(peer.profileDesignId, peer.profileDesignUrl, cosmetics)
+    }
+    val resolvedEffect = remember(peer, cosmetics) {
+        CosmeticMediaSupport.resolveCosmeticSource(peer.profileEffectId, peer.profileEffectUrl, cosmetics)
+    }
+    val resolvedNameplate = remember(peer, cosmetics) {
+        CosmeticMediaSupport.resolveCosmeticSource(peer.nameplateId, peer.nameplateUrl, cosmetics)
+    }
+    val resolvedDecoration = remember(peer, cosmetics) {
+        CosmeticMediaSupport.resolveCosmeticSource(peer.avatarDecorationId, peer.avatarDecorationUrl, cosmetics)
+    }
+    val ringStyle = remember(peer.proRingStyle) { ArenaProRingStyle.byId(peer.proRingStyle) }
+    val bannerGradient = remember(ringStyle, peer.isPro) {
+        if (peer.isPro) {
+            Brush.linearGradient(ringStyle.colors.map { Color(it).copy(alpha = 0.88f) } + listOf(Color(0xFF0E1B33)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFF147CE5), Color(0xFF1E3A8A), Color(0xFF0F172A)))
+        }
+    }
+    val countryInfo = remember(peer.countryCode) {
+        peer.countryCode.takeIf { it.isNotBlank() }?.let { SubscriptionPricingHelper.pricingFor(it) }
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            ArenaLayeredProfileHeader(
-                displayName = peer.displayName,
-                handle = peer.handle,
-                avatarBase64 = peer.avatarBase64,
-                isPro = peer.isPro,
-                ringStyleId = peer.proRingStyle,
-                animStyleId = peer.proAnimStyle,
-                nameplateUrl = peer.nameplateUrl,
-                profileDesignUrl = peer.profileDesignUrl,
-                avatarDecorationUrl = peer.avatarDecorationUrl,
-                profileEffectUrl = peer.profileEffectUrl,
-                avatarSize = 74.dp,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
-                ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber)
-                ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}")
-                if (peer.bio.isNotBlank()) {
-                    Text(
-                        text = peer.bio,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = smile.cardSurface,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, smile.divider),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = 460.dp)
+                .testTag("arena_peer_profile_dialog"),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Full-card animated Profile Effect overlay (non-blocking)
+                if (CosmeticMediaSupport.isValidCosmeticSource(resolvedEffect)) {
+                    AnimatedCosmeticImage(
+                        source = resolvedEffect,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alpha = 0.36f,
+                        modifier = Modifier.matchParentSize(),
                     )
                 }
-                if (!isMe) {
-                    HorizontalDivider(color = smile.divider)
-                    OutlinedTextField(
-                        value = nickname,
-                        onValueChange = { nickname = it.take(60) },
-                        label = { Text("Set Custom Nickname") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    // Full-bleed Discord-style Hero Banner + Overlapping Avatar (exact measured height, no bottom gap)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(208.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { onSaveNickname(nickname) },
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.weight(1f).height(44.dp),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(152.dp)
+                                .align(Alignment.TopCenter)
+                                .background(bannerGradient),
                         ) {
-                            Text("Save Nickname", maxLines = 1, softWrap = false, fontSize = 12.sp)
+                            if (CosmeticMediaSupport.isValidCosmeticSource(resolvedDesign)) {
+                                AnimatedCosmeticImage(
+                                    source = resolvedDesign,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Black.copy(alpha = 0.22f),
+                                                Color.Black.copy(alpha = 0.56f),
+                                            ),
+                                        ),
+                                    ),
+                            )
+                            // Floating Close Button (48.dp touch target)
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.38f))
+                                    .testTag("arena_peer_profile_close"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close profile",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+
+                            // Subtle country pill top-left
+                            if (countryInfo != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.42f),
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(14.dp),
+                                ) {
+                                    Text(
+                                        text = "${countryInfo.flagEmoji} ${countryInfo.countryName}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
                         }
-                        if (onDeleteContact != null) {
-                            IconButton(onClick = onDeleteContact) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete contact", tint = smile.coralIcon)
+
+                        // Overlapping Circular Avatar with Pro Ring + Anim + Animated APNG/WebP Decoration
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 18.dp)
+                                .size(104.dp)
+                                .clip(CircleShape)
+                                .background(smile.cardSurface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ArenaAvatar(
+                                displayName = peer.displayName,
+                                avatarBase64 = peer.avatarBase64,
+                                isPro = peer.isPro,
+                                ringStyleId = peer.proRingStyle,
+                                animStyleId = peer.proAnimStyle,
+                                decorationUrl = resolvedDecoration,
+                                size = 92.dp,
+                            )
+                        }
+
+                        if (peer.isPro && !CosmeticMediaSupport.isValidCosmeticSource(resolvedNameplate)) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 18.dp, bottom = 14.dp),
+                            ) {
+                                ArenaProBadgePill()
+                            }
+                        }
+                    }
+
+                    // Content Body flowing cleanly beneath overlapping avatar
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Nameplate Banner or Clean Name + Handle
+                        if (CosmeticMediaSupport.isValidCosmeticSource(resolvedNameplate)) {
+                            ArenaNameplateBanner(
+                                displayName = peer.displayName,
+                                subtitle = "@${peer.handle}",
+                                nameplateUrl = resolvedNameplate,
+                                isPro = peer.isPro,
+                                compact = false,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = peer.displayName,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "@${peer.handle}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        // Rounded Tonal Member Details Card
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = smile.mutedPill.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, smile.divider),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "MEMBER INFO",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.6.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
+                                ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber)
+                                ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}")
+                                if (peer.bio.isNotBlank()) {
+                                    HorizontalDivider(color = smile.divider)
+                                    Text(
+                                        text = peer.bio,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Custom Nickname Section for peers
+                        if (!isMe) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = smile.mutedPill.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, smile.divider),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = nickname,
+                                        onValueChange = { nickname = it.take(60) },
+                                        label = { Text("Set Custom Nickname") },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onSaveNickname(nickname) },
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier.weight(1f).height(48.dp),
+                                        ) {
+                                            Text(
+                                                text = "Save Nickname",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        if (onDeleteContact != null) {
+                                            IconButton(
+                                                onClick = onDeleteContact,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(smile.coralSoft),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete contact",
+                                                    tint = smile.coralIcon,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Action Footer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .weight(if (isMe) 1f else 0.42f)
+                                    .height(48.dp),
+                            ) {
+                                Text("Close", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            }
+                            if (!isMe) {
+                                Button(
+                                    onClick = onStartChat,
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                                    modifier = Modifier
+                                        .weight(0.58f)
+                                        .height(48.dp)
+                                        .testTag("arena_peer_message_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChatBubbleOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Message", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (!isMe) {
-                Button(onClick = onStartChat) {
-                    Text("Message", maxLines = 1, softWrap = false)
-                }
-            } else {
-                TextButton(onClick = onDismiss) { Text("Close") }
-            }
-        },
-        dismissButton = {
-            if (!isMe) TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+        }
+    }
 }
 
 @Composable

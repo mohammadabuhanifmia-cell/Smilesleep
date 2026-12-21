@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ARENA_REACTIONS
+import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaMessage
 import com.example.data.ArenaMessageDeliveryState
 import com.example.data.ArenaUserProfile
@@ -83,6 +84,7 @@ import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaWallpaperPickerDialog
+import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.theme.SmileTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -105,6 +107,7 @@ fun ArenaConversationScreen(
     wallpaperId: String,
     isProActive: Boolean,
     isOnline: Boolean,
+    cosmetics: List<ArenaCosmeticItem> = emptyList(),
     onBack: () -> Unit,
     onOpenPeerProfile: (String) -> Unit,
     onSendText: (text: String, replyTo: ArenaMessage?) -> Unit,
@@ -205,7 +208,11 @@ fun ArenaConversationScreen(
                             isPro = peerProfile?.isPro == true,
                             ringStyleId = peerProfile?.proRingStyle ?: "classic",
                             animStyleId = peerProfile?.proAnimStyle ?: "none",
-                            decorationUrl = peerProfile?.avatarDecorationUrl,
+                            decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                id = peerProfile?.avatarDecorationId,
+                                directUrl = peerProfile?.avatarDecorationUrl,
+                                cosmetics = cosmetics,
+                            ),
                             size = 42.dp,
                         )
                     }

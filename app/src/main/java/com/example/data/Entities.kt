@@ -508,8 +508,19 @@ data class ArenaDirectoryMember(
     val xp: Int = 0,
     val level: Int = 1,
     val streakDays: Int = 0,
+    val statusText: String = "",
+    val statusEmoji: String = "",
+    val statusExpiresAtMs: Long = 0L,
+    val statusVisibility: String = "everyone",
     val lastSeenMs: Long = System.currentTimeMillis(),
 ) {
+    fun activeStatus(nowMs: Long = System.currentTimeMillis()): Pair<String, String>? {
+        val txt = statusText.trim()
+        if (txt.isEmpty()) return null
+        if (statusExpiresAtMs > 0L && statusExpiresAtMs <= nowMs) return null
+        return statusEmoji.trim() to txt
+    }
+
     fun toArenaProfile(): ArenaUserProfile = ArenaUserProfile(
         userId = userId,
         handle = handle,
@@ -529,9 +540,41 @@ data class ArenaDirectoryMember(
         avatarDecorationUrl = avatarDecorationUrl,
         profileEffectId = profileEffectId,
         profileEffectUrl = profileEffectUrl,
+        statusText = statusText,
+        statusEmoji = statusEmoji,
+        statusExpiresAtMs = statusExpiresAtMs,
+        statusVisibility = statusVisibility,
         lastSeenMs = lastSeenMs,
     )
 }
+
+data class AiStoryDraft(
+    val title: String,
+    val subtitle: String,
+    val body: String,
+    val category: String,
+    val readMinutes: Int = 3,
+)
+
+data class AiEventDraft(
+    val title: String,
+    val subtitle: String,
+    val category: String,
+    val rewardLabel: String,
+)
+
+val ARENA_STATUS_SUGGESTIONS: List<Pair<String, String>> = listOf(
+    "🌙" to "Away, leave a message",
+    "😴" to "Sleeping peacefully",
+    "🧘" to "Winding down for bed",
+    "📖" to "Reading before sleep",
+    "🤲" to "Making evening dua",
+    "☕" to "Calm tea break",
+    "💼" to "At work",
+    "✈️" to "Travelling",
+    "💪" to "At the gym",
+    "🎧" to "Listening to rain sounds",
+)
 
 val ARENA_EVENT_CATEGORIES = listOf(
     "Sleep Challenge",
@@ -564,10 +607,21 @@ data class ArenaUserProfile(
     val avatarDecorationUrl: String? = null,
     val profileEffectId: String? = null,
     val profileEffectUrl: String? = null,
+    val statusText: String = "",
+    val statusEmoji: String = "",
+    val statusExpiresAtMs: Long = 0L,
+    val statusVisibility: String = "everyone",
     val lastSeenMs: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-)
+) {
+    fun activeStatus(nowMs: Long = System.currentTimeMillis()): Pair<String, String>? {
+        val txt = statusText.trim()
+        if (txt.isEmpty()) return null
+        if (statusExpiresAtMs > 0L && statusExpiresAtMs <= nowMs) return null
+        return statusEmoji.trim() to txt
+    }
+}
 
 data class ArenaContact(
     val contactUid: String,

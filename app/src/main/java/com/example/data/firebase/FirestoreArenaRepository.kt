@@ -336,6 +336,10 @@ class FirestoreArenaRepository(context: Context) {
             avatarDecorationUrl = getString("avatarDecorationUrl")?.takeIf { it.startsWith("https://") },
             profileEffectId = getString("profileEffectId"),
             profileEffectUrl = getString("profileEffectUrl")?.takeIf { it.startsWith("https://") },
+            statusText = getString("statusText").orEmpty(),
+            statusEmoji = getString("statusEmoji").orEmpty(),
+            statusExpiresAtMs = getLong("statusExpiresAtMs") ?: 0L,
+            statusVisibility = getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone",
             lastSeenMs = getLong("lastSeenMs") ?: now,
             createdAt = tsMillis("createdAt", now),
             updatedAt = tsMillis("updatedAt", now),
@@ -470,6 +474,10 @@ class FirestoreArenaRepository(context: Context) {
             xp = (getLong("xp") ?: 0L).toInt(),
             level = (getLong("level") ?: 1L).toInt().coerceAtLeast(1),
             streakDays = (getLong("streakDays") ?: 0L).toInt(),
+            statusText = getString("statusText").orEmpty(),
+            statusEmoji = getString("statusEmoji").orEmpty(),
+            statusExpiresAtMs = getLong("statusExpiresAtMs") ?: 0L,
+            statusVisibility = getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone",
             lastSeenMs = getLong("lastSeenMs") ?: System.currentTimeMillis(),
         )
     }
@@ -554,6 +562,10 @@ class FirestoreArenaRepository(context: Context) {
         profile.avatarDecorationUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let { payload["avatarDecorationUrl"] = it }
         profile.profileEffectId?.takeIf { it.isNotBlank() }?.let { payload["profileEffectId"] = it.take(128) }
         profile.profileEffectUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let { payload["profileEffectUrl"] = it }
+        payload["statusText"] = profile.statusText.trim().take(120)
+        payload["statusEmoji"] = profile.statusEmoji.trim().take(16)
+        payload["statusExpiresAtMs"] = profile.statusExpiresAtMs.coerceAtLeast(0L)
+        payload["statusVisibility"] = if (profile.statusVisibility == "contacts") "contacts" else "everyone"
 
         db.collection(COLLECTION_DIRECTORY).document(uid).set(payload).await()
         Result.success(Unit)
@@ -561,6 +573,39 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to update directory."))
+    }
+
+    suspend fun updateMyArenaStatus(
+        statusEmoji: String,
+        statusText: String,
+        statusExpiresAtMs: Long,
+        statusVisibility: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val cleanText = statusText.trim().take(120)
+        val cleanEmoji = statusEmoji.trim().take(16)
+        val cleanVis = if (statusVisibility == "contacts") "contacts" else "everyone"
+        val cleanExp = if (cleanText.isEmpty()) 0L else statusExpiresAtMs.coerceAtLeast(0L)
+        val fields = mapOf(
+            "statusText" to cleanText,
+            "statusEmoji" to if (cleanText.isEmpty()) "" else cleanEmoji,
+            "statusExpiresAtMs" to cleanExp,
+            "statusVisibility" to cleanVis,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        val batch = db.batch()
+        batch.update(db.collection(COLLECTION_PROFILES).document(uid), fields)
+        batch.set(
+            db.collection(COLLECTION_DIRECTORY).document(uid),
+            fields,
+            SetOptions.merge(),
+        )
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not update your status."))
     }
 
     suspend fun isHandleAvailableForMe(rawHandle: String, myUid: String): Boolean {
@@ -632,6 +677,10 @@ class FirestoreArenaRepository(context: Context) {
         val oldHandle = existingSnap.getString("handle")
         val oldPhone = existingSnap.getString("phoneNormalized")
         val existingCreatedAt = existingSnap.getTimestamp("createdAt")
+        val existingStatusText = existingSnap.getString("statusText").orEmpty()
+        val existingStatusEmoji = existingSnap.getString("statusEmoji").orEmpty()
+        val existingStatusExpiresAtMs = existingSnap.getLong("statusExpiresAtMs") ?: 0L
+        val existingStatusVisibility = existingSnap.getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone"
 
         val nowMs = System.currentTimeMillis()
         val batch = db.batch()
@@ -672,6 +721,10 @@ class FirestoreArenaRepository(context: Context) {
             "proRingStyle" to safeRing,
             "proAnimStyle" to safeAnim,
             "bubbleTintId" to bubbleTintId.take(24).ifBlank { "sky" },
+            "statusText" to existingStatusText,
+            "statusEmoji" to existingStatusEmoji,
+            "statusExpiresAtMs" to existingStatusExpiresAtMs,
+            "statusVisibility" to existingStatusVisibility,
             "lastSeenMs" to nowMs,
             "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -692,6 +745,10 @@ class FirestoreArenaRepository(context: Context) {
             "displayName" to cleanName,
             "countryCode" to safeCountry,
             "isPro" to isPro,
+            "statusText" to existingStatusText,
+            "statusEmoji" to existingStatusEmoji,
+            "statusExpiresAtMs" to existingStatusExpiresAtMs,
+            "statusVisibility" to existingStatusVisibility,
             "lastSeenMs" to nowMs,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -733,6 +790,10 @@ class FirestoreArenaRepository(context: Context) {
                 avatarDecorationUrl = safeDecoUrl,
                 profileEffectId = safeEffectId,
                 profileEffectUrl = safeEffectUrl,
+                statusText = existingStatusText,
+                statusEmoji = existingStatusEmoji,
+                statusExpiresAtMs = existingStatusExpiresAtMs,
+                statusVisibility = existingStatusVisibility,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,

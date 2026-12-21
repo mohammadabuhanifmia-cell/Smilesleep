@@ -95,6 +95,8 @@ import com.example.ui.components.ArenaEventInteractiveDialog
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaProfileSetupDialog
+import com.example.ui.components.ArenaStatusEditorDialog
+import com.example.ui.components.ArenaStatusThoughtBubble
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.ShimmerSkeletonBox
@@ -128,6 +130,7 @@ fun ChatArenaScreen(
     cosmeticsLoaded: Boolean = true,
     arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
     arenaDirectoryLoaded: Boolean = true,
+    peerProfilesCache: Map<String, ArenaUserProfile> = emptyMap(),
     countryMemberCounts: Map<String, Int> = emptyMap(),
     joinedEventIds: Set<String> = emptySet(),
     userXp: Long = 0L,
@@ -139,6 +142,7 @@ fun ChatArenaScreen(
     activeLoungeTitle: String = "Bangladesh Lounge",
     onSwitchLoungeCountry: (String) -> Unit = {},
     onJoinEvent: (ArenaEventBanner) -> Unit = {},
+    onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
     onSignInClick: () -> Unit,
     onOpenSubscription: () -> Unit,
     onSaveProfile: (
@@ -186,33 +190,49 @@ fun ChatArenaScreen(
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showRegionPickerDialog by remember { mutableStateOf(false) }
+    var showMyStatusEditor by remember { mutableStateOf(false) }
     var activeEventDialog by remember { mutableStateOf<ArenaEventBanner?>(null) }
     var inspectPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
     var activeChatPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
+    var isChatPeerLoading by remember { mutableStateOf(false) }
 
-    // Fetch live peer profile whenever entering a 1-on-1 DM room (hydrated immediately from directory if present)
-    LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory) {
+    // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
+    LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
         val peerUid = activeMemberUids.firstOrNull { it != myUid }
             ?: activeChatId?.takeIf { it.startsWith("dm_") }?.removePrefix("dm_")?.split("_")?.firstOrNull { it != myUid }
         if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && peerUid != null) {
+            val immediate = peerProfilesCache[peerUid]
+                ?: arenaDirectory.firstOrNull { it.userId == peerUid }?.toArenaProfile()
             if (activeChatPeerProfile?.userId != peerUid) {
-                activeChatPeerProfile = arenaDirectory.firstOrNull { it.userId == peerUid }?.toArenaProfile()
+                activeChatPeerProfile = immediate
+                isChatPeerLoading = immediate == null
+            } else if (immediate != null) {
+                activeChatPeerProfile = immediate
+                isChatPeerLoading = false
             }
-            onLoadPeerProfile(peerUid) { loaded ->
-                if (loaded != null) activeChatPeerProfile = loaded
+            if (peerProfilesCache[peerUid] == null) {
+                onLoadPeerProfile(peerUid) { loaded ->
+                    if (loaded != null) {
+                        activeChatPeerProfile = loaded
+                    }
+                    isChatPeerLoading = false
+                }
+            } else {
+                isChatPeerLoading = false
             }
         } else {
             activeChatPeerProfile = null
+            isChatPeerLoading = false
         }
     }
 
     // Active Full-Screen Conversation View
     if (isSignedIn && myUid != null && activeChatId != null && myProfile != null) {
-        val resolvedTitle = remember(activeRoomTitle, activeChatPeerProfile, contacts) {
+        val resolvedTitle = remember(activeRoomTitle, activeChatPeerProfile, contacts, isChatPeerLoading) {
             val contactNick = activeChatPeerProfile?.userId?.let { cid ->
                 contacts.firstOrNull { it.contactUid == cid }?.preferredName
             }
-            contactNick ?: activeChatPeerProfile?.displayName ?: activeRoomTitle
+            contactNick ?: activeChatPeerProfile?.displayName ?: if (isChatPeerLoading) "" else activeRoomTitle
         }
         ArenaConversationScreen(
             chatId = activeChatId,
@@ -223,13 +243,14 @@ fun ChatArenaScreen(
             wallpaperId = wallpaperId,
             isProActive = isProActive,
             isOnline = isOnline,
+            isPeerProfileLoading = isChatPeerLoading,
             cosmetics = cosmetics,
             arenaDirectory = arenaDirectory,
             activeLoungeCountryCode = activeLoungeCountryCode,
             onOpenSwitchRegion = { showRegionPickerDialog = true },
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
-                arenaDirectory.firstOrNull { it.userId == targetUid }?.toArenaProfile()?.let {
+                (peerProfilesCache[targetUid] ?: arenaDirectory.firstOrNull { it.userId == targetUid }?.toArenaProfile())?.let {
                     inspectPeerProfile = it
                 }
                 onLoadPeerProfile(targetUid) { loaded ->
@@ -381,6 +402,28 @@ fun ChatArenaScreen(
                         }
                     }
 
+                    // My WhatsApp-style Status Thought Bubble right beneath the header
+                    if (myProfile != null) {
+                        item(key = "my_status_bubble") {
+                            val myStatus = myProfile.activeStatus()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ArenaStatusThoughtBubble(
+                                    emoji = myStatus?.first.orEmpty(),
+                                    text = myStatus?.second.orEmpty(),
+                                    placeholderText = "Share a calm status…",
+                                    compact = false,
+                                    onClick = { showMyStatusEditor = true },
+                                    modifier = Modifier.testTag("arena_my_status_bubble"),
+                                )
+                            }
+                        }
+                    }
+
                     // Mandatory First-Time Profile Banner (if missing or loading)
                     if (!profileLoaded) {
                         item(key = "profile_loading") {
@@ -427,55 +470,31 @@ fun ChatArenaScreen(
                         }
                     }
 
-                    // Illustrated Admin Event Banners Carousel
-                    item(key = "events_carousel") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "ARENA EVENTS & SPOTLIGHT",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.7.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                    // Real Admin Event Banners Carousel (zero mock/fallback events!)
+                    if (events.isNotEmpty()) {
+                        item(key = "events_carousel") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "ARENA EVENTS & SPOTLIGHT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
 
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                if (events.isEmpty()) {
-                                    item(key = "default_hero_banner") {
-                                        val fallbackEv = remember {
-                                            ArenaEventBanner(
-                                                id = "default_sanctuary",
-                                                title = "Nightly Calm Sanctuary",
-                                                subtitle = "Join gentle evening wind-downs, set calm intentions, and rest peacefully together.",
-                                                category = "Sleep Event",
-                                                rewardLabel = "+35 XP",
-                                            )
-                                        }
-                                        ArenaEventCard(
-                                            title = fallbackEv.title,
-                                            subtitle = fallbackEv.subtitle,
-                                            category = fallbackEv.category,
-                                            rewardLabel = fallbackEv.rewardLabel,
-                                            coverImageUrl = null,
-                                            fallbackRes = R.drawable.img_arena_hero,
-                                            onClick = {
-                                                if (myProfile == null) showProfileDialog = true
-                                                else activeEventDialog = fallbackEv
-                                            },
-                                        )
-                                    }
-                                } else {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
                                     items(events, key = { it.id }) { ev ->
                                         ArenaEventCard(
                                             title = ev.title,
@@ -665,19 +684,9 @@ fun ChatArenaScreen(
                                 }
                             }
 
-                            // 1-on-1 Direct Message Rooms (Always hydrated from contacts + live directory!)
+                            // 1-on-1 Direct Message Rooms (NEVER use lastMessageSenderName as title!)
                             val privateRooms = dmRooms.filter { !it.isGlobal && !isRegionalLoungeChatId(it.id) }
-                            if (!arenaDirectoryLoaded && privateRooms.isNotEmpty()) {
-                                items(2) {
-                                    ShimmerSkeletonBox(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .height(72.dp),
-                                        shape = RoundedCornerShape(18.dp),
-                                    )
-                                }
-                            } else if (privateRooms.isEmpty()) {
+                            if (privateRooms.isEmpty()) {
                                 item(key = "empty_dms_hint") {
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
@@ -714,70 +723,107 @@ fun ChatArenaScreen(
                                     val peerUid = room.memberUids.firstOrNull { it != myUid }
                                         ?: room.id.removePrefix("dm_").split("_").firstOrNull { it != myUid }
                                     val contact = peerUid?.let { uid -> contacts.firstOrNull { it.contactUid == uid } }
+                                    val cachedPeer = peerUid?.let { uid -> peerProfilesCache[uid] }
                                     val dirMember = peerUid?.let { uid -> arenaDirectory.firstOrNull { it.userId == uid } }
-                                    val label = contact?.preferredName
-                                        ?: dirMember?.displayName
-                                        ?: room.lastMessageSenderName.ifBlank { room.title }
-                                    val avatarBase64 = dirMember?.avatarBase64 ?: contact?.avatarBase64
-                                    val isPeerPro = dirMember?.isPro ?: contact?.isPro ?: false
-                                    val decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
-                                        id = dirMember?.avatarDecorationId,
-                                        directUrl = dirMember?.avatarDecorationUrl ?: contact?.avatarDecorationUrl,
-                                        cosmetics = cosmetics,
-                                    )
-                                    val nameplateUrl = CosmeticMediaSupport.resolveCosmeticSource(
-                                        id = dirMember?.nameplateId,
-                                        directUrl = dirMember?.nameplateUrl ?: contact?.nameplateUrl,
-                                        cosmetics = cosmetics,
-                                    )
-                                    val timeStr = remember(room.lastMessageAtMs) {
-                                        if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = smile.cardSurface,
-                                        border = BorderStroke(1.dp, smile.divider),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .clickable {
-                                                if (myProfile == null) showProfileDialog = true
-                                                else onOpenChat(room.id, label, room.memberUids)
-                                            },
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                    val hasRealIdentity = contact != null || cachedPeer != null || dirMember != null
+                                    if (!hasRealIdentity && !arenaDirectoryLoaded) {
+                                        ShimmerSkeletonBox(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .height(74.dp),
+                                            shape = RoundedCornerShape(18.dp),
+                                        )
+                                    } else {
+                                        val label = contact?.preferredName
+                                            ?: cachedPeer?.displayName
+                                            ?: dirMember?.displayName
+                                            ?: if (room.lastMessageSenderUid != myUid && room.lastMessageSenderName.isNotBlank()) {
+                                                room.lastMessageSenderName
+                                            } else {
+                                                "Member"
+                                            }
+                                        val avatarBase64 = cachedPeer?.avatarBase64
+                                            ?: dirMember?.avatarBase64
+                                            ?: contact?.avatarBase64
+                                        val isPeerPro = cachedPeer?.isPro
+                                            ?: dirMember?.isPro
+                                            ?: contact?.isPro
+                                            ?: false
+                                        val decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                            id = cachedPeer?.avatarDecorationId ?: dirMember?.avatarDecorationId,
+                                            directUrl = cachedPeer?.avatarDecorationUrl
+                                                ?: dirMember?.avatarDecorationUrl
+                                                ?: contact?.avatarDecorationUrl,
+                                            cosmetics = cosmetics,
+                                        )
+                                        val nameplateUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                            id = cachedPeer?.nameplateId ?: dirMember?.nameplateId,
+                                            directUrl = cachedPeer?.nameplateUrl
+                                                ?: dirMember?.nameplateUrl
+                                                ?: contact?.nameplateUrl,
+                                            cosmetics = cosmetics,
+                                        )
+                                        val peerStatus = cachedPeer?.activeStatus() ?: dirMember?.activeStatus()
+                                        val timeStr = remember(room.lastMessageAtMs) {
+                                            if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = smile.cardSurface,
+                                            border = BorderStroke(1.dp, smile.divider),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .clickable {
+                                                    if (myProfile == null) showProfileDialog = true
+                                                    else onOpenChat(room.id, label, room.memberUids)
+                                                },
                                         ) {
-                                            ArenaAvatar(
-                                                displayName = label,
-                                                avatarBase64 = avatarBase64,
-                                                isPro = isPeerPro,
-                                                decorationUrl = decorationUrl,
-                                                size = 48.dp,
-                                            )
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                ArenaNameplateBanner(
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                ArenaAvatar(
                                                     displayName = label,
-                                                    nameplateUrl = nameplateUrl,
+                                                    avatarBase64 = avatarBase64,
                                                     isPro = isPeerPro,
-                                                    compact = true,
+                                                    decorationUrl = decorationUrl,
+                                                    size = 48.dp,
                                                 )
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    ArenaNameplateBanner(
+                                                        displayName = label,
+                                                        nameplateUrl = nameplateUrl,
+                                                        isPro = isPeerPro,
+                                                        compact = true,
+                                                    )
+                                                    if (peerStatus != null) {
+                                                        ArenaStatusThoughtBubble(
+                                                            emoji = peerStatus.first,
+                                                            text = peerStatus.second,
+                                                            compact = true,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = room.lastMessageText.ifBlank { "Open conversation" },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                                 Text(
-                                                    text = room.lastMessageText.ifBlank { "Open conversation" },
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    text = timeStr,
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Text(
-                                                text = timeStr,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
                                         }
                                     }
                                 }
@@ -918,26 +964,44 @@ fun ChatArenaScreen(
                                 }
                             }
 
-                            if (contacts.isEmpty()) {
-                                item(key = "contacts_empty") {
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = smile.mutedPill.copy(alpha = 0.6f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
-                                    ) {
-                                        Text(
-                                            text = "No saved contacts yet. Tap above to add a friend by their phone number or @username and give them a custom nickname!",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(18.dp),
-                                        )
-                                    }
+                            val savedUids = contacts.map { it.contactUid }.toSet()
+                            val dmPeerUids = dmRooms
+                                .filter { !it.isGlobal && !isRegionalLoungeChatId(it.id) }
+                                .mapNotNull { room ->
+                                    room.memberUids.firstOrNull { it != myUid }
+                                        ?: room.id.removePrefix("dm_").split("_").firstOrNull { it != myUid }
                                 }
-                            } else {
+                                .distinct()
+                                .filter { it !in savedUids && it != myUid }
+
+                            if (contacts.isNotEmpty()) {
+                                item(key = "saved_contacts_label") {
+                                    Text(
+                                        text = "SAVED CONTACTS (${contacts.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 18.dp),
+                                    )
+                                }
                                 items(contacts, key = { it.contactUid }) { contact ->
+                                    val cached = peerProfilesCache[contact.contactUid]
+                                    val dirMember = arenaDirectory.firstOrNull { it.userId == contact.contactUid }
+                                    val avatarBase64 = cached?.avatarBase64 ?: dirMember?.avatarBase64 ?: contact.avatarBase64
+                                    val isPeerPro = cached?.isPro ?: dirMember?.isPro ?: contact.isPro
+                                    val decorUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                        id = cached?.avatarDecorationId ?: dirMember?.avatarDecorationId,
+                                        directUrl = cached?.avatarDecorationUrl ?: dirMember?.avatarDecorationUrl ?: contact.avatarDecorationUrl,
+                                        cosmetics = cosmetics,
+                                    )
+                                    val plateUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                        id = cached?.nameplateId ?: dirMember?.nameplateId,
+                                        directUrl = cached?.nameplateUrl ?: dirMember?.nameplateUrl ?: contact.nameplateUrl,
+                                        cosmetics = cosmetics,
+                                    )
+                                    val peerStatus = cached?.activeStatus() ?: dirMember?.activeStatus()
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
                                         color = smile.cardSurface,
@@ -947,10 +1011,12 @@ fun ChatArenaScreen(
                                             .padding(horizontal = 16.dp)
                                             .clip(RoundedCornerShape(18.dp))
                                             .clickable {
+                                                val preview = cached ?: dirMember?.toArenaProfile()
+                                                if (preview != null) inspectPeerProfile = preview
                                                 onLoadPeerProfile(contact.contactUid) { loaded ->
                                                     if (loaded != null) {
                                                         inspectPeerProfile = loaded
-                                                    } else {
+                                                    } else if (preview == null) {
                                                         onShowMessage("Could not load @${contact.handle} profile right now.")
                                                     }
                                                 }
@@ -962,21 +1028,29 @@ fun ChatArenaScreen(
                                         ) {
                                             ArenaAvatar(
                                                 displayName = contact.preferredName,
-                                                avatarBase64 = contact.avatarBase64,
-                                                isPro = contact.isPro,
-                                                ringStyleId = contact.proRingStyle,
-                                                animStyleId = contact.proAnimStyle,
-                                                decorationUrl = contact.avatarDecorationUrl,
+                                                avatarBase64 = avatarBase64,
+                                                isPro = isPeerPro,
+                                                decorationUrl = decorUrl,
                                                 size = 48.dp,
                                             )
                                             Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
                                                 ArenaNameplateBanner(
                                                     displayName = contact.preferredName,
-                                                    nameplateUrl = contact.nameplateUrl,
-                                                    isPro = contact.isPro,
+                                                    nameplateUrl = plateUrl,
+                                                    isPro = isPeerPro,
                                                     compact = true,
                                                 )
+                                                if (peerStatus != null) {
+                                                    ArenaStatusThoughtBubble(
+                                                        emoji = peerStatus.first,
+                                                        text = peerStatus.second,
+                                                        compact = true,
+                                                    )
+                                                }
                                                 Text(
                                                     text = "@${contact.handle} • ${contact.phoneNumber}",
                                                     style = MaterialTheme.typography.bodySmall,
@@ -987,9 +1061,12 @@ fun ChatArenaScreen(
                                             }
                                             IconButton(
                                                 onClick = {
-                                                    onLoadPeerProfile(contact.contactUid) { loaded ->
-                                                        if (loaded != null) {
-                                                            onOpenDmWithProfile(loaded)
+                                                    val immediate = cached ?: dirMember?.toArenaProfile()
+                                                    if (immediate != null) {
+                                                        onOpenDmWithProfile(immediate)
+                                                    } else {
+                                                        onLoadPeerProfile(contact.contactUid) { loaded ->
+                                                            if (loaded != null) onOpenDmWithProfile(loaded)
                                                         }
                                                     }
                                                 },
@@ -997,6 +1074,119 @@ fun ChatArenaScreen(
                                                 Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Message", tint = primary)
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Show real people from active DM chats so users never see an empty screen when they already have chats
+                            if (dmPeerUids.isNotEmpty()) {
+                                item(key = "chat_people_label") {
+                                    Text(
+                                        text = "FROM YOUR CHATS (${dmPeerUids.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                                    )
+                                }
+                                items(dmPeerUids, key = { "dm_peer_$it" }) { peerUid ->
+                                    val cached = peerProfilesCache[peerUid]
+                                    val dirMember = arenaDirectory.firstOrNull { it.userId == peerUid }
+                                    val profile = cached ?: dirMember?.toArenaProfile()
+                                    if (profile == null) {
+                                        ShimmerSkeletonBox(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .height(72.dp),
+                                            shape = RoundedCornerShape(18.dp),
+                                        )
+                                    } else {
+                                        val decorUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                            id = profile.avatarDecorationId,
+                                            directUrl = profile.avatarDecorationUrl,
+                                            cosmetics = cosmetics,
+                                        )
+                                        val plateUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                            id = profile.nameplateId,
+                                            directUrl = profile.nameplateUrl,
+                                            cosmetics = cosmetics,
+                                        )
+                                        val peerStatus = profile.activeStatus()
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = smile.cardSurface,
+                                            border = BorderStroke(1.dp, smile.divider),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .clickable { inspectPeerProfile = profile },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                ArenaAvatar(
+                                                    displayName = profile.displayName,
+                                                    avatarBase64 = profile.avatarBase64,
+                                                    isPro = profile.isPro,
+                                                    decorationUrl = decorUrl,
+                                                    size = 48.dp,
+                                                )
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    ArenaNameplateBanner(
+                                                        displayName = profile.displayName,
+                                                        nameplateUrl = plateUrl,
+                                                        isPro = profile.isPro,
+                                                        compact = true,
+                                                    )
+                                                    if (peerStatus != null) {
+                                                        ArenaStatusThoughtBubble(
+                                                            emoji = peerStatus.first,
+                                                            text = peerStatus.second,
+                                                            compact = true,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "@${profile.handle} • Tap to save nickname",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                IconButton(onClick = { onOpenDmWithProfile(profile) }) {
+                                                    Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = "Message", tint = primary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (contacts.isEmpty() && dmPeerUids.isEmpty()) {
+                                item(key = "contacts_empty") {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.mutedPill.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                    ) {
+                                        Text(
+                                            text = "No saved contacts yet. Tap above to find a friend by their phone number or @username!",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(18.dp),
+                                        )
                                     }
                                 }
                             }
@@ -1021,8 +1211,27 @@ fun ChatArenaScreen(
             userStreakDays = userStreakDays,
             xpHistory = xpHistory,
             onOpenSubscription = onOpenSubscription,
+            onSaveStatus = onSaveStatus,
             onSaveProfile = onSaveProfile,
             onDismiss = { showProfileDialog = false },
+        )
+    }
+
+    if (showMyStatusEditor && myProfile != null) {
+        ArenaStatusEditorDialog(
+            displayName = myProfile.displayName,
+            avatarBase64 = myProfile.avatarBase64,
+            isPro = isProActive,
+            decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                id = myProfile.avatarDecorationId,
+                directUrl = myProfile.avatarDecorationUrl,
+                cosmetics = cosmetics,
+            ),
+            initialEmoji = myProfile.statusEmoji,
+            initialText = myProfile.statusText,
+            initialVisibility = myProfile.statusVisibility,
+            onSave = onSaveStatus,
+            onDismiss = { showMyStatusEditor = false },
         )
     }
 
@@ -1716,6 +1925,15 @@ private fun ArenaPeerProfileDialog(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+
+                        val peerStatus = peer.activeStatus()
+                        if (peerStatus != null) {
+                            ArenaStatusThoughtBubble(
+                                emoji = peerStatus.first,
+                                text = peerStatus.second,
+                                compact = false,
+                            )
                         }
 
                         // Rounded Tonal Member Details Card

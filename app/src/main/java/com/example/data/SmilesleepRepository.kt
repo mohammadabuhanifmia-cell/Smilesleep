@@ -530,6 +530,13 @@ class SmilesleepRepository(
         streakDays: Int = 0,
     ) = cloudArena.upsertArenaDirectory(profile, xp, level, streakDays)
 
+    suspend fun updateMyArenaStatus(
+        statusEmoji: String,
+        statusText: String,
+        statusExpiresAtMs: Long,
+        statusVisibility: String,
+    ) = cloudArena.updateMyArenaStatus(statusEmoji, statusText, statusExpiresAtMs, statusVisibility)
+
     fun observeHomeBanners() = cloudArena.observeHomeBanners()
     suspend fun publishHomeBanner(
         title: String,

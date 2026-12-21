@@ -99,6 +99,8 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.AiEventDraft
+import com.example.data.AiStoryDraft
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
@@ -153,6 +155,8 @@ fun AdminScreen(
     onPublishStory: (title: String, subtitle: String, body: String, category: String, authorName: String, coverImageUrl: String?, readMinutes: Int) -> Unit,
     onDeleteStory: (SleepStory) -> Unit,
     onClearStoryState: () -> Unit,
+    onAiDraftStory: (topic: String, onDone: (Result<AiStoryDraft>) -> Unit) -> Unit = { _, cb -> cb(Result.failure(Exception("AI drafting unavailable."))) },
+    onAiDraftEvent: (topic: String, onDone: (Result<AiEventDraft>) -> Unit) -> Unit = { _, cb -> cb(Result.failure(Exception("AI drafting unavailable."))) },
     onApproveRecommendation: (MusicRecommendation) -> Unit = {},
     onDeclineRecommendation: (MusicRecommendation) -> Unit = {},
     onDeleteRecommendation: (MusicRecommendation) -> Unit = {},
@@ -404,6 +408,7 @@ fun AdminScreen(
                         cloudStories = cloudStories,
                         adminStoryState = adminStoryState,
                         onPublishStory = onPublishStory,
+                        onAiDraftStory = onAiDraftStory,
                         onDeleteRequest = { storyToDelete = it },
                         onClearStoryState = onClearStoryState,
                     )
@@ -431,6 +436,7 @@ fun AdminScreen(
                     7 -> AdminArenaEventsSection(
                         events = arenaEvents,
                         onPublish = onPublishArenaEvent,
+                        onAiDraftEvent = onAiDraftEvent,
                         onDelete = onDeleteArenaEvent,
                     )
 
@@ -899,6 +905,7 @@ private fun AdminNightlySection(
     cloudStories: List<SleepStory>,
     adminStoryState: AdminStoryUiState,
     onPublishStory: (title: String, subtitle: String, body: String, category: String, authorName: String, coverImageUrl: String?, readMinutes: Int) -> Unit,
+    onAiDraftStory: (topic: String, onDone: (Result<AiStoryDraft>) -> Unit) -> Unit,
     onDeleteRequest: (SleepStory) -> Unit,
     onClearStoryState: () -> Unit,
 ) {
@@ -912,6 +919,9 @@ private fun AdminNightlySection(
     var coverImageUrl by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(STORY_CATEGORIES.first()) }
     var body by remember { mutableStateOf("") }
+    var aiTopic by remember { mutableStateOf("") }
+    var aiGenerating by remember { mutableStateOf(false) }
+    var aiFeedback by remember { mutableStateOf<String?>(null) }
 
     val hasValidCoverUrl = coverImageUrl.isNotBlank() && FirestoreExploreRepository.isValidHttpsUrl(coverImageUrl)
     val canPublish = !adminStoryState.isPublishing &&
@@ -1001,6 +1011,77 @@ private fun AdminNightlySection(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = smile.infoText,
                             )
+                        }
+                    }
+
+                    // AI Auto-Fill Helper
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.blueSoft.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = primary, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Auto-Fill with AI",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                )
+                            }
+                            OutlinedTextField(
+                                value = aiTopic,
+                                onValueChange = { aiTopic = it; aiFeedback = null },
+                                placeholder = { Text("Topic idea (e.g. Gratitude before sleep)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_story_ai_topic"),
+                            )
+                            Button(
+                                onClick = {
+                                    aiGenerating = true
+                                    aiFeedback = null
+                                    onAiDraftStory(aiTopic) { res ->
+                                        aiGenerating = false
+                                        res.onSuccess { draft ->
+                                            if (draft.title.isNotBlank()) title = draft.title
+                                            if (draft.subtitle.isNotBlank()) subtitle = draft.subtitle
+                                            if (draft.body.isNotBlank()) body = draft.body
+                                            category = draft.category
+                                            readMinutesInput = draft.readMinutes.toString()
+                                            aiFeedback = "Draft ready! Review and tap Publish below."
+                                        }.onFailure { err ->
+                                            aiFeedback = err.message ?: "Could not generate draft."
+                                        }
+                                    }
+                                },
+                                enabled = !aiGenerating,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_story_ai_fill_button"),
+                            ) {
+                                if (aiGenerating) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Writing draft…", maxLines = 1, softWrap = false)
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Fill Story Fields with AI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            aiFeedback?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (msg.startsWith("Draft ready")) smile.successIcon else smile.coralIcon,
+                                )
+                            }
                         }
                     }
 
@@ -2138,6 +2219,7 @@ private fun AdminOrdersSection(
 private fun AdminArenaEventsSection(
     events: List<ArenaEventBanner>,
     onPublish: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit,
+    onAiDraftEvent: (topic: String, onDone: (Result<AiEventDraft>) -> Unit) -> Unit,
     onDelete: (ArenaEventBanner) -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -2148,6 +2230,8 @@ private fun AdminArenaEventsSection(
     var selectedCategory by remember { mutableStateOf(ARENA_EVENT_CATEGORIES.first()) }
     var rewardLabel by remember { mutableStateOf("+50 XP") }
     var coverImageUrl by remember { mutableStateOf("") }
+    var aiTopic by remember { mutableStateOf("") }
+    var aiGenerating by remember { mutableStateOf(false) }
     var isPublishing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
@@ -2195,6 +2279,73 @@ private fun AdminArenaEventsSection(
                     }
 
                     Spacer(Modifier.height(12.dp))
+
+                    // AI Auto-Fill Event Helper
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.blueSoft.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = primary, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Auto-Fill Event with AI",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                )
+                            }
+                            OutlinedTextField(
+                                value = aiTopic,
+                                onValueChange = { aiTopic = it; statusMessage = null },
+                                placeholder = { Text("Event idea (e.g. 7-night phone-free sleep)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_event_ai_topic"),
+                            )
+                            Button(
+                                onClick = {
+                                    aiGenerating = true
+                                    statusMessage = null
+                                    onAiDraftEvent(aiTopic) { res ->
+                                        aiGenerating = false
+                                        res.onSuccess { draft ->
+                                            if (draft.title.isNotBlank()) title = draft.title
+                                            if (draft.subtitle.isNotBlank()) subtitle = draft.subtitle
+                                            selectedCategory = draft.category
+                                            rewardLabel = draft.rewardLabel
+                                            statusIsError = false
+                                            statusMessage = "AI filled event fields! Review and tap Publish."
+                                        }.onFailure { err ->
+                                            statusIsError = true
+                                            statusMessage = err.message ?: "Could not generate event draft."
+                                        }
+                                    }
+                                },
+                                enabled = !aiGenerating,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_event_ai_fill_button"),
+                            ) {
+                                if (aiGenerating) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Drafting event…", maxLines = 1, softWrap = false)
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Fill Event Fields with AI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
 
                     OutlinedTextField(
                         value = title,

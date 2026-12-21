@@ -98,6 +98,7 @@ fun ArenaProfileSetupDialog(
     userStreakDays: Int = 0,
     xpHistory: List<XpHistoryEntry> = emptyList(),
     onOpenSubscription: () -> Unit,
+    onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
     onSaveProfile: (
         handle: String,
         displayName: String,
@@ -157,6 +158,7 @@ fun ArenaProfileSetupDialog(
     var profileEffectId by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectId) }
     var profileEffectUrl by remember(existingProfile) { mutableStateOf(existingProfile?.profileEffectUrl) }
     var showStudioFullscreen by remember { mutableStateOf(false) }
+    var showStatusEditor by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -257,6 +259,41 @@ fun ArenaProfileSetupDialog(
                             maxLines = 1,
                             softWrap = false,
                         )
+                    }
+
+                    if (existingProfile != null) {
+                        val activeSt = existingProfile.activeStatus()
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = smile.mutedPill.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, smile.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showStatusEditor = true }
+                                .testTag("arena_profile_status_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ArenaStatusThoughtBubble(
+                                    emoji = activeSt?.first.orEmpty(),
+                                    text = activeSt?.second.orEmpty(),
+                                    placeholderText = "Add an About status bubble…",
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (activeSt != null) "Edit" else "Add",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -606,6 +643,20 @@ fun ArenaProfileSetupDialog(
                 pendingCropUri = null
             },
             onDismiss = { pendingCropUri = null },
+        )
+    }
+
+    if (showStatusEditor && existingProfile != null) {
+        ArenaStatusEditorDialog(
+            displayName = displayName.ifBlank { existingProfile.displayName },
+            avatarBase64 = avatarBase64,
+            isPro = isProActive,
+            decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(avatarDecorationId, avatarDecorationUrl, cosmetics),
+            initialEmoji = existingProfile.statusEmoji,
+            initialText = existingProfile.statusText,
+            initialVisibility = existingProfile.statusVisibility,
+            onSave = onSaveStatus,
+            onDismiss = { showStatusEditor = false },
         )
     }
 

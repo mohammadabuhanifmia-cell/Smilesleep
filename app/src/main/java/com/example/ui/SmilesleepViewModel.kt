@@ -24,6 +24,8 @@ import com.example.alarm.ReminderScheduler
 import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.AdhanReciters
 import com.example.data.AiChatMessageEntity
+import com.example.data.AiEventDraft
+import com.example.data.AiStoryDraft
 import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.AppColorPalette
@@ -380,6 +382,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _arenaDirectoryLoaded = MutableStateFlow(false)
     val arenaDirectoryLoaded: StateFlow<Boolean> = _arenaDirectoryLoaded.asStateFlow()
+
+    private val _peerProfilesCache = MutableStateFlow<Map<String, ArenaUserProfile>>(emptyMap())
+    val peerProfilesCache: StateFlow<Map<String, ArenaUserProfile>> = _peerProfilesCache.asStateFlow()
+
+    private val peerProfilesInFlight = mutableSetOf<String>()
+    private val peerProfilesAttempted = mutableSetOf<String>()
+    private var lastAutoSyncedDirectoryKey: String = ""
 
     private val _homeBanners = MutableStateFlow<List<HomeBanner>>(emptyList())
     val homeBanners: StateFlow<List<HomeBanner>> = _homeBanners.asStateFlow()
@@ -1473,6 +1482,22 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 res.onSuccess { profile ->
                     _arenaProfile.value = profile
                     _arenaProfileLoaded.value = true
+                    if (profile != null) {
+                        _peerProfilesCache.value = _peerProfilesCache.value + (profile.userId to profile)
+                        val syncKey = "${profile.userId}_${profile.displayName}_${profile.avatarBase64?.length ?: 0}_${profile.isPro}_${profile.countryCode}_${profile.avatarDecorationId}_${profile.nameplateId}_${profile.statusText}"
+                        if (syncKey != lastAutoSyncedDirectoryKey) {
+                            lastAutoSyncedDirectoryKey = syncKey
+                            viewModelScope.launch {
+                                val circle = _circleMembers.value.firstOrNull { it.userId == user.uid }
+                                repo.upsertArenaDirectory(
+                                    profile = profile,
+                                    xp = (circle?.xp ?: 0L).toInt(),
+                                    level = circle?.level ?: 1,
+                                    streakDays = circle?.streakDays ?: 0,
+                                )
+                            }
+                        }
+                    }
                 }.onFailure {
                     _arenaProfileLoaded.value = true
                 }
@@ -1481,7 +1506,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
         arenaContactsListenerJob = viewModelScope.launch {
             repo.observeMyArenaContacts(user.uid).collect { res ->
-                res.onSuccess { _arenaContacts.value = it }
+                res.onSuccess { list ->
+                    _arenaContacts.value = list
+                    ensurePeerProfilesLoaded(list.map { it.contactUid })
+                }.onFailure { err ->
+                    android.util.Log.w("ArenaContacts", "Contacts listener error: ${err.message}")
+                }
             }
         }
 
@@ -1519,6 +1549,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeMyArenaDmRooms(user.uid).collect { res ->
                 res.onSuccess { rooms ->
                     _arenaDmRooms.value = rooms
+                    val peerUids = rooms.mapNotNull { room ->
+                        room.memberUids.firstOrNull { it != user.uid }
+                            ?: room.id.takeIf { it.startsWith("dm_") }?.removePrefix("dm_")?.let { body ->
+                                val parts = body.split("_")
+                                parts.firstOrNull { it != user.uid }
+                            }
+                    }.distinct()
+                    ensurePeerProfilesLoaded(peerUids)
                     rooms.forEach { room ->
                         maybeNotifyIncomingArenaRoom(user.uid, room)
                     }
@@ -1593,6 +1631,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaCosmeticsLoaded.value = false
         _arenaDirectory.value = emptyList()
         _arenaDirectoryLoaded.value = false
+        _peerProfilesCache.value = emptyMap()
+        peerProfilesInFlight.clear()
+        peerProfilesAttempted.clear()
+        lastAutoSyncedDirectoryKey = ""
         _arenaDmRooms.value = emptyList()
         _arenaGlobalRoom.value = null
         _activeArenaChatId.value = null
@@ -3194,10 +3236,66 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun ensurePeerProfilesLoaded(uids: List<String>) {
+        val needed = uids.map { it.trim() }
+            .filter { it.isNotEmpty() && it !in peerProfilesInFlight && it !in peerProfilesAttempted }
+            .distinct()
+        if (needed.isEmpty()) return
+        needed.forEach { uid ->
+            peerProfilesInFlight += uid
+            viewModelScope.launch {
+                val res = repo.getArenaProfile(uid)
+                peerProfilesInFlight -= uid
+                peerProfilesAttempted += uid
+                res.getOrNull()?.let { profile ->
+                    _peerProfilesCache.value = _peerProfilesCache.value + (uid to profile)
+                }
+            }
+        }
+    }
+
     fun loadPeerArenaProfile(userId: String, onResult: (ArenaUserProfile?) -> Unit) {
         viewModelScope.launch {
             val res = repo.getArenaProfile(userId)
-            onResult(res.getOrNull())
+            val loaded = res.getOrNull()
+            if (loaded != null) {
+                _peerProfilesCache.value = _peerProfilesCache.value + (userId to loaded)
+            }
+            onResult(loaded)
+        }
+    }
+
+    fun saveMyArenaStatus(
+        emoji: String,
+        text: String,
+        expiresAtMs: Long,
+        visibility: String,
+    ) {
+        viewModelScope.launch {
+            val res = repo.updateMyArenaStatus(emoji, text, expiresAtMs, visibility)
+            res.onSuccess {
+                _arenaProfile.value = _arenaProfile.value?.copy(
+                    statusEmoji = if (text.isBlank()) "" else emoji,
+                    statusText = text.trim(),
+                    statusExpiresAtMs = if (text.isBlank()) 0L else expiresAtMs,
+                    statusVisibility = visibility,
+                )
+                showMessage(if (text.isBlank()) "Status cleared" else "About status updated!")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not update status.")
+            }
+        }
+    }
+
+    fun adminAiDraftStory(topic: String, onDone: (Result<AiStoryDraft>) -> Unit) {
+        viewModelScope.launch {
+            onDone(groqAgent.generateStoryDraft(topic))
+        }
+    }
+
+    fun adminAiDraftEvent(topic: String, onDone: (Result<AiEventDraft>) -> Unit) {
+        viewModelScope.launch {
+            onDone(groqAgent.generateEventDraft(topic))
         }
     }
 
@@ -3279,9 +3377,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             emptyList()
         }
+        val peerUid = members.firstOrNull { it != myUid }
+        val contactName = peerUid?.let { cid -> _arenaContacts.value.firstOrNull { it.contactUid == cid }?.preferredName }
+        val cachedName = peerUid?.let { cid ->
+            _peerProfilesCache.value[cid]?.displayName ?: _arenaDirectory.value.firstOrNull { it.userId == cid }?.displayName
+        }
         openArenaChat(
             chatId = chatId,
-            title = room?.lastMessageSenderName?.ifBlank { "Direct Chat" } ?: "Direct Chat",
+            title = contactName ?: cachedName ?: "Direct Chat",
             memberUids = members,
         )
     }

@@ -87,6 +87,7 @@ import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
 import com.example.util.SubscriptionPricingHelper
 import java.text.SimpleDateFormat
@@ -105,6 +106,7 @@ fun ArenaConversationScreen(
     wallpaperId: String,
     isProActive: Boolean,
     isOnline: Boolean,
+    isPeerProfileLoading: Boolean = false,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
     arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
     activeLoungeCountryCode: String = "BD",
@@ -204,6 +206,11 @@ fun ArenaConversationScreen(
                         ) {
                             Text(text = loungeCountryInfo.flagEmoji, fontSize = 20.sp)
                         }
+                    } else if (isPeerProfileLoading && peerProfile == null) {
+                        ShimmerSkeletonBox(
+                            modifier = Modifier.size(42.dp),
+                            shape = CircleShape,
+                        )
                     } else {
                         ArenaAvatar(
                             displayName = roomTitle,
@@ -221,31 +228,49 @@ fun ArenaConversationScreen(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
+                        if (!isGlobal && isPeerProfileLoading && peerProfile == null) {
+                            ShimmerSkeletonBox(
+                                modifier = Modifier
+                                    .width(132.dp)
+                                    .height(16.dp),
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            ShimmerSkeletonBox(
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .height(11.dp),
+                                shape = RoundedCornerShape(5.dp),
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = roomTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (peerProfile?.isPro == true) {
+                                    ArenaProBadgePill(compact = true)
+                                }
+                            }
+                            val peerStatus = peerProfile?.activeStatus()
                             Text(
-                                text = roomTitle,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                text = when {
+                                    isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info & settings"
+                                    peerStatus != null -> "${peerStatus.first.ifBlank { "💭" }} ${peerStatus.second}"
+                                    peerProfile != null -> "@${peerProfile.handle} • Tap for profile & nickname"
+                                    else -> "Private Smilesleep Chat"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (peerProfile?.isPro == true) {
-                                ArenaProBadgePill(compact = true)
-                            }
                         }
-                        Text(
-                            text = when {
-                                isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info & settings"
-                                peerProfile != null -> "@${peerProfile.handle} • Tap for profile & nickname"
-                                else -> "Private Smilesleep Chat"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
 

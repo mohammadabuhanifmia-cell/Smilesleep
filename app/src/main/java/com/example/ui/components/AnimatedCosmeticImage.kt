@@ -315,6 +315,9 @@ fun AnimatedCosmeticImage(
     contentDescription: String? = null,
     contentScale: ContentScale = ContentScale.Fit,
     alpha: Float = 1f,
+    playDurationMs: Long = 0L,
+    autoPauseIntervalMs: Long = 0L,
+    replayTrigger: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -322,12 +325,27 @@ fun AnimatedCosmeticImage(
         source?.trim()?.takeIf { CosmeticMediaSupport.isValidCosmeticSource(it) }
     }
     var loadedDrawable by remember(cleanSource) { mutableStateOf<Drawable?>(null) }
+    var shouldPlay by remember(cleanSource) { mutableStateOf(true) }
 
     LaunchedEffect(cleanSource) {
         loadedDrawable = null
         if (cleanSource == null) return@LaunchedEffect
         val rawFile = CosmeticMediaSupport.fetchRawFile(context, cleanSource) ?: return@LaunchedEffect
         loadedDrawable = CosmeticMediaSupport.decodeDrawable(rawFile)
+    }
+
+    LaunchedEffect(cleanSource, loadedDrawable, playDurationMs, autoPauseIntervalMs, replayTrigger) {
+        if (loadedDrawable == null) return@LaunchedEffect
+        if (playDurationMs <= 0L || autoPauseIntervalMs <= 0L) {
+            shouldPlay = true
+            return@LaunchedEffect
+        }
+        while (true) {
+            shouldPlay = true
+            kotlinx.coroutines.delay(playDurationMs)
+            shouldPlay = false
+            kotlinx.coroutines.delay(autoPauseIntervalMs)
+        }
     }
 
     if (cleanSource == null) return
@@ -370,8 +388,12 @@ fun AnimatedCosmeticImage(
                 }
                 imageView.setImageDrawable(next)
             }
-            if (next is Animatable && !next.isRunning) {
-                runCatching { next.start() }
+            if (next is Animatable) {
+                if (shouldPlay && !next.isRunning) {
+                    runCatching { next.start() }
+                } else if (!shouldPlay && next.isRunning) {
+                    runCatching { next.stop() }
+                }
             }
         },
         onRelease = { imageView ->

@@ -481,6 +481,7 @@ service cloud.firestore {
           'countryCode', 'isPro', 'proRingStyle', 'proAnimStyle', 'bubbleTintId',
           'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
+          'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
@@ -503,6 +504,10 @@ service cloud.firestore {
         && (!('avatarDecorationUrl' in d) || isHttpsUrl(d.avatarDecorationUrl))
         && (!('profileEffectId' in d) || (d.profileEffectId is string && d.profileEffectId.size() <= 128))
         && (!('profileEffectUrl' in d) || isHttpsUrl(d.profileEffectUrl))
+        && (!('statusText' in d) || (d.statusText is string && d.statusText.size() <= 120))
+        && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
+        && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
+        && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -692,7 +697,9 @@ service cloud.firestore {
           'handle', 'displayName', 'countryCode', 'bio', 'avatarBase64', 'isPro',
           'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
-          'xp', 'level', 'streakDays', 'lastSeenMs', 'updatedAt'
+          'xp', 'level', 'streakDays',
+          'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
+          'lastSeenMs', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
         && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
@@ -711,6 +718,10 @@ service cloud.firestore {
         && (!('xp' in d) || (d.xp is number && d.xp >= 0 && d.xp <= 1000000))
         && (!('level' in d) || (d.level is number && d.level >= 1 && d.level <= 100))
         && (!('streakDays' in d) || (d.streakDays is number && d.streakDays >= 0 && d.streakDays <= 3650))
+        && (!('statusText' in d) || (d.statusText is string && d.statusText.size() <= 120))
+        && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
+        && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
+        && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.updatedAt is timestamp;
     }

@@ -1,6 +1,10 @@
 package com.example.data.ai
 
 import com.example.BuildConfig
+import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.AiEventDraft
+import com.example.data.AiStoryDraft
+import com.example.data.NIGHTLY_CATEGORIES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -256,4 +260,116 @@ class GroqAiAgentService {
                         .put("required", JSONArray(required)),
                 ),
         )
+
+    private suspend fun callJsonCompletion(systemPrompt: String, userPrompt: String): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            val apiKey = BuildConfig.GROQ_API_KEY.trim()
+            if (apiKey.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException("GROQ_API_KEY is not configured. Add it in AI Studio Secrets and rebuild."),
+                )
+            }
+            try {
+                val bodyJson = JSONObject().apply {
+                    put("model", MODEL_ID)
+                    put(
+                        "messages",
+                        JSONArray()
+                            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                            .put(JSONObject().put("role", "user").put("content", userPrompt)),
+                    )
+                    put("temperature", 0.65)
+                    put("max_tokens", 1200)
+                }
+                val request = Request.Builder()
+                    .url(ENDPOINT_URL)
+                    .header("Authorization", "Bearer $apiKey")
+                    .header("Content-Type", "application/json")
+                    .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+
+                client.newCall(request).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val errMsg = runCatching {
+                            JSONObject(raw).optJSONObject("error")?.optString("message")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                            ?: "AI service returned HTTP ${resp.code}"
+                        return@withContext Result.failure(Exception(errMsg))
+                    }
+                    val content = JSONObject(raw)
+                        .optJSONArray("choices")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("message")
+                        ?.optString("content")
+                        .orEmpty()
+                        .trim()
+                    val cleaned = content
+                        .removePrefix("```json")
+                        .removePrefix("```")
+                        .removeSuffix("```")
+                        .trim()
+                    val start = cleaned.indexOf('{')
+                    val end = cleaned.lastIndexOf('}')
+                    if (start < 0 || end <= start) {
+                        return@withContext Result.failure(Exception("AI did not return valid draft data. Try again."))
+                    }
+                    Result.success(JSONObject(cleaned.substring(start, end + 1)))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun generateStoryDraft(topic: String): Result<AiStoryDraft> {
+        val allowed = NIGHTLY_CATEGORIES.filter { it != "All" }
+        val sys = """
+            You write peaceful, comforting Nightly Reads articles for the Smilesleep Android app.
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"title":"...","subtitle":"...","category":"one of ${allowed.joinToString(", ")}","readMinutes":3,"body":"paragraph 1\n\nparagraph 2\n\nparagraph 3"}
+            Keep the tone warm, gentle, and calming. Body should be 3-4 short paragraphs (around 160-260 words).
+        """.trimIndent()
+        val prompt = if (topic.isBlank()) {
+            "Write a soothing evening sleep ritual story for tired listeners tonight."
+        } else {
+            "Write a Nightly Read based on this idea: ${topic.trim()}"
+        }
+        return callJsonCompletion(sys, prompt).mapCatching { obj ->
+            val cat = obj.optString("category").trim().let { c ->
+                allowed.firstOrNull { it.equals(c, ignoreCase = true) } ?: allowed.first()
+            }
+            AiStoryDraft(
+                title = obj.optString("title").trim().take(120),
+                subtitle = obj.optString("subtitle").trim().take(240),
+                body = obj.optString("body").trim().take(6000),
+                category = cat,
+                readMinutes = obj.optInt("readMinutes", 3).coerceIn(1, 20),
+            )
+        }
+    }
+
+    suspend fun generateEventDraft(topic: String): Result<AiEventDraft> {
+        val sys = """
+            You design friendly, calm community events for the Smilesleep Chat Arena.
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"title":"...","subtitle":"...","category":"one of ${ARENA_EVENT_CATEGORIES.joinToString(", ")}","rewardLabel":"+50 XP"}
+            Keep title under 48 chars, subtitle 1-2 inspiring sentences under 180 chars, and rewardLabel short like "+40 XP".
+        """.trimIndent()
+        val prompt = if (topic.isBlank()) {
+            "Create a calming community sleep challenge event for this week."
+        } else {
+            "Create a Chat Arena event banner based on this idea: ${topic.trim()}"
+        }
+        return callJsonCompletion(sys, prompt).mapCatching { obj ->
+            val cat = obj.optString("category").trim().let { c ->
+                ARENA_EVENT_CATEGORIES.firstOrNull { it.equals(c, ignoreCase = true) } ?: ARENA_EVENT_CATEGORIES.first()
+            }
+            AiEventDraft(
+                title = obj.optString("title").trim().take(120),
+                subtitle = obj.optString("subtitle").trim().take(260),
+                category = cat,
+                rewardLabel = obj.optString("rewardLabel", "+50 XP").trim().take(40).ifBlank { "+50 XP" },
+            )
+        }
+    }
 }

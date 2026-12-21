@@ -338,6 +338,7 @@ private fun SmilesleepMainApp(
     val arenaCosmeticsLoaded by vm.arenaCosmeticsLoaded.collectAsStateWithLifecycle()
     val arenaDirectory by vm.arenaDirectory.collectAsStateWithLifecycle()
     val arenaDirectoryLoaded by vm.arenaDirectoryLoaded.collectAsStateWithLifecycle()
+    val peerProfilesCache by vm.peerProfilesCache.collectAsStateWithLifecycle()
     val homeBanners by vm.homeBanners.collectAsStateWithLifecycle()
     val homeBannersLoaded by vm.homeBannersLoaded.collectAsStateWithLifecycle()
     val xpHistory by vm.xpHistory.collectAsStateWithLifecycle()
@@ -798,6 +799,7 @@ private fun SmilesleepMainApp(
                                 cosmeticsLoaded = arenaCosmeticsLoaded,
                                 arenaDirectory = arenaDirectory,
                                 arenaDirectoryLoaded = arenaDirectoryLoaded,
+                                peerProfilesCache = peerProfilesCache,
                                 countryMemberCounts = countryMemberCounts,
                                 joinedEventIds = joinedEventIds,
                                 userXp = myCircleMember?.xp ?: 0L,
@@ -809,6 +811,7 @@ private fun SmilesleepMainApp(
                                 activeLoungeTitle = activeLoungeTitle,
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onJoinEvent = vm::joinArenaEvent,
+                                onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onSaveProfile = vm::saveMyArenaProfile,
@@ -1265,6 +1268,8 @@ private fun SmilesleepMainApp(
                     onPublishStory = vm::adminPublishStory,
                     onDeleteStory = vm::adminDeleteStory,
                     onClearStoryState = vm::clearAdminStoryState,
+                    onAiDraftStory = vm::adminAiDraftStory,
+                    onAiDraftEvent = vm::adminAiDraftEvent,
                     onApproveRecommendation = vm::adminApproveRecommendation,
                     onDeclineRecommendation = vm::adminDeclineRecommendation,
                     onDeleteRecommendation = vm::adminDeleteRecommendation,

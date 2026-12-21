@@ -91,13 +91,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.R
 import com.example.data.AiChatMessageEntity
 import com.example.data.ScheduledAiTaskEntity
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.theme.SmileTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val AI_PROFILE_DECORATION_URL =
+    "https://elwey.fr/assets/collectibles/avatar_decorations/a_fbef5484c1f491c3ac897e53a5478158.png"
 
 private val STARTER_PROMPTS = listOf(
     "Play soft rain & 30m timer",
@@ -129,6 +134,7 @@ fun SmilesleepAiScreen(
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Chat, 1 = Scheduled
     var inputText by remember { mutableStateOf("") }
     var showClearDialog by remember { mutableStateOf(false) }
+    var aiDecorReplay by remember { mutableIntStateOf(0) }
 
     val activeTaskCount = remember(tasks) { tasks.count { it.status == "ACTIVE" } }
     val listState = rememberLazyListState()
@@ -280,17 +286,39 @@ fun SmilesleepAiScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.16f),
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
-                            modifier = Modifier.size(42.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clickable { aiDecorReplay++ }
+                                .testTag("ai_hero_avatar"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_ai_logo),
-                                contentDescription = "Smilesleep AI logo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.clip(CircleShape),
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_ai_logo),
+                                    contentDescription = "Smilesleep AI logo — tap to replay animation",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.clip(CircleShape),
+                                )
+                            }
+                            AnimatedCosmeticImage(
+                                source = AI_PROFILE_DECORATION_URL,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                playDurationMs = 3600L,
+                                autoPauseIntervalMs = 4500L,
+                                replayTrigger = aiDecorReplay,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .graphicsLayer {
+                                        scaleX = 1.15f
+                                        scaleY = 1.15f
+                                    },
                             )
                         }
                         Column {
@@ -332,16 +360,37 @@ fun SmilesleepAiScreen(
                             tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
-                        modifier = Modifier.size(32.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clickable { aiDecorReplay++ },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_ai_logo),
-                            contentDescription = "Smilesleep AI",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.clip(CircleShape),
+                        Surface(
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_ai_logo),
+                                contentDescription = "Smilesleep AI — tap to replay animation",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.clip(CircleShape),
+                            )
+                        }
+                        AnimatedCosmeticImage(
+                            source = AI_PROFILE_DECORATION_URL,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            playDurationMs = 3600L,
+                            autoPauseIntervalMs = 4500L,
+                            replayTrigger = aiDecorReplay,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .graphicsLayer {
+                                    scaleX = 1.14f
+                                    scaleY = 1.14f
+                                },
                         )
                     }
                     Spacer(Modifier.width(8.dp))

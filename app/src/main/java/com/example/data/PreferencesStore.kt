@@ -54,7 +54,25 @@ data class UserPreferences(
     val prayerCustomAudioPath: String = "",
     val prayerCustomAudioTitle: String = "",
     val prayerVibrate: Boolean = true,
-)
+    val notifiedApprovedBugIds: Set<String> = emptySet(),
+    val planType: String = "free",
+    val aiCredits: Int = FREE_AI_CREDITS,
+    val proExpiresAtMs: Long = 0L,
+    val creditsResetAtMs: Long = 0L,
+    val adsWatchedForPro: Int = 0,
+    val preferredCountryCode: String = "",
+    val paymentMethodLabel: String = "",
+) {
+    fun toEntitlement(): UserEntitlement = UserEntitlement(
+        planType = planType,
+        aiCredits = aiCredits,
+        proExpiresAtMs = proExpiresAtMs,
+        creditsResetAtMs = creditsResetAtMs,
+        adsWatched = adsWatchedForPro,
+        paymentMethod = paymentMethodLabel,
+        countryCode = preferredCountryCode,
+    )
+}
 
 class PreferencesStore(private val context: Context) {
 
@@ -97,6 +115,14 @@ class PreferencesStore(private val context: Context) {
         val PRAYER_CUSTOM_AUDIO_PATH = stringPreferencesKey("prayer_custom_audio_path")
         val PRAYER_CUSTOM_AUDIO_TITLE = stringPreferencesKey("prayer_custom_audio_title")
         val PRAYER_VIBRATE = booleanPreferencesKey("prayer_vibrate")
+        val NOTIFIED_APPROVED_BUG_IDS = stringPreferencesKey("notified_approved_bug_ids")
+        val PLAN_TYPE = stringPreferencesKey("sub_plan_type")
+        val AI_CREDITS = intPreferencesKey("sub_ai_credits")
+        val PRO_EXPIRES_AT_MS = longPreferencesKey("sub_pro_expires_at_ms")
+        val CREDITS_RESET_AT_MS = longPreferencesKey("sub_credits_reset_at_ms")
+        val ADS_WATCHED_FOR_PRO = intPreferencesKey("sub_ads_watched")
+        val PREFERRED_COUNTRY_CODE = stringPreferencesKey("sub_country_code")
+        val PAYMENT_METHOD_LABEL = stringPreferencesKey("sub_payment_method")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -163,6 +189,18 @@ class PreferencesStore(private val context: Context) {
             prayerCustomAudioPath = prefs[Keys.PRAYER_CUSTOM_AUDIO_PATH] ?: "",
             prayerCustomAudioTitle = prefs[Keys.PRAYER_CUSTOM_AUDIO_TITLE] ?: "",
             prayerVibrate = prefs[Keys.PRAYER_VIBRATE] ?: true,
+            notifiedApprovedBugIds = prefs[Keys.NOTIFIED_APPROVED_BUG_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            planType = prefs[Keys.PLAN_TYPE] ?: "free",
+            aiCredits = prefs[Keys.AI_CREDITS] ?: FREE_AI_CREDITS,
+            proExpiresAtMs = prefs[Keys.PRO_EXPIRES_AT_MS] ?: 0L,
+            creditsResetAtMs = prefs[Keys.CREDITS_RESET_AT_MS] ?: 0L,
+            adsWatchedForPro = prefs[Keys.ADS_WATCHED_FOR_PRO] ?: 0,
+            preferredCountryCode = prefs[Keys.PREFERRED_COUNTRY_CODE] ?: "",
+            paymentMethodLabel = prefs[Keys.PAYMENT_METHOD_LABEL] ?: "",
         )
     }
 
@@ -346,5 +384,29 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setPrayerVibrate(vibrate: Boolean) {
         context.dataStore.edit { it[Keys.PRAYER_VIBRATE] = vibrate }
+    }
+
+    suspend fun markBugReportNotified(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_APPROVED_BUG_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.NOTIFIED_APPROVED_BUG_IDS] = current.toList().takeLast(100).joinToString(",")
+        }
+    }
+
+    suspend fun saveEntitlement(entitlement: UserEntitlement) {
+        context.dataStore.edit {
+            it[Keys.PLAN_TYPE] = entitlement.planType
+            it[Keys.AI_CREDITS] = entitlement.aiCredits.coerceAtLeast(0)
+            it[Keys.PRO_EXPIRES_AT_MS] = entitlement.proExpiresAtMs.coerceAtLeast(0L)
+            it[Keys.CREDITS_RESET_AT_MS] = entitlement.creditsResetAtMs.coerceAtLeast(0L)
+            it[Keys.ADS_WATCHED_FOR_PRO] = entitlement.adsWatched.coerceIn(0, ADS_REQUIRED_FOR_PRO_MONTH)
+            it[Keys.PREFERRED_COUNTRY_CODE] = entitlement.countryCode.take(8)
+            it[Keys.PAYMENT_METHOD_LABEL] = entitlement.paymentMethod.take(60)
+        }
     }
 }

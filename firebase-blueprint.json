@@ -122,6 +122,42 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderUid", "senderName", "message", "createdAt"]
+    },
+    "BugReport": {
+      "title": "Bug Report",
+      "description": "User-submitted technical or UX bug report with severity, optional screenshot thumbnail, and recommended solution.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Short bug title (1-140 chars)." },
+        "category": { "type": "string", "enum": ["Technical Problem", "Audio / Playback", "Alarm / Prayer", "UI / Layout", "Other"] },
+        "importance": { "type": "string", "enum": ["Very Important", "High", "Normal", "Low"] },
+        "description": { "type": "string", "description": "Detailed bug description (1-2000 chars)." },
+        "recommendedSolution": { "type": "string", "description": "Optional user-suggested fix (0-1000 chars)." },
+        "screenshotBase64": { "type": "string", "description": "Optional compressed JPEG Base64 screenshot thumbnail." },
+        "submittedByUid": { "type": "string", "description": "Firebase Auth UID of reporter." },
+        "submittedByName": { "type": "string", "description": "Display name of reporter." },
+        "status": { "type": "string", "enum": ["pending", "approved", "fixed", "declined"] },
+        "adminMessage": { "type": "string", "description": "Optional admin response note." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "importance", "description", "submittedByUid", "submittedByName", "status", "createdAt", "updatedAt"]
+    },
+    "UserSubscription": {
+      "title": "User Subscription",
+      "description": "Owner-only synced Pro plan entitlement, AI credits counter, monthly renewal timestamp, and rewarded-ad progress.",
+      "type": "object",
+      "properties": {
+        "planType": { "type": "string", "enum": ["free", "monthly", "lifetime", "ad_monthly"] },
+        "aiCredits": { "type": "number", "description": "Remaining AI credits (0-10000)." },
+        "proExpiresAtMs": { "type": "number", "description": "Epoch ms when temporary Pro plan expires (0 for free or lifetime)." },
+        "creditsResetAtMs": { "type": "number", "description": "Epoch ms when Pro monthly 100-credit cycle renews." },
+        "adsWatched": { "type": "number", "description": "Rewarded ad progress toward 1-month Pro unlock (0-5)." },
+        "paymentMethod": { "type": "string", "description": "Selected payment rail label (e.g. bKash, Nagad, Card, AdReward)." },
+        "countryCode": { "type": "string", "description": "ISO-2 country code used for pricing." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planType", "aiCredits", "proExpiresAtMs", "creditsResetAtMs", "adsWatched", "updatedAt"]
     }
   },
   "auth": {
@@ -144,6 +180,10 @@
       "schema": "MusicRecommendation",
       "description": "User-submitted song/sound/ringtone requests; readable by owner and admins, approvable by admins."
     },
+    "/bug_reports/{reportId}": {
+      "schema": "BugReport",
+      "description": "User-submitted bug reports with optional photo and suggested fix; readable by owner and admins, approvable by admins."
+    },
     "/sleep_circle/{userId}": {
       "schema": "SleepCircleMember",
       "description": "Signed-in readable Sleep Circle leaderboard profile; owner-writable only."
@@ -159,6 +199,10 @@
     "/users/{userId}/favorites/{trackId}": {
       "schema": "FavoriteTrack",
       "description": "Owner-only synced Explore favorites."
+    },
+    "/users/{userId}/subscription/{docId}": {
+      "schema": "UserSubscription",
+      "description": "Owner-only synced AI credits, Pro status, and rewarded-ad count."
     }
   }
 }

@@ -21,17 +21,23 @@ import android.media.MediaPlayer
 import com.example.alarm.AiTaskScheduler
 import com.example.alarm.PrayerAdhanScheduler
 import com.example.alarm.ReminderScheduler
+import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.AdhanReciters
 import com.example.data.AiChatMessageEntity
 import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.AppNotificationEntity
+import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.DownloadState
+import com.example.data.FREE_AI_CREDITS
+import com.example.data.FREE_MAX_ALARMS
 import com.example.data.LoopMode
+import com.example.data.MONTH_MILLIS
 import com.example.data.MixPresetEntity
 import com.example.data.MusicRecommendation
 import com.example.data.NotificationTarget
+import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.R
 import com.example.data.ScheduledAiTaskEntity
 import com.example.data.SleepCheer
@@ -40,6 +46,7 @@ import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
+import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
 import com.example.data.sleepLevelForXp
@@ -51,6 +58,7 @@ import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.util.AsrSchool
 import com.example.util.FormatUtils
+import com.example.util.SubscriptionPricingHelper
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -74,6 +82,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -189,6 +198,22 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _allRecommendations = MutableStateFlow<List<MusicRecommendation>>(emptyList())
     val allRecommendations: StateFlow<List<MusicRecommendation>> = _allRecommendations.asStateFlow()
 
+    private val _myBugReports = MutableStateFlow<List<BugReport>>(emptyList())
+    val myBugReports: StateFlow<List<BugReport>> = _myBugReports.asStateFlow()
+
+    private val _allBugReports = MutableStateFlow<List<BugReport>>(emptyList())
+    val allBugReports: StateFlow<List<BugReport>> = _allBugReports.asStateFlow()
+
+    val entitlement: StateFlow<UserEntitlement> = repo.preferencesFlow
+        .map { it.toEntitlement() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserEntitlement())
+
+    private val _showSubscriptionSheet = MutableStateFlow(false)
+    val showSubscriptionSheet: StateFlow<Boolean> = _showSubscriptionSheet.asStateFlow()
+
+    private val _subscriptionPromptReason = MutableStateFlow<String?>(null)
+    val subscriptionPromptReason: StateFlow<String?> = _subscriptionPromptReason.asStateFlow()
+
     val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -213,6 +238,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var storiesListenerJob: Job? = null
     private var myRecsListenerJob: Job? = null
     private var allRecsListenerJob: Job? = null
+    private var myBugsListenerJob: Job? = null
+    private var allBugsListenerJob: Job? = null
+    private var subscriptionListenerJob: Job? = null
     private var circleListenerJob: Job? = null
     private var cheersListenerJob: Job? = null
     private var activeCloudUid: String? = null
@@ -283,6 +311,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 enabled = initialPrefs.fajrReminderEnabled,
             )
             PrayerAdhanScheduler.syncAll(app, initialPrefs)
+            normalizeAndPersistEntitlement(initialPrefs.toEntitlement(), syncCloud = false)
         }
 
         viewModelScope.launch {
@@ -651,8 +680,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // --- Alarms ---
+    fun canCreateAnotherAlarm(): Boolean {
+        val regularCount = alarms.value.count { !it.isOneShotSleepWake }
+        return regularCount < FREE_MAX_ALARMS || entitlement.value.isProActive()
+    }
+
     fun saveAlarm(alarm: AlarmEntity) {
         viewModelScope.launch {
+            if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
+                triggerSubscriptionPrompt(
+                    "Free plan allows up to $FREE_MAX_ALARMS wake-up alarms. Upgrade to Pro or watch 5 ads for unlimited alarms!",
+                )
+                return@launch
+            }
             val savedId = if (alarm.id == 0L) {
                 repo.upsertAlarm(alarm)
             } else {
@@ -843,6 +883,56 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         res.onSuccess { _allRecommendations.value = it }
                     }
                 }
+                allBugsListenerJob?.cancel()
+                allBugsListenerJob = viewModelScope.launch {
+                    repo.observeAllBugReports().collect { res ->
+                        res.onSuccess { _allBugReports.value = it }
+                    }
+                }
+            }
+        }
+
+        subscriptionListenerJob = viewModelScope.launch {
+            repo.observeSubscription(user.uid).collect { res ->
+                res.onSuccess { cloudEnt ->
+                    val localEnt = repo.preferencesFlow.first().toEntitlement()
+                    if (cloudEnt != null) {
+                        val merged = mergeLocalAndCloudEntitlement(localEnt, cloudEnt)
+                        normalizeAndPersistEntitlement(merged, syncCloud = merged != cloudEnt)
+                    } else {
+                        normalizeAndPersistEntitlement(localEnt, syncCloud = true)
+                    }
+                }
+            }
+        }
+
+        myBugsListenerJob = viewModelScope.launch {
+            repo.observeMyBugReports(user.uid).collect { res ->
+                res.onSuccess { list ->
+                    _myBugReports.value = list
+                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedBugIds
+                    list.filter { (it.status == "approved" || it.status == "fixed") && it.id !in notifiedIds }.forEach { bug ->
+                        repo.markBugReportNotified(bug.id)
+                        val title = if (bug.status == "fixed") "Bug Fixed: ${bug.title}" else "Bug Report Approved!"
+                        val body = bug.adminMessage?.takeIf { it.isNotBlank() }
+                            ?: "Thank you for reporting \"${bug.title}\"! Your feedback helps make Smilesleep better."
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = title,
+                                body = body,
+                                type = "BUG_APPROVED",
+                                targetScreen = NotificationTarget.BUG_REPORT.name,
+                            ),
+                        )
+                        ReminderScheduler.postSystemNotification(
+                            context = app,
+                            notificationId = 8750 + (bug.id.hashCode() and 0xFF),
+                            title = title,
+                            body = body,
+                            target = NotificationTarget.BUG_REPORT,
+                        )
+                    }
+                }
             }
         }
 
@@ -1009,6 +1099,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         storiesListenerJob?.cancel()
         myRecsListenerJob?.cancel()
         allRecsListenerJob?.cancel()
+        myBugsListenerJob?.cancel()
+        allBugsListenerJob?.cancel()
+        subscriptionListenerJob?.cancel()
         circleListenerJob?.cancel()
         cheersListenerJob?.cancel()
         exploreListenerJob = null
@@ -1016,6 +1109,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         storiesListenerJob = null
         myRecsListenerJob = null
         allRecsListenerJob = null
+        myBugsListenerJob = null
+        allBugsListenerJob = null
+        subscriptionListenerJob = null
         circleListenerJob = null
         cheersListenerJob = null
         activeCloudUid = null
@@ -1024,6 +1120,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _allStories.value = emptyList()
         _myRecommendations.value = emptyList()
         _allRecommendations.value = emptyList()
+        _myBugReports.value = emptyList()
+        _allBugReports.value = emptyList()
         _circleMembers.value = emptyList()
         _myCheers.value = emptyList()
         _circleError.value = null
@@ -1593,6 +1691,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val clean = userPrompt.trim()
         if (clean.isEmpty() || _aiBusy.value) return
         viewModelScope.launch {
+            val currentEnt = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+            if (currentEnt.aiCredits <= 0) {
+                triggerSubscriptionPrompt(
+                    "You used all your AI credits! Upgrade to Smilesleep Pro (100 credits/month) or watch 5 ads for 1 month free.",
+                )
+                return@launch
+            }
             _aiBusy.value = true
             _aiError.value = null
             repo.insertAiMessage(AiChatMessageEntity(role = "user", content = clean))
@@ -1616,6 +1721,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         actionSummary = actionSummary,
                     ),
                 )
+                val latestEnt = repo.preferencesFlow.first().toEntitlement()
+                val updatedEnt = latestEnt.copy(aiCredits = (latestEnt.aiCredits - 1).coerceAtLeast(0))
+                repo.saveLocalEntitlement(updatedEnt)
+                if (Firebase.auth.currentUser != null) {
+                    repo.syncEntitlementToCloud(updatedEnt)
+                }
             }.onFailure { err ->
                 val msg = err.message ?: "Something went wrong reaching Smilesleep AI."
                 _aiError.value = msg
@@ -2099,6 +2210,237 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             putExtra(AlarmScheduler.EXTRA_VIBRATE, prefsNow.prayerVibrate)
         }
         androidx.core.content.ContextCompat.startForegroundService(app, intent)
+    }
+
+    // --- Bug Reports ("Found a Bug?") ---
+    fun submitBugReport(
+        title: String,
+        category: String,
+        importance: String,
+        description: String,
+        recommendedSolution: String?,
+        screenshotBase64: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            onDone(false, "Please sign in with Google to submit a bug report.")
+            return
+        }
+        viewModelScope.launch {
+            val name = user.displayName?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")
+                ?: "Smilesleep Listener"
+            val res = repo.submitBugReport(
+                title = title,
+                category = category,
+                importance = importance,
+                description = description,
+                recommendedSolution = recommendedSolution,
+                screenshotBase64 = screenshotBase64,
+                submittedByName = name,
+            )
+            res.onSuccess {
+                showMessage("Bug report sent! Thank you for helping improve Smilesleep.")
+                onDone(true, "Report sent to Admin! You will be notified when it's approved.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not submit bug report.")
+            }
+        }
+    }
+
+    fun adminReviewBugReport(report: BugReport, newStatus: String, adminNote: String? = null) {
+        viewModelScope.launch {
+            val msg = adminNote?.trim()?.takeIf { it.isNotBlank() } ?: when (newStatus) {
+                "approved" -> "Thank you! We reviewed \"${report.title}\" and approved it for action."
+                "fixed" -> "Good news! The issue \"${report.title}\" has been resolved."
+                else -> "Thanks for your report. We've logged your feedback."
+            }
+            val res = repo.reviewBugReport(report.id, newStatus, msg)
+            res.onSuccess {
+                showMessage(
+                    if (newStatus == "approved" || newStatus == "fixed") {
+                        "Updated \"${report.title}\" & notified ${report.submittedByName}"
+                    } else {
+                        "Closed \"${report.title}\""
+                    },
+                )
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not update bug report.")
+            }
+        }
+    }
+
+    fun adminDeleteBugReport(report: BugReport) {
+        viewModelScope.launch {
+            val res = repo.deleteBugReport(report.id)
+            res.onSuccess { showMessage("Deleted bug report \"${report.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete report.") }
+        }
+    }
+
+    // --- Subscription, Monthly AI Credits & Rewarded Ad Unlock ---
+    fun triggerSubscriptionPrompt(reason: String? = null) {
+        _subscriptionPromptReason.value = reason
+        _showSubscriptionSheet.value = true
+    }
+
+    fun dismissSubscriptionSheet() {
+        _showSubscriptionSheet.value = false
+        _subscriptionPromptReason.value = null
+    }
+
+    fun setPreferredCountry(countryCode: String) {
+        viewModelScope.launch {
+            val cur = repo.preferencesFlow.first().toEntitlement()
+            val updated = cur.copy(countryCode = countryCode.trim().uppercase())
+            repo.saveLocalEntitlement(updated)
+            if (Firebase.auth.currentUser != null) {
+                repo.syncEntitlementToCloud(updated)
+            }
+        }
+    }
+
+    fun recordRewardedAdWatched() {
+        viewModelScope.launch {
+            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+            val nextCount = cur.adsWatched + 1
+            val now = System.currentTimeMillis()
+            if (nextCount >= ADS_REQUIRED_FOR_PRO_MONTH) {
+                val newExpiry = now + MONTH_MILLIS
+                val nextReset = now + MONTH_MILLIS
+                val upgraded = cur.copy(
+                    planType = "ad_monthly",
+                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    proExpiresAtMs = newExpiry,
+                    creditsResetAtMs = nextReset,
+                    adsWatched = 0,
+                    paymentMethod = "5 Rewarded Ads (30 Days)",
+                )
+                repo.saveLocalEntitlement(upgraded)
+                if (Firebase.auth.currentUser != null) {
+                    repo.syncEntitlementToCloud(upgraded)
+                }
+                repo.insertNotification(
+                    AppNotificationEntity(
+                        title = "1 Month Pro Unlocked!",
+                        body = "You watched 5 ads and unlocked Smilesleep Pro for 30 days: 100 AI credits + unlimited alarms. (Renews monthly, not lifetime.)",
+                        type = "PRO_UNLOCKED",
+                        targetScreen = NotificationTarget.SUBSCRIPTION.name,
+                    ),
+                )
+                showMessage("Unlocked 1 Month Pro! 100 AI credits + unlimited alarms ready.")
+            } else {
+                val updated = cur.copy(adsWatched = nextCount)
+                repo.saveLocalEntitlement(updated)
+                if (Firebase.auth.currentUser != null) {
+                    repo.syncEntitlementToCloud(updated)
+                }
+                showMessage("Ad $nextCount/$ADS_REQUIRED_FOR_PRO_MONTH watched! ${ADS_REQUIRED_FOR_PRO_MONTH - nextCount} left for 1 Month Pro.")
+            }
+        }
+    }
+
+    fun activateSubscriptionPlan(planType: String, paymentMethod: String, countryCode: String) {
+        viewModelScope.launch {
+            val cur = repo.preferencesFlow.first().toEntitlement()
+            val now = System.currentTimeMillis()
+            val pricing = SubscriptionPricingHelper.pricingFor(countryCode)
+            val updated = if (planType == "lifetime") {
+                cur.copy(
+                    planType = "lifetime",
+                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    proExpiresAtMs = 0L,
+                    creditsResetAtMs = now + MONTH_MILLIS,
+                    adsWatched = 0,
+                    paymentMethod = paymentMethod,
+                    countryCode = pricing.countryCode,
+                )
+            } else {
+                cur.copy(
+                    planType = "monthly",
+                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    proExpiresAtMs = now + MONTH_MILLIS,
+                    creditsResetAtMs = now + MONTH_MILLIS,
+                    adsWatched = 0,
+                    paymentMethod = paymentMethod,
+                    countryCode = pricing.countryCode,
+                )
+            }
+            repo.saveLocalEntitlement(updated)
+            if (Firebase.auth.currentUser != null) {
+                repo.syncEntitlementToCloud(updated)
+            }
+            val label = if (planType == "lifetime") "Smilesleep Pro Lifetime (${pricing.lifetimeShort})" else "Monthly Pro (${pricing.monthlyShort})"
+            repo.insertNotification(
+                AppNotificationEntity(
+                    title = "$label Active!",
+                    body = "Enjoy 100 AI credits/month (renewed every 30 days) and unlimited wake-up alarms via $paymentMethod.",
+                    type = "PRO_UNLOCKED",
+                    targetScreen = NotificationTarget.SUBSCRIPTION.name,
+                ),
+            )
+            showMessage("$label activated! 100 AI credits & unlimited alarms unlocked.")
+        }
+    }
+
+    private fun mergeLocalAndCloudEntitlement(local: UserEntitlement, cloud: UserEntitlement): UserEntitlement {
+        val now = System.currentTimeMillis()
+        val chosen = when {
+            cloud.isLifetime() -> cloud
+            local.isLifetime() -> local
+            cloud.isProActive(now) && !local.isProActive(now) -> cloud
+            local.isProActive(now) && !cloud.isProActive(now) -> local
+            cloud.proExpiresAtMs > local.proExpiresAtMs -> cloud
+            local.proExpiresAtMs > cloud.proExpiresAtMs -> local
+            cloud.adsWatched > local.adsWatched -> cloud
+            else -> cloud.copy(
+                countryCode = cloud.countryCode.ifBlank { local.countryCode },
+                aiCredits = minOf(cloud.aiCredits, local.aiCredits),
+            )
+        }
+        return chosen.copy(countryCode = chosen.countryCode.ifBlank { local.countryCode })
+    }
+
+    private suspend fun normalizeAndPersistEntitlement(ent: UserEntitlement, syncCloud: Boolean): UserEntitlement {
+        val now = System.currentTimeMillis()
+        var current = ent
+        if (current.countryCode.isBlank()) {
+            current = current.copy(countryCode = SubscriptionPricingHelper.detectCountryCode(app))
+        }
+        // Expire non-lifetime Pro plans cleanly when 30 days finish
+        if ((current.planType == "monthly" || current.planType == "ad_monthly") &&
+            current.proExpiresAtMs > 0L && current.proExpiresAtMs <= now
+        ) {
+            current = current.copy(
+                planType = "free",
+                proExpiresAtMs = 0L,
+                aiCredits = current.aiCredits.coerceAtMost(FREE_AI_CREDITS),
+                creditsResetAtMs = now + MONTH_MILLIS,
+            )
+        }
+        // Renew 100 monthly AI credits automatically every 30 days for active Pro plans
+        if (current.isProActive(now)) {
+            if (current.creditsResetAtMs <= 0L) {
+                current = current.copy(creditsResetAtMs = now + MONTH_MILLIS)
+            } else if (now >= current.creditsResetAtMs) {
+                current = current.copy(
+                    aiCredits = PRO_MONTHLY_AI_CREDITS,
+                    creditsResetAtMs = now + MONTH_MILLIS,
+                )
+            }
+        } else if (current.creditsResetAtMs <= 0L) {
+            current = current.copy(creditsResetAtMs = now + MONTH_MILLIS)
+        }
+        if (current != ent) {
+            repo.saveLocalEntitlement(current)
+            if (syncCloud && Firebase.auth.currentUser != null) {
+                repo.syncEntitlementToCloud(current)
+            }
+        } else if (syncCloud && Firebase.auth.currentUser != null) {
+            repo.syncEntitlementToCloud(current)
+        }
+        return current
     }
 
     override fun onCleared() {

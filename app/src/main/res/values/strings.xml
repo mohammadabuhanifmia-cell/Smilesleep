@@ -36,4 +36,8 @@
     <string name="cd_add_alarm">Create new alarm</string>
     <string name="cd_favorite">Toggle favorite</string>
     <string name="cd_more_options">More options</string>
+
+    <!-- Google AdMob Live Production IDs for Smilesleep (Pro 1 Month Reward) -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-2942046694581159~5910708626</string>
+    <string name="admob_rewarded_ad_unit_id" translatable="false">ca-app-pub-2942046694581159/4994725544</string>
 </resources>

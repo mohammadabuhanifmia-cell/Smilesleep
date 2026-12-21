@@ -113,6 +113,9 @@ fun SmilesleepAiScreen(
     tasks: List<ScheduledAiTaskEntity>,
     isBusy: Boolean,
     isConfigured: Boolean,
+    aiCredits: Int = 50,
+    isProActive: Boolean = false,
+    onOpenSubscription: () -> Unit = {},
     onSendMessage: (String) -> Unit,
     onClearChat: () -> Unit,
     onCancelTask: (ScheduledAiTaskEntity) -> Unit,
@@ -209,7 +212,41 @@ fun SmilesleepAiScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (aiCredits <= 5) Color(0xFFE85D75) else Color.Black.copy(alpha = 0.4f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onOpenSubscription() }
+                                .testTag("ai_credits_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "AI credits",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (isProActive) "$aiCredits Pro" else "$aiCredits credits",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
                         if (activeTab == 0 && messages.isNotEmpty()) {
                             Surface(
                                 shape = CircleShape,
@@ -316,6 +353,24 @@ fun SmilesleepAiScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (aiCredits <= 5) smile.coralSoft else smile.blueSoft,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onOpenSubscription() },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                            Text(
+                                text = "$aiCredits cr",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (aiCredits <= 5) smile.coralIcon else primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     if (activeTab == 0 && messages.isNotEmpty()) {
                         IconButton(onClick = { showClearDialog = true }) {
                             Icon(

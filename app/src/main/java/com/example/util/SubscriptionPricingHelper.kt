@@ -1,0 +1,225 @@
+package com.example.util
+
+import android.content.Context
+import android.telephony.TelephonyManager
+import java.util.Locale
+import java.util.TimeZone
+
+data class PaymentBadgeSpec(
+    val id: String,
+    val label: String,
+    val bgHex: Long,
+    val fgHex: Long,
+)
+
+data class CountryPricing(
+    val countryCode: String,
+    val countryName: String,
+    val flagEmoji: String,
+    val currencySymbol: String,
+    val monthlyShort: String,
+    val monthlyFullLabel: String,
+    val lifetimeShort: String,
+    val lifetimeFullLabel: String,
+    val monthlyPromoTag: String,
+    val lifetimePromoTag: String,
+    val acceptedBadges: List<PaymentBadgeSpec>,
+    val checkoutMethods: List<String>,
+)
+
+object SubscriptionPricingHelper {
+    private val BADGE_BKASH = PaymentBadgeSpec("bkash", "bKash", 0xFFE2136E, 0xFFFFFFFF)
+    private val BADGE_NAGAD = PaymentBadgeSpec("nagad", "Nagad", 0xFFF6921E, 0xFFFFFFFF)
+    private val BADGE_ROCKET = PaymentBadgeSpec("rocket", "Rocket", 0xFF8C3494, 0xFFFFFFFF)
+    private val BADGE_UPI = PaymentBadgeSpec("upi", "UPI", 0xFF097939, 0xFFFFFFFF)
+    private val BADGE_EASYPAISA = PaymentBadgeSpec("easypaisa", "Easypaisa", 0xFF00A859, 0xFFFFFFFF)
+    private val BADGE_MADA = PaymentBadgeSpec("mada", "mada", 0xFF0085CA, 0xFFFFFFFF)
+    private val BADGE_GOPAY = PaymentBadgeSpec("gopay", "GoPay", 0xFF00AED6, 0xFFFFFFFF)
+    private val BADGE_VISA = PaymentBadgeSpec("visa", "VISA", 0xFF1A1F71, 0xFFFFFFFF)
+    private val BADGE_MC = PaymentBadgeSpec("mc", "Mastercard", 0xFFEB001B, 0xFFFFFFFF)
+    private val BADGE_AMEX = PaymentBadgeSpec("amex", "AMEX", 0xFF2E77BC, 0xFFFFFFFF)
+    private val BADGE_GPAY = PaymentBadgeSpec("gpay", "G Pay", 0xFF4285F4, 0xFFFFFFFF)
+
+    val SUPPORTED_COUNTRIES: List<CountryPricing> = listOf(
+        CountryPricing(
+            countryCode = "BD",
+            countryName = "Bangladesh",
+            flagEmoji = "🇧🇩",
+            currencySymbol = "৳",
+            monthlyShort = "৳100",
+            monthlyFullLabel = "৳100 / month",
+            lifetimeShort = "৳450",
+            lifetimeFullLabel = "৳450 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 62%",
+            acceptedBadges = listOf(BADGE_BKASH, BADGE_NAGAD, BADGE_ROCKET, BADGE_VISA, BADGE_MC, BADGE_GPAY),
+            checkoutMethods = listOf("bKash", "Nagad", "Rocket", "Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "IN",
+            countryName = "India",
+            flagEmoji = "🇮🇳",
+            currencySymbol = "₹",
+            monthlyShort = "₹79",
+            monthlyFullLabel = "₹79 / month",
+            lifetimeShort = "₹399",
+            lifetimeFullLabel = "₹399 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 58%",
+            acceptedBadges = listOf(BADGE_UPI, BADGE_GPAY, BADGE_VISA, BADGE_MC),
+            checkoutMethods = listOf("UPI / PhonePe", "Google Pay", "Credit / Debit Card"),
+        ),
+        CountryPricing(
+            countryCode = "PK",
+            countryName = "Pakistan",
+            flagEmoji = "🇵🇰",
+            currencySymbol = "Rs ",
+            monthlyShort = "Rs 290",
+            monthlyFullLabel = "Rs 290 / month",
+            lifetimeShort = "Rs 1,290",
+            lifetimeFullLabel = "Rs 1,290 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 63%",
+            acceptedBadges = listOf(BADGE_EASYPAISA, BADGE_VISA, BADGE_MC, BADGE_GPAY),
+            checkoutMethods = listOf("Easypaisa / JazzCash", "Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "SA",
+            countryName = "Saudi Arabia",
+            flagEmoji = "🇸🇦",
+            currencySymbol = "SAR ",
+            monthlyShort = "SAR 5",
+            monthlyFullLabel = "SAR 5 / month",
+            lifetimeShort = "SAR 25",
+            lifetimeFullLabel = "SAR 25 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 58%",
+            acceptedBadges = listOf(BADGE_MADA, BADGE_VISA, BADGE_MC, BADGE_GPAY),
+            checkoutMethods = listOf("mada Card", "Visa / Mastercard", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "AE",
+            countryName = "UAE",
+            flagEmoji = "🇦🇪",
+            currencySymbol = "AED ",
+            monthlyShort = "AED 5",
+            monthlyFullLabel = "AED 5 / month",
+            lifetimeShort = "AED 25",
+            lifetimeFullLabel = "AED 25 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 58%",
+            acceptedBadges = listOf(BADGE_VISA, BADGE_MC, BADGE_AMEX, BADGE_GPAY),
+            checkoutMethods = listOf("Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "ID",
+            countryName = "Indonesia",
+            flagEmoji = "🇮🇩",
+            currencySymbol = "Rp ",
+            monthlyShort = "Rp 19k",
+            monthlyFullLabel = "Rp 19.000 / month",
+            lifetimeShort = "Rp 79k",
+            lifetimeFullLabel = "Rp 79.000 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 65%",
+            acceptedBadges = listOf(BADGE_GOPAY, BADGE_VISA, BADGE_MC, BADGE_GPAY),
+            checkoutMethods = listOf("GoPay / Dana", "Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "MY",
+            countryName = "Malaysia",
+            flagEmoji = "🇲🇾",
+            currencySymbol = "RM ",
+            monthlyShort = "RM 5",
+            monthlyFullLabel = "RM 5 / month",
+            lifetimeShort = "RM 24",
+            lifetimeFullLabel = "RM 24 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 60%",
+            acceptedBadges = listOf(BADGE_VISA, BADGE_MC, BADGE_GPAY),
+            checkoutMethods = listOf("Credit / Debit Card", "Touch 'n Go / FPX", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "GB",
+            countryName = "United Kingdom",
+            flagEmoji = "🇬🇧",
+            currencySymbol = "£",
+            monthlyShort = "£1.29",
+            monthlyFullLabel = "£1.29 / month",
+            lifetimeShort = "£5.99",
+            lifetimeFullLabel = "£5.99 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 61%",
+            acceptedBadges = listOf(BADGE_VISA, BADGE_MC, BADGE_AMEX, BADGE_GPAY),
+            checkoutMethods = listOf("Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "EU",
+            countryName = "Europe",
+            flagEmoji = "🇪🇺",
+            currencySymbol = "€",
+            monthlyShort = "€1.39",
+            monthlyFullLabel = "€1.39 / month",
+            lifetimeShort = "€6.49",
+            lifetimeFullLabel = "€6.49 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 61%",
+            acceptedBadges = listOf(BADGE_VISA, BADGE_MC, BADGE_AMEX, BADGE_GPAY),
+            checkoutMethods = listOf("Credit / Debit Card", "Google Pay"),
+        ),
+        CountryPricing(
+            countryCode = "US",
+            countryName = "United States",
+            flagEmoji = "🇺🇸",
+            currencySymbol = "$",
+            monthlyShort = "$1.49",
+            monthlyFullLabel = "$1.49 / month",
+            lifetimeShort = "$6.99",
+            lifetimeFullLabel = "$6.99 One-Time",
+            monthlyPromoTag = "100 AI Credits/mo",
+            lifetimePromoTag = "Best Value • Save 61%",
+            acceptedBadges = listOf(BADGE_VISA, BADGE_MC, BADGE_AMEX, BADGE_GPAY),
+            checkoutMethods = listOf("Credit / Debit Card", "Google Pay"),
+        ),
+    )
+
+    private val EURO_CODES = setOf(
+        "DE", "FR", "IT", "ES", "NL", "BE", "AT", "PT", "IE", "FI", "GR", "SK", "SI", "EE", "LV", "LT", "LU", "MT", "CY", "HR",
+    )
+
+    fun detectCountryCode(context: Context): String {
+        val tm = runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }.getOrNull()
+        val netIso = tm?.networkCountryIso?.trim()?.uppercase(Locale.US)?.takeIf { it.length == 2 }
+        val simIso = tm?.simCountryIso?.trim()?.uppercase(Locale.US)?.takeIf { it.length == 2 }
+        val localeIso = Locale.getDefault().country.trim().uppercase(Locale.US).takeIf { it.length == 2 }
+        val tzId = TimeZone.getDefault().id
+        val tzIso = when (tzId) {
+            "Asia/Dhaka", "Asia/Dacca" -> "BD"
+            "Asia/Kolkata", "Asia/Calcutta" -> "IN"
+            "Asia/Karachi" -> "PK"
+            "Asia/Riyadh" -> "SA"
+            "Asia/Dubai" -> "AE"
+            "Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura" -> "ID"
+            "Asia/Kuala_Lumpur", "Asia/Kuching" -> "MY"
+            "Europe/London" -> "GB"
+            else -> if (tzId.startsWith("Europe/")) "EU" else null
+        }
+
+        val raw = netIso ?: simIso ?: tzIso ?: localeIso ?: "US"
+        return when {
+            raw in EURO_CODES -> "EU"
+            SUPPORTED_COUNTRIES.any { it.countryCode == raw } -> raw
+            tzIso != null -> tzIso
+            else -> "US"
+        }
+    }
+
+    fun pricingFor(countryCode: String?): CountryPricing {
+        val code = countryCode?.trim()?.uppercase(Locale.US).orEmpty()
+        return when {
+            code in EURO_CODES -> SUPPORTED_COUNTRIES.first { it.countryCode == "EU" }
+            else -> SUPPORTED_COUNTRIES.firstOrNull { it.countryCode == code }
+                ?: SUPPORTED_COUNTRIES.first { it.countryCode == "US" }
+        }
+    }
+}

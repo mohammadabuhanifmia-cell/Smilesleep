@@ -46,15 +46,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ads.RewardedAdManager
 import com.example.ui.SmilesleepViewModel
 import com.example.ui.components.AddAudioSheet
 import com.example.ui.components.AppDestination
 import com.example.ui.components.BedsideClockScreen
 import com.example.ui.components.BreathingCoachSheet
+import com.example.ui.components.BugReportSheet
 import com.example.ui.components.PermissionsSheet
 import com.example.ui.components.PersistentMiniPlayer
 import com.example.ui.components.SmilesleepBottomBar
 import com.example.ui.components.SmilesleepNavRail
+import com.example.ui.components.SubscriptionSheet
 import com.example.ui.components.TimerLoopSheet
 import com.example.ui.components.TopNavSpotlightOverlay
 import androidx.compose.ui.geometry.Rect
@@ -292,6 +295,11 @@ private fun SmilesleepMainApp(
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val myRecommendations by vm.myRecommendations.collectAsStateWithLifecycle()
     val allRecommendations by vm.allRecommendations.collectAsStateWithLifecycle()
+    val myBugReports by vm.myBugReports.collectAsStateWithLifecycle()
+    val allBugReports by vm.allBugReports.collectAsStateWithLifecycle()
+    val entitlement by vm.entitlement.collectAsStateWithLifecycle()
+    val showSubscriptionSheet by vm.showSubscriptionSheet.collectAsStateWithLifecycle()
+    val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
     val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
@@ -314,6 +322,7 @@ private fun SmilesleepMainApp(
     var showPermissionsSheet by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
     var showAddAudioSheet by remember { mutableStateOf(false) }
+    var showBugReportSheet by remember { mutableStateOf(false) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showBreathingSheet by remember { mutableStateOf(false) }
     var showBedsideClock by remember { mutableStateOf(false) }
@@ -330,6 +339,10 @@ private fun SmilesleepMainApp(
     var showSplash by remember { mutableStateOf(showSplashInitially) }
     var navButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var openNavMenuTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        RewardedAdManager.ensureInitialized(context)
+    }
 
     // Keep system media volume indicator accurate while playing
     LaunchedEffect(playback.isPlaying) {
@@ -365,6 +378,11 @@ private fun SmilesleepMainApp(
                     currentTab = AppDestination.EXPLORE
                     exploreSection = 0
                 }
+                NotificationTarget.BUG_REPORT -> {
+                    currentTab = AppDestination.SETTINGS
+                    showBugReportSheet = true
+                }
+                NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
                 NotificationTarget.COMMUNITY -> showSleepCircle = true
                 NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
@@ -533,6 +551,11 @@ private fun SmilesleepMainApp(
                                 permissions = permissions,
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
+                                alarms = alarms,
+                                exploreTracks = exploreState.tracks,
+                                stories = allStories,
+                                isProActive = entitlement.isProActive(),
+                                isSignedIn = currentUser != null,
                                 tracks = tracks,
                                 recentLogs = sleepLogs,
                                 searchQuery = searchQuery,
@@ -559,6 +582,20 @@ private fun SmilesleepMainApp(
                                     currentTab = AppDestination.EXPLORE
                                     exploreSection = 1
                                 },
+                                onOpenExploreTab = {
+                                    currentTab = AppDestination.EXPLORE
+                                    exploreSection = 0
+                                },
+                                onPlayExploreTrack = { cloudTrack ->
+                                    vm.playExploreTrack(cloudTrack)
+                                    showNowPlaying = true
+                                },
+                                onOpenStory = { story ->
+                                    activeReaderStory = story
+                                    vm.recordStoryReadXp(story)
+                                },
+                                onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                                onSignInClick = onSignInClick,
                                 onOpenPrayerAdhan = { showPrayerAdhan = true },
                                 circleMemberCount = circleMembers.size,
                                 myCircleRank = myCircleRank,
@@ -671,6 +708,12 @@ private fun SmilesleepMainApp(
                                 exactAlarmGranted = permissions.exactAlarmGranted,
                                 notificationsGranted = permissions.notificationsGranted,
                                 availableRingtones = ringtones,
+                                isProActive = entitlement.isProActive(),
+                                onOpenSubscription = {
+                                    vm.triggerSubscriptionPrompt(
+                                        "Free plan allows up to 2 wake-up alarms. Upgrade to Smilesleep Pro or watch 5 ads for unlimited alarms!",
+                                    )
+                                },
                                 onRequestExactAlarm = requestExactAlarm,
                                 onRequestNotifications = requestNotifications,
                                 onSaveAlarm = vm::saveAlarm,
@@ -688,6 +731,9 @@ private fun SmilesleepMainApp(
                                 userEmail = currentUser?.email,
                                 isSignedIn = currentUser != null,
                                 isAdminUser = isAdminUser,
+                                entitlement = entitlement,
+                                onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                                onOpenBugReport = { showBugReportSheet = true },
                                 onSignInClick = onSignInClick,
                                 onSignOut = {
                                     scope.launch {
@@ -841,6 +887,11 @@ private fun SmilesleepMainApp(
                                 currentTab = AppDestination.EXPLORE
                                 exploreSection = 0
                             }
+                            NotificationTarget.BUG_REPORT -> {
+                                currentTab = AppDestination.SETTINGS
+                                showBugReportSheet = true
+                            }
+                            NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
                             NotificationTarget.COMMUNITY -> showSleepCircle = true
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
@@ -892,6 +943,9 @@ private fun SmilesleepMainApp(
                     tasks = aiTasks,
                     isBusy = aiBusy,
                     isConfigured = vm.isAiConfigured,
+                    aiCredits = entitlement.aiCredits,
+                    isProActive = entitlement.isProActive(),
+                    onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                     onSendMessage = vm::sendAiMessage,
                     onClearChat = vm::clearAiChat,
                     onCancelTask = vm::cancelAiTask,
@@ -970,6 +1024,7 @@ private fun SmilesleepMainApp(
                     exploreState = exploreState,
                     cloudStories = cloudStories,
                     allRecommendations = allRecommendations,
+                    allBugReports = allBugReports,
                     adminUploadState = adminUploadState,
                     adminStoryState = adminStoryState,
                     ytState = ytState,
@@ -987,6 +1042,8 @@ private fun SmilesleepMainApp(
                     onApproveRecommendation = vm::adminApproveRecommendation,
                     onDeclineRecommendation = vm::adminDeclineRecommendation,
                     onDeleteRecommendation = vm::adminDeleteRecommendation,
+                    onReviewBugReport = { report, status -> vm.adminReviewBugReport(report, status) },
+                    onDeleteBugReport = vm::adminDeleteBugReport,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
                     onDismiss = { showAdmin = false },
@@ -1082,7 +1139,30 @@ private fun SmilesleepMainApp(
                 onSaveYouTube = vm::saveYouTubeBookmark,
                 onClearYouTube = vm::clearYouTubePreview,
                 onStreamDirectUrl = vm::addStreamAudio,
-                onDownloadDirectUrl = { url, title, thumb -> vm.downloadDirectAudio(url, title, thumb) },
+            onDownloadDirectUrl = { url, title, thumb -> vm.downloadDirectAudio(url, title, thumb) },
+            )
+        }
+
+        if (showBugReportSheet) {
+            BugReportSheet(
+                isSignedIn = currentUser != null,
+                myReports = myBugReports,
+                onSignInClick = onSignInClick,
+                onSubmitBugReport = vm::submitBugReport,
+                onDismiss = { showBugReportSheet = false },
+            )
+        }
+
+        if (showSubscriptionSheet) {
+            SubscriptionSheet(
+                entitlement = entitlement,
+                promptReason = subscriptionPromptReason,
+                onSelectCountry = vm::setPreferredCountry,
+                onBeforeShowAd = { if (playback.isPlaying) vm.togglePlayPause() },
+                onWatchRewardedAdSuccess = vm::recordRewardedAdWatched,
+                onActivatePaidPlan = vm::activateSubscriptionPlan,
+                onStatusMessage = vm::showMessage,
+                onDismiss = vm::dismissSubscriptionSheet,
             )
         }
     }

@@ -26,13 +26,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -69,7 +72,10 @@ import com.example.alarm.AlarmScheduler
 import com.example.audio.PlaybackSnapshot
 import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
+import com.example.data.CloudExploreTrack
+import com.example.data.FREE_MAX_ALARMS
 import com.example.data.SleepSessionLogEntity
+import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
 import com.example.ui.components.PillSearchBar
@@ -89,15 +95,6 @@ private data class HeroSlide(
     val action: () -> Unit,
 )
 
-private data class QuickCardItem(
-    val label: String,
-    val sub: String,
-    val icon: ImageVector,
-    val tintBg: Color,
-    val tintFg: Color,
-    val onClick: () -> Unit,
-)
-
 @Composable
 fun HomeScreen(
     playback: PlaybackSnapshot,
@@ -105,6 +102,11 @@ fun HomeScreen(
     permissions: PermissionStatusSummary,
     unreadNotificationCount: Int,
     nextAlarm: AlarmEntity?,
+    alarms: List<AlarmEntity> = emptyList(),
+    exploreTracks: List<CloudExploreTrack> = emptyList(),
+    stories: List<SleepStory> = emptyList(),
+    isProActive: Boolean = false,
+    isSignedIn: Boolean = false,
     tracks: List<TrackEntity>,
     recentLogs: List<SleepSessionLogEntity>,
     searchQuery: String,
@@ -122,6 +124,11 @@ fun HomeScreen(
     onOpenAiAssistant: () -> Unit = {},
     onOpenCommunity: () -> Unit = {},
     onOpenNightlyReads: () -> Unit = {},
+    onOpenExploreTab: () -> Unit = {},
+    onPlayExploreTrack: (CloudExploreTrack) -> Unit = {},
+    onOpenStory: (SleepStory) -> Unit = {},
+    onOpenSubscription: () -> Unit = {},
+    onSignInClick: () -> Unit = {},
     onOpenPrayerAdhan: () -> Unit = {},
     circleMemberCount: Int = 0,
     myCircleRank: Int = 0,
@@ -183,68 +190,6 @@ fun HomeScreen(
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val quickCards = remember(smile.isNight, preferences.themeMode, primaryColor) {
-        listOf(
-            QuickCardItem(
-                label = "Breathing",
-                sub = "4-7-8 calm",
-                icon = Icons.Rounded.Bedtime,
-                tintBg = smile.successSoft,
-                tintFg = smile.successIcon,
-                onClick = onOpenBreathing,
-            ),
-            QuickCardItem(
-                label = "Dim Clock",
-                sub = "Nightstand",
-                icon = Icons.Rounded.DarkMode,
-                tintBg = smile.infoBg,
-                tintFg = smile.infoBadge,
-                onClick = onOpenBedsideClock,
-            ),
-            QuickCardItem(
-                label = "Soft Rain",
-                sub = "Start offline",
-                icon = Icons.Rounded.Water,
-                tintBg = smile.blueSoft,
-                tintFg = primaryColor,
-                onClick = { onQuickStartAmbient("rain", 0.68f) },
-            ),
-            QuickCardItem(
-                label = "Brown Noise",
-                sub = "Deep blanket",
-                icon = Icons.Rounded.CloudQueue,
-                tintBg = smile.amberSoft,
-                tintFg = smile.amberIcon,
-                onClick = { onQuickStartAmbient("brown", 0.68f) },
-            ),
-            QuickCardItem(
-                label = "Import Audio",
-                sub = "From phone",
-                icon = Icons.Rounded.FileUpload,
-                tintBg = smile.blueSoft,
-                tintFg = primaryColor,
-                onClick = onGoToLibrary,
-            ),
-            QuickCardItem(
-                label = "YouTube Link",
-                sub = "Title & art",
-                icon = Icons.Rounded.Link,
-                tintBg = smile.coralSoft,
-                tintFg = smile.coralIcon,
-                onClick = onGoToLibrary,
-            ),
-            QuickCardItem(
-                label = if (smile.isNight) "Day Mode" else "Dim Night",
-                sub = "Switch look",
-                icon = Icons.Rounded.DarkMode,
-                tintBg = smile.infoBg,
-                tintFg = smile.infoBadge,
-                onClick = {
-                    onSelectTheme(if (smile.isNight) ThemeMode.LIGHT else ThemeMode.DIM_NIGHT)
-                },
-            ),
-        )
-    }
 
     Box(
         modifier = Modifier
@@ -486,145 +431,175 @@ fun HomeScreen(
                 }
             }
 
-            // Signature Elevated White Main Card (mirroring screenshot's Balance / Recharge Now card)
+            // 1. Explore Card — Latest Uploads
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .shadow(
-                            elevation = if (smile.isNight) 0.dp else 10.dp,
-                            shape = RoundedCornerShape(22.dp),
-                            ambientColor = Color(0x140E2A47),
-                            spotColor = Color(0x180E2A47),
-                        ),
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = if (smile.isNight) BorderStroke(1.dp, smile.divider) else null,
+                        .testTag("home_explore_card"),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                    ) {
-                        // Top Row: Sleep Timer / Active Audio metric on left + Royal-Blue Pill CTA on right
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onOpenTimerSheet() }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(smile.blueSoft),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = if (playback.isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Bedtime,
+                                        imageVector = Icons.Rounded.Explore,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
+                                        tint = primaryColor,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = if (playback.isTimerActive) "Timer Left" else "Sleep Session",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = "Explore • Latest Uploads",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = when {
-                                            playback.isTimerActive -> FormatUtils.formatTimerCountdown(playback.sleepTimerRemainingMs)
-                                            playback.isPlaying -> "Looping ∞"
-                                            else -> "${preferences.defaultTimerMinutes} min"
-                                        },
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                        text = if (exploreTracks.isNotEmpty()) "${exploreTracks.size} relaxing tracks ready" else "Fresh cloud audio for sleep",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
+                            Text(
+                                text = "See all",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = primaryColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenExploreTab() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
 
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Button(
-                                    onClick = onTogglePlayPause,
-                                    shape = RoundedCornerShape(30.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("home_primary_play_button"),
+                        if (!isSignedIn && exploreTracks.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.blueSoft.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSignInClick() },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Icon(
-                                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (playback.isPlaying) "Pause" else "Play Now",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        text = "Sign in with Google to stream latest Explore uploads",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor)
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                // Compact mode icon strip directly underneath CTA (mirrors screenshot payment badges strip)
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = smile.blueStrip,
+                            }
+                        } else if (exploreTracks.isEmpty()) {
+                            Text(
+                                text = "Open Explore to browse songs & community recommendations.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            exploreTracks.take(3).forEachIndexed { idx, cloudTrack ->
+                                val playable = remember(cloudTrack) { cloudTrack.toPlayableTrackEntity() }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onPlayExploreTrack(cloudTrack) }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(Icons.Rounded.Repeat, contentDescription = "Loop", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                        Icon(Icons.Rounded.Timer, contentDescription = "Timer", tint = smile.amberIcon, modifier = Modifier.size(14.dp))
-                                        Icon(Icons.Rounded.GraphicEq, contentDescription = "Ambient Mix", tint = smile.successIcon, modifier = Modifier.size(14.dp))
-                                        Icon(Icons.Rounded.Alarm, contentDescription = "Alarm", tint = smile.coralIcon, modifier = Modifier.size(14.dp))
+                                    com.example.ui.components.TrackArtworkThumb(
+                                        track = playable,
+                                        size = 46.dp,
+                                        cornerRadius = 12.dp,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = cloudTrack.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${cloudTrack.artist} • ${cloudTrack.category}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(smile.blueSoft),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play ${cloudTrack.title}",
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                if (idx < exploreTracks.take(3).lastIndex) {
+                                    HorizontalDivider(color = smile.divider)
                                 }
                             }
                         }
+                    }
+                }
+            }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = smile.divider, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Two-Column Mini Metric Row (mirrors screenshot's "0 MB >" and "0 Min >")
+            // 2. Wake-Up Alarms Card
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                val regularCount = remember(alarms) { alarms.count { !it.isOneShotSleepWake } }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onGoToAlarms() }
+                        .testTag("home_alarms_card"),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onGoToAlarms() }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                                    .testTag("home_alarm_metric"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(smile.coralSoft),
                                     contentAlignment = Alignment.Center,
@@ -633,325 +608,227 @@ fun HomeScreen(
                                         imageVector = Icons.Rounded.Alarm,
                                         contentDescription = null,
                                         tint = smile.coralIcon,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Wake-Up Alarms",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (nextAlarm != null) {
+                                            val nextMs = AlarmScheduler.computeNextTriggerMillis(nextAlarm)
+                                            "Next: ${FormatUtils.formatAlarmTime(nextAlarm.hour, nextAlarm.minute)} • ${FormatUtils.timeUntilMillisText(nextMs)}"
+                                        } else {
+                                            "No active wake-up alarm set"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isProActive) smile.blueSoft else smile.amberSoft,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onOpenSubscription() },
+                            ) {
                                 Text(
-                                    text = nextAlarm?.let { FormatUtils.formatAlarmTime(it.hour, it.minute) } ?: "No Alarm",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = if (isProActive) "Pro" else "$regularCount/$FREE_MAX_ALARMS Free",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isProActive) primaryColor else smile.amberIcon,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Open alarms",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
+                        }
 
-                            Row(
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.infoBg,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onOpenTimerSheet() }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                                    .testTag("home_loop_metric"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End,
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onGoToAlarms() },
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(smile.blueSoft),
-                                    contentAlignment = Alignment.Center,
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Repeat,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
+                                    Text(
+                                        text = "Manage Alarms",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = smile.infoText,
                                     )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = playback.loopMode.label,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Configure timer and loop",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Signature Pastel Callout Banner inside card (mirrors screenshot's rose "Your account has expired" alert strip)
-                        val showPermissionAlert = !permissions.allCriticalReady
-                        val bannerBg = if (showPermissionAlert) smile.alertBg else smile.infoBg
-                        val badgeBg = if (showPermissionAlert) smile.alertBadge else smile.infoBadge
-                        val textColor = if (showPermissionAlert) smile.alertText else smile.infoText
-                        val badgeLabel = when {
-                            showPermissionAlert -> "Permissions Needed"
-                            nextAlarm != null -> "Wake Alarm Armed"
-                            playback.isPlaying -> "Playing in Background"
-                            else -> "All Systems Ready"
-                        }
-                        val headline = when {
-                            showPermissionAlert -> "Keep audio & alarm reliable"
-                            nextAlarm != null -> "Wake up at ${FormatUtils.formatAlarmTime(nextAlarm.hour, nextAlarm.minute)}"
-                            playback.isPlaying -> playback.displayTitle
-                            else -> "Set a sleep timer for tonight"
-                        }
-                        val subline = when {
-                            showPermissionAlert -> permissions.headlineIssue ?: "Tap to grant required permissions"
-                            nextAlarm != null -> {
-                                val nextMs = AlarmScheduler.computeNextTriggerMillis(nextAlarm)
-                                "${FormatUtils.timeUntilMillisText(nextMs)} • ${nextAlarm.ringtoneTitle}"
-                            }
-                            playback.isPlaying -> "Safe to lock your phone screen now"
-                            else -> "Fade out gently • Auto-wake option included"
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    when {
-                                        showPermissionAlert -> onOpenPermissions()
-                                        nextAlarm != null -> onGoToAlarms()
-                                        else -> onOpenTimerSheet()
-                                    }
-                                }
-                                .testTag("home_status_banner"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = bannerBg,
-                        ) {
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.successSoft,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenPrayerAdhan() },
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = badgeBg,
-                                    ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Mosque, contentDescription = null, tint = smile.successIcon, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = badgeLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = Color.White,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            text = "Prayer Adhan",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = smile.successIcon,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = headline,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = textColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = subline,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = textColor.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = smile.successIcon, modifier = Modifier.size(18.dp))
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
                             }
                         }
                     }
                 }
             }
 
-            // Peeking Horizontal Quick-Cards Row (mirrors screenshot's "Not a Star Yet?" / "GP Points" row)
+            // 3. Nightly Reads Card
             item {
-                Spacer(modifier = Modifier.height(16.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("home_nightly_card"),
                 ) {
-                    items(quickCards) { item ->
-                        Surface(
-                            modifier = Modifier
-                                .shadow(
-                                    elevation = if (smile.isNight) 0.dp else 4.dp,
-                                    shape = RoundedCornerShape(18.dp),
-                                    ambientColor = Color(0x100E2A47),
-                                )
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { item.onClick() },
-                            shape = RoundedCornerShape(18.dp),
-                            color = smile.cardSurface,
-                            border = if (smile.isNight) BorderStroke(1.dp, smile.divider) else null,
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(item.tintBg),
+                                        .background(smile.amberSoft),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(item.icon, contentDescription = null, tint = item.tintFg, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoStories,
+                                        contentDescription = null,
+                                        tint = smile.amberIcon,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        text = "Nightly Reads",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = item.sub,
+                                        text = if (stories.isNotEmpty()) "${stories.size} calm bedtime guides" else "Calm articles & bedtime rituals",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
+                            Text(
+                                text = "Read all",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = primaryColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenNightlyReads() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
                         }
-                    }
-                }
-            }
 
-            // Compact Recent Sleep Sessions & Built-in Templates Preview
-            item {
-                Spacer(modifier = Modifier.height(22.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Built-in Sleep Sounds",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "Mix all",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onGoToSounds() }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(AmbientTemplates.all) { tpl ->
-                        val active = playback.activeAmbientLevels.containsKey(tpl.id) && playback.isAmbientPlaying
-                        Surface(
-                            modifier = Modifier
-                                .width(142.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onQuickStartAmbient(tpl.id, tpl.defaultLevel) },
-                            shape = RoundedCornerShape(18.dp),
-                            color = smile.cardSurface,
-                            border = BorderStroke(
-                                width = if (active) 2.dp else 1.dp,
-                                color = if (active) MaterialTheme.colorScheme.primary else smile.divider,
-                            ),
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(if (smile.isNight) tpl.softBgColorNight else tpl.softBgColor),
-                                    contentAlignment = Alignment.Center,
+                        if (stories.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.mutedPill.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenNightlyReads() },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Icon(
-                                        imageVector = ambientIconFor(tpl.id),
-                                        contentDescription = null,
-                                        tint = if (smile.isNight) tpl.accentColorNight else tpl.accentColor,
-                                        modifier = Modifier.size(21.dp),
+                                    Text(
+                                        text = "Explore soothing evening articles & sleep science",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor)
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = tpl.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = if (active) "Playing now" else tpl.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
-                        }
-                    }
-                }
-            }
-
-            if (recentLogs.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Text(
-                        text = "Recent Sleep Sessions",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = smile.cardSurface,
-                        border = BorderStroke(1.dp, smile.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                    ) {
-                        Column {
-                            recentLogs.take(3).forEachIndexed { index, log ->
+                        } else {
+                            stories.take(3).forEachIndexed { idx, story ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenStory(story) }
+                                        .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(log.sourceSummary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${log.durationMinutes} min", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${story.category} • ${story.readMinutes} min read",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = primaryColor,
+                                        )
+                                        Text(
+                                            text = story.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (story.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = story.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Read ${story.title}",
+                                        tint = primaryColor,
+                                    )
                                 }
-                                if (index < recentLogs.take(3).lastIndex) {
+                                if (idx < stories.take(3).lastIndex) {
                                     HorizontalDivider(color = smile.divider)
                                 }
                             }

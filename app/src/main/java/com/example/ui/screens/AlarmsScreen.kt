@@ -69,12 +69,16 @@ import com.example.ui.RingtoneOption
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 
+import com.example.data.FREE_MAX_ALARMS
+
 @Composable
 fun AlarmsScreen(
     alarms: List<AlarmEntity>,
     exactAlarmGranted: Boolean,
     notificationsGranted: Boolean,
     availableRingtones: List<RingtoneOption>,
+    isProActive: Boolean = false,
+    onOpenSubscription: () -> Unit = {},
     onRequestExactAlarm: () -> Unit,
     onRequestNotifications: () -> Unit,
     onSaveAlarm: (AlarmEntity) -> Unit,
@@ -99,17 +103,43 @@ fun AlarmsScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 140.dp),
         ) {
             item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text(
-                        text = "Wake-Up Alarms",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "Wake gently after sleep with custom ringtones",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val regularCount = remember(alarms) { alarms.count { !it.isOneShotSleepWake } }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Wake-Up Alarms",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "Wake gently after sleep with custom ringtones",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isProActive) smile.blueSoft else smile.amberSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onOpenSubscription() }
+                            .testTag("alarms_tier_pill"),
+                    ) {
+                        Text(
+                            text = if (isProActive) "Pro • Unlimited" else "$regularCount/$FREE_MAX_ALARMS Free",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isProActive) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
 
@@ -241,7 +271,14 @@ fun AlarmsScreen(
         }
 
         FloatingActionButton(
-            onClick = { editingAlarm = AlarmEntity(hour = 7, minute = 0, label = "Wake Up") },
+            onClick = {
+                val regularCount = alarms.count { !it.isOneShotSleepWake }
+                if (!isProActive && regularCount >= FREE_MAX_ALARMS) {
+                    onOpenSubscription()
+                } else {
+                    editingAlarm = AlarmEntity(hour = 7, minute = 0, label = "Wake Up")
+                }
+            },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = Color.White,
             shape = RoundedCornerShape(18.dp),

@@ -436,3 +436,96 @@ test("sleep_circle enforces owner-only XP profile updates and valid non-self che
   );
 });
 
+test("bug_reports allows owner create/read-own and admin approve/notify", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const report = {
+    title: "Alarm sound stops when Bluetooth disconnects",
+    category: "Alarm / Prayer",
+    importance: "Very Important",
+    description: "When headphones disconnect overnight, morning alarm volume drops.",
+    recommendedSolution: "Force alarm stream through device speaker.",
+    screenshotBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    submittedByUid: "alice-1",
+    submittedByName: "Alice",
+    status: "pending",
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertFails(unauth.collection("bug_reports").doc("bug_1").set(report));
+  await assertSucceeds(alice.collection("bug_reports").doc("bug_1").set(report));
+  await assertFails(bob.collection("bug_reports").doc("bug_1").get());
+  await assertSucceeds(alice.collection("bug_reports").doc("bug_1").get());
+  await assertSucceeds(admin.collection("bug_reports").get());
+  await assertFails(
+    alice.collection("bug_reports").doc("bug_1").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    admin.collection("bug_reports").doc("bug_1").update({
+      status: "approved",
+      adminMessage: "Approved! Fixing speaker fallback in next update.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.collection("bug_reports").doc("bug_1").delete());
+  await assertSucceeds(admin.collection("bug_reports").doc("bug_1").delete());
+});
+
+test("users subscription entitlement is strictly owner-isolated and schema-validated", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const subDoc = {
+    planType: "free",
+    aiCredits: 50,
+    proExpiresAtMs: 0,
+    creditsResetAtMs: Date.now() + 30 * 86400000,
+    adsWatched: 0,
+    countryCode: "BD",
+    updatedAt: past,
+  };
+
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").collection("subscription").doc("entitlement").set(subDoc)
+  );
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").collection("subscription").doc("entitlement").get()
+  );
+  await assertFails(
+    bob.collection("users").doc("alice-1").collection("subscription").doc("entitlement").get()
+  );
+  await assertFails(
+    bob.collection("users").doc("alice-1").collection("subscription").doc("entitlement").set(subDoc)
+  );
+  // Reject invalid docId or invalid planType
+  await assertFails(
+    alice.collection("users").doc("alice-1").collection("subscription").doc("other").set(subDoc)
+  );
+  await assertFails(
+    alice.collection("users").doc("alice-1").collection("subscription").doc("entitlement").set({
+      ...subDoc,
+      planType: "hacked_plan",
+    })
+  );
+});
+
+

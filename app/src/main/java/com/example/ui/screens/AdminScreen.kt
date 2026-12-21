@@ -82,7 +82,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.MusicRecommendation
 import com.example.data.SleepStory
@@ -93,6 +98,7 @@ import com.example.ui.AdminUploadUiState
 import com.example.ui.ExploreUiState
 import com.example.ui.YouTubeFetchUiState
 import com.example.ui.components.TrackArtworkThumb
+import com.example.ui.components.decodeBase64Image
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 
@@ -107,6 +113,7 @@ fun AdminScreen(
     exploreState: ExploreUiState,
     cloudStories: List<SleepStory>,
     allRecommendations: List<MusicRecommendation> = emptyList(),
+    allBugReports: List<BugReport> = emptyList(),
     adminUploadState: AdminUploadUiState,
     adminStoryState: AdminStoryUiState,
     ytState: YouTubeFetchUiState,
@@ -121,6 +128,8 @@ fun AdminScreen(
     onApproveRecommendation: (MusicRecommendation) -> Unit = {},
     onDeclineRecommendation: (MusicRecommendation) -> Unit = {},
     onDeleteRecommendation: (MusicRecommendation) -> Unit = {},
+    onReviewBugReport: (BugReport, String) -> Unit = { _, _ -> },
+    onDeleteBugReport: (BugReport) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
     onDismiss: () -> Unit,
@@ -128,8 +137,9 @@ fun AdminScreen(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Bugs, 5=Manage
     val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
+    val pendingBugCount = remember(allBugReports) { allBugReports.count { it.status == "pending" } }
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -277,12 +287,13 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 5-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable 6-tab section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
                     "Audio",
                     "Nightly",
                     if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
+                    if (pendingBugCount > 0) "Bugs ($pendingBugCount)" else "Bugs",
                     "Manage",
                 )
                 LazyRow(
@@ -326,7 +337,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 1 },
                         onGoNightly = { activeSection = 2 },
-                        onGoManage = { activeSection = 4 },
+                        onGoManage = { activeSection = 5 },
                     )
 
                     1 -> AdminPublishSection(
@@ -353,7 +364,13 @@ fun AdminScreen(
                         onDelete = onDeleteRecommendation,
                     )
 
-                    4 -> AdminManageSection(
+                    4 -> AdminBugsSection(
+                        reports = allBugReports,
+                        onReview = onReviewBugReport,
+                        onDelete = onDeleteBugReport,
+                    )
+
+                    5 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -1482,3 +1499,340 @@ private fun AdminRequestsSection(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminBugsSection(
+    reports: List<BugReport>,
+    onReview: (BugReport, String) -> Unit,
+    onDelete: (BugReport) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    var previewBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column {
+                Text(
+                    text = "User Bug Reports",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Review issues submitted from Settings, approve or mark them fixed, and automatically notify reporters.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (reports.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(smile.coralSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BugReport,
+                                contentDescription = null,
+                                tint = smile.coralIcon,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "No bug reports yet",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "When users report a technical issue or suggestion from Settings → Found a Bug?, it will appear here with their name and screenshot.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+
+        items(reports, key = { it.id }) { report ->
+            val importanceColors = when (report.importance) {
+                "Very Important" -> smile.coralSoft to smile.coralIcon
+                "High" -> smile.amberSoft to smile.amberIcon
+                "Normal" -> smile.blueSoft to primary
+                else -> smile.mutedPill to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val statusColors = when (report.status) {
+                "approved" -> Triple(smile.blueSoft, primary, "Approved")
+                "fixed" -> Triple(smile.successSoft, smile.successIcon, "Fixed")
+                "declined" -> Triple(smile.coralSoft, smile.coralIcon, "Declined")
+                else -> Triple(smile.amberSoft, smile.amberIcon, "Pending")
+            }
+            val screenshotBitmap = remember(report.screenshotBase64) {
+                report.screenshotBase64?.takeIf { it.isNotBlank() }?.let { decodeBase64Image(it) }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (report.status == "pending" && report.importance == "Very Important") {
+                        smile.coralIcon.copy(alpha = 0.45f)
+                    } else {
+                        smile.divider
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_bug_card_${report.id}"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = report.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Surface(shape = RoundedCornerShape(50), color = importanceColors.first) {
+                                    Text(
+                                        text = report.importance,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = importanceColors.second,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(50), color = statusColors.first) {
+                                    Text(
+                                        text = statusColors.third,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = statusColors.second,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "${report.category} • By ${report.submittedByName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(report) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete bug report",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = report.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    if (!report.recommendedSolution.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = smile.blueSoft.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Suggested Solution",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = report.recommendedSolution,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+
+                    if (screenshotBitmap != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Attached Screenshot (tap to zoom)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, smile.divider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { previewBitmap = screenshotBitmap },
+                            ) {
+                                Image(
+                                    bitmap = screenshotBitmap,
+                                    contentDescription = "User bug screenshot",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+
+                    when (report.status) {
+                        "pending" -> {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { onReview(report, "approved") },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Approve & Notify",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Button(
+                                    onClick = { onReview(report, "fixed") },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Mark Fixed",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onReview(report, "declined") },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = null, tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Decline",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = smile.coralIcon,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
+                        "approved" -> {
+                            Button(
+                                onClick = { onReview(report, "fixed") },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                            ) {
+                                Icon(Icons.Rounded.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Mark Fixed & Notify Reporter",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    previewBitmap?.let { bmp ->
+        Dialog(onDismissRequest = { previewBitmap = null }) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Bug Screenshot Preview",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { previewBitmap = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = "Zoomed bug screenshot",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(380.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+

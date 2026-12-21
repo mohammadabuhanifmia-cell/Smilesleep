@@ -82,6 +82,8 @@ enum class NotificationTarget(val label: String) {
     ALARMS("Open Alarms"),
     AI_ASSISTANT("Smilesleep AI"),
     RECOMMENDATIONS("View Requests"),
+    BUG_REPORT("View Bug Status"),
+    SUBSCRIPTION("Smilesleep Pro"),
     COMMUNITY("Sleep Circle"),
     PRAYER_ADHAN("Prayer & Adhan"),
     HOME("Go Home"),
@@ -92,7 +94,7 @@ data class AppNotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val body: String,
-    val type: String = "INFO", // WELCOME, BEDTIME, FAJR, EXPLORE_NEW, AI_TASK, REC_APPROVED, SYSTEM
+    val type: String = "INFO", // WELCOME, BEDTIME, FAJR, EXPLORE_NEW, AI_TASK, REC_APPROVED, BUG_APPROVED, PRO_UNLOCKED, SYSTEM
     val targetScreen: String = NotificationTarget.SETTINGS.name,
     val isRead: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
@@ -171,6 +173,74 @@ val RECOMMENDATION_KINDS = listOf(
     "Ringtone",
     "YouTube Link",
 )
+
+data class BugReport(
+    val id: String,
+    val title: String,
+    val category: String = "Technical Problem",
+    val importance: String = "Normal",
+    val description: String,
+    val recommendedSolution: String? = null,
+    val screenshotBase64: String? = null,
+    val submittedByUid: String,
+    val submittedByName: String,
+    val status: String = "pending", // pending, approved, fixed, declined
+    val adminMessage: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+val BUG_REPORT_CATEGORIES = listOf(
+    "Technical Problem",
+    "Audio / Playback",
+    "Alarm / Prayer",
+    "UI / Layout",
+    "Other",
+)
+
+val BUG_IMPORTANCE_LEVELS = listOf(
+    "Very Important",
+    "High",
+    "Normal",
+    "Low",
+)
+
+const val FREE_AI_CREDITS = 50
+const val PRO_MONTHLY_AI_CREDITS = 100
+const val FREE_MAX_ALARMS = 2
+const val ADS_REQUIRED_FOR_PRO_MONTH = 5
+const val MONTH_MILLIS = 30L * 24L * 60L * 60L * 1000L
+
+data class UserEntitlement(
+    val planType: String = "free", // free, monthly, lifetime, ad_monthly
+    val aiCredits: Int = FREE_AI_CREDITS,
+    val proExpiresAtMs: Long = 0L,
+    val creditsResetAtMs: Long = System.currentTimeMillis() + MONTH_MILLIS,
+    val adsWatched: Int = 0,
+    val paymentMethod: String = "",
+    val countryCode: String = "",
+) {
+    fun isProActive(nowMs: Long = System.currentTimeMillis()): Boolean = when (planType) {
+        "lifetime" -> true
+        "monthly", "ad_monthly" -> proExpiresAtMs > nowMs
+        else -> false
+    }
+
+    fun isLifetime(nowMs: Long = System.currentTimeMillis()): Boolean = planType == "lifetime"
+
+    fun remainingProDays(nowMs: Long = System.currentTimeMillis()): Int {
+        if (planType == "lifetime") return Int.MAX_VALUE
+        if (!isProActive(nowMs)) return 0
+        return (((proExpiresAtMs - nowMs) / 86_400_000L) + 1L).toInt().coerceAtLeast(1)
+    }
+
+    fun planDisplayLabel(nowMs: Long = System.currentTimeMillis()): String = when {
+        planType == "lifetime" -> "Smilesleep Pro • Lifetime"
+        planType == "monthly" && proExpiresAtMs > nowMs -> "Smilesleep Pro • Monthly (${remainingProDays(nowMs)}d left)"
+        planType == "ad_monthly" && proExpiresAtMs > nowMs -> "Pro Ad-Unlocked (${remainingProDays(nowMs)}d left)"
+        else -> "Free Plan"
+    }
+}
 
 @Entity(tableName = "scheduled_ai_tasks")
 data class ScheduledAiTaskEntity(

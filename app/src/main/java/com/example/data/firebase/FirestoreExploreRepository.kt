@@ -3,12 +3,18 @@ package com.example.data.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.data.BUG_IMPORTANCE_LEVELS
+import com.example.data.BUG_REPORT_CATEGORIES
+import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
+import com.example.data.FREE_AI_CREDITS
+import com.example.data.MONTH_MILLIS
 import com.example.data.MusicRecommendation
 import com.example.data.SLEEP_AVATAR_STYLES
 import com.example.data.SleepCheer
 import com.example.data.SleepCircleMember
 import com.example.data.SleepStory
+import com.example.data.UserEntitlement
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
@@ -125,10 +131,13 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_EXPLORE = "explore_tracks"
         const val COLLECTION_STORIES = "sleep_stories"
         const val COLLECTION_RECOMMENDATIONS = "music_recommendations"
+        const val COLLECTION_BUG_REPORTS = "bug_reports"
         const val COLLECTION_SLEEP_CIRCLE = "sleep_circle"
         const val SUBCOLLECTION_CHEERS = "cheers"
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_FAVORITES = "favorites"
+        const val SUBCOLLECTION_SUBSCRIPTION = "subscription"
+        const val DOC_ENTITLEMENT = "entitlement"
 
         val ALLOWED_REC_KINDS = listOf(
             "Song",
@@ -810,6 +819,241 @@ class FirestoreExploreRepository(context: Context) {
     } catch (e: Exception) {
         val safeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "me"
         val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_SLEEP_CIRCLE/$targetUserId/$SUBCOLLECTION_CHEERS/$safeUid")
+        Result.failure(Exception(msg, e))
+    }
+
+    // --- User Bug Reports ("Found a Bug?") ---
+
+    private fun DocumentSnapshot.toBugReportOrNull(): BugReport? {
+        val title = getString("title")?.takeIf { it.isNotBlank() } ?: return null
+        val description = getString("description")?.takeIf { it.isNotBlank() } ?: return null
+        val submittedByUid = getString("submittedByUid") ?: return null
+        val submittedByName = getString("submittedByName") ?: "Sleeper"
+        val category = getString("category")?.takeIf { it in BUG_REPORT_CATEGORIES } ?: "Technical Problem"
+        val importance = getString("importance")?.takeIf { it in BUG_IMPORTANCE_LEVELS } ?: "Normal"
+        val status = getString("status") ?: "pending"
+        val recommendedSolution = getString("recommendedSolution")?.takeIf { it.isNotBlank() }
+        val screenshotBase64 = getString("screenshotBase64")?.takeIf { it.isNotBlank() }
+        val adminMessage = getString("adminMessage")?.takeIf { it.isNotBlank() }
+        val createdAtMs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: System.currentTimeMillis()
+        val updatedAtMs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?: createdAtMs
+        return BugReport(
+            id = id,
+            title = title,
+            category = category,
+            importance = importance,
+            description = description,
+            recommendedSolution = recommendedSolution,
+            screenshotBase64 = screenshotBase64,
+            submittedByUid = submittedByUid,
+            submittedByName = submittedByName,
+            status = status,
+            adminMessage = adminMessage,
+            createdAt = createdAtMs,
+            updatedAt = updatedAtMs,
+        )
+    }
+
+    fun observeMyBugReports(userId: String): Flow<Result<List<BugReport>>> =
+        db.collection(COLLECTION_BUG_REPORTS)
+            .whereEqualTo("submittedByUid", userId)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents
+                    .mapNotNull { it.toBugReportOrNull() }
+                    .sortedByDescending { it.createdAt }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_BUG_REPORTS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    fun observeAllBugReports(): Flow<Result<List<BugReport>>> =
+        db.collection(COLLECTION_BUG_REPORTS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents.mapNotNull { it.toBugReportOrNull() }
+                Result.success(list)
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_BUG_REPORTS)
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    suspend fun submitBugReport(
+        title: String,
+        category: String,
+        importance: String,
+        description: String,
+        recommendedSolution: String?,
+        screenshotBase64: String?,
+        submittedByName: String,
+    ): Result<BugReport> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim().take(140)
+        val cleanCategory = if (category in BUG_REPORT_CATEGORIES) category else BUG_REPORT_CATEGORIES.first()
+        val cleanImportance = if (importance in BUG_IMPORTANCE_LEVELS) importance else "Normal"
+        val cleanDesc = description.trim().take(2000)
+        val cleanSolution = recommendedSolution?.trim()?.takeIf { it.isNotBlank() }?.take(1000)
+        val cleanImage = screenshotBase64?.trim()?.takeIf { it.isNotBlank() && it.length <= 250_000 }
+        val cleanName = submittedByName.trim().ifBlank { "Smilesleep Listener" }.take(100)
+
+        require(cleanTitle.isNotEmpty()) { "Please enter a short summary title for the issue." }
+        require(cleanDesc.isNotEmpty()) { "Please describe the problem you encountered." }
+
+        val docId = "bug_${System.currentTimeMillis()}_${(uid.hashCode() and 0xFFFF)}"
+        val payload = hashMapOf<String, Any?>(
+            "title" to cleanTitle,
+            "category" to cleanCategory,
+            "importance" to cleanImportance,
+            "description" to cleanDesc,
+            "recommendedSolution" to cleanSolution,
+            "screenshotBase64" to cleanImage,
+            "submittedByUid" to uid,
+            "submittedByName" to cleanName,
+            "status" to "pending",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }
+
+        db.collection(COLLECTION_BUG_REPORTS).document(docId).set(payload).await()
+        Result.success(
+            BugReport(
+                id = docId,
+                title = cleanTitle,
+                category = cleanCategory,
+                importance = cleanImportance,
+                description = cleanDesc,
+                recommendedSolution = cleanSolution,
+                screenshotBase64 = cleanImage,
+                submittedByUid = uid,
+                submittedByName = cleanName,
+                status = "pending",
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.CREATE, COLLECTION_BUG_REPORTS)
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun reviewBugReport(
+        reportId: String,
+        status: String,
+        adminMessage: String?,
+    ): Result<Unit> = try {
+        requireUid()
+        val safeStatus = if (status in listOf("pending", "approved", "fixed", "declined")) status else "approved"
+        val cleanMsg = adminMessage?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+        val updates = hashMapOf<String, Any>(
+            "status" to safeStatus,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (cleanMsg != null) {
+            updates["adminMessage"] = cleanMsg
+        }
+        db.collection(COLLECTION_BUG_REPORTS).document(reportId).update(updates).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_BUG_REPORTS/$reportId")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun deleteBugReport(reportId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_BUG_REPORTS).document(reportId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_BUG_REPORTS/$reportId")
+        Result.failure(Exception(msg, e))
+    }
+
+    // --- User Subscription, AI Credits & Rewarded Ad Progress ---
+
+    fun observeSubscription(userId: String): Flow<Result<UserEntitlement?>> =
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_SUBSCRIPTION)
+            .document(DOC_ENTITLEMENT)
+            .snapshots()
+            .map { doc ->
+                if (!doc.exists()) {
+                    Result.success(null)
+                } else {
+                    val planType = doc.getString("planType")?.takeIf {
+                        it in listOf("free", "monthly", "lifetime", "ad_monthly")
+                    } ?: "free"
+                    val credits = (doc.getLong("aiCredits") ?: FREE_AI_CREDITS.toLong()).toInt().coerceIn(0, 10_000)
+                    val expires = (doc.getLong("proExpiresAtMs") ?: 0L).coerceAtLeast(0L)
+                    val resetAt = (doc.getLong("creditsResetAtMs") ?: (System.currentTimeMillis() + MONTH_MILLIS)).coerceAtLeast(0L)
+                    val adsWatched = (doc.getLong("adsWatched") ?: 0L).toInt().coerceIn(0, 5)
+                    val payMethod = doc.getString("paymentMethod").orEmpty()
+                    val country = doc.getString("countryCode").orEmpty()
+                    Result.success(
+                        UserEntitlement(
+                            planType = planType,
+                            aiCredits = credits,
+                            proExpiresAtMs = expires,
+                            creditsResetAtMs = resetAt,
+                            adsWatched = adsWatched,
+                            paymentMethod = payMethod,
+                            countryCode = country,
+                        ),
+                    )
+                }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                val friendly = handleFirestoreError(
+                    error,
+                    OperationType.GET,
+                    "$COLLECTION_USERS/$userId/$SUBCOLLECTION_SUBSCRIPTION/$DOC_ENTITLEMENT",
+                )
+                emit(Result.failure(Exception(friendly, error)))
+            }
+
+    suspend fun upsertSubscription(entitlement: UserEntitlement): Result<Unit> = try {
+        val uid = requireUid()
+        val cleanPlan = if (entitlement.planType in listOf("free", "monthly", "lifetime", "ad_monthly")) {
+            entitlement.planType
+        } else {
+            "free"
+        }
+        val payload = hashMapOf<String, Any?>(
+            "planType" to cleanPlan,
+            "aiCredits" to entitlement.aiCredits.coerceIn(0, 10_000),
+            "proExpiresAtMs" to entitlement.proExpiresAtMs.coerceAtLeast(0L),
+            "creditsResetAtMs" to entitlement.creditsResetAtMs.coerceAtLeast(0L),
+            "adsWatched" to entitlement.adsWatched.coerceIn(0, 5),
+            "paymentMethod" to entitlement.paymentMethod.trim().take(60).takeIf { it.isNotEmpty() },
+            "countryCode" to entitlement.countryCode.trim().take(8).takeIf { it.isNotEmpty() },
+            "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }
+
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_SUBSCRIPTION)
+            .document(DOC_ENTITLEMENT)
+            .set(payload)
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_USERS/$SUBCOLLECTION_SUBSCRIPTION")
         Result.failure(Exception(msg, e))
     }
 }

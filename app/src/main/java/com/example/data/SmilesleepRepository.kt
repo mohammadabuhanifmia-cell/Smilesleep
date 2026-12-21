@@ -362,4 +362,50 @@ class SmilesleepRepository(
     suspend fun setPrayerReciterId(reciterId: String) = preferencesStore.setPrayerReciterId(reciterId)
     suspend fun setPrayerCustomAudio(path: String, title: String) = preferencesStore.setPrayerCustomAudio(path, title)
     suspend fun setPrayerVibrate(vibrate: Boolean) = preferencesStore.setPrayerVibrate(vibrate)
+
+    // --- Bug Reports ("Found a Bug?") ---
+    fun observeMyBugReports(userId: String): Flow<Result<List<BugReport>>> =
+        cloudExplore.observeMyBugReports(userId)
+
+    fun observeAllBugReports(): Flow<Result<List<BugReport>>> =
+        cloudExplore.observeAllBugReports()
+
+    suspend fun submitBugReport(
+        title: String,
+        category: String,
+        importance: String,
+        description: String,
+        recommendedSolution: String?,
+        screenshotBase64: String?,
+        submittedByName: String,
+    ): Result<BugReport> = cloudExplore.submitBugReport(
+        title = title,
+        category = category,
+        importance = importance,
+        description = description,
+        recommendedSolution = recommendedSolution,
+        screenshotBase64 = screenshotBase64,
+        submittedByName = submittedByName,
+    )
+
+    suspend fun reviewBugReport(
+        reportId: String,
+        status: String,
+        adminMessage: String?,
+    ): Result<Unit> = cloudExplore.reviewBugReport(reportId, status, adminMessage)
+
+    suspend fun deleteBugReport(reportId: String): Result<Unit> =
+        cloudExplore.deleteBugReport(reportId)
+
+    suspend fun markBugReportNotified(id: String) = preferencesStore.markBugReportNotified(id)
+
+    // --- Subscription, AI Credits & Rewarded Ad Progress ---
+    fun observeSubscription(userId: String): Flow<Result<UserEntitlement?>> =
+        cloudExplore.observeSubscription(userId)
+
+    suspend fun saveLocalEntitlement(entitlement: UserEntitlement) =
+        preferencesStore.saveEntitlement(entitlement)
+
+    suspend fun syncEntitlementToCloud(entitlement: UserEntitlement): Result<Unit> =
+        cloudExplore.upsertSubscription(entitlement)
 }

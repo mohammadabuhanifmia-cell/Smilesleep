@@ -76,6 +76,14 @@ import com.example.util.FormatUtils
 import com.example.util.PermissionStatusSummary
 import com.example.util.PrayerTimeCalculator
 
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import com.example.data.FREE_AI_CREDITS
+import com.example.data.FREE_MAX_ALARMS
+import com.example.data.PRO_MONTHLY_AI_CREDITS
+import com.example.data.UserEntitlement
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -86,6 +94,9 @@ fun SettingsScreen(
     userEmail: String?,
     isSignedIn: Boolean,
     isAdminUser: Boolean,
+    entitlement: UserEntitlement = UserEntitlement(),
+    onOpenSubscription: () -> Unit = {},
+    onOpenBugReport: () -> Unit = {},
     onSignInClick: () -> Unit,
     onSignOut: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -278,6 +289,76 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Smilesleep Pro Plan & AI Credits Card
+            item {
+                val isPro = entitlement.isProActive()
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (isPro) smile.blueSoft else smile.cardSurface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isPro) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else smile.divider,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onOpenSubscription() }
+                        .testTag("settings_subscription_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(if (isPro) MaterialTheme.colorScheme.primary else smile.amberSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isPro) Icons.Rounded.WorkspacePremium else Icons.Rounded.AutoAwesome,
+                                contentDescription = "Smilesleep Pro plan",
+                                tint = if (isPro) Color.White else smile.amberIcon,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entitlement.planDisplayLabel(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isPro) {
+                                    "${entitlement.aiCredits}/$PRO_MONTHLY_AI_CREDITS AI credits this month • Unlimited alarms"
+                                } else {
+                                    "${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits • Up to $FREE_MAX_ALARMS alarms"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (isPro) "Tap to view Pro perks or extend" else "Tap to upgrade or watch 5 ads for 1 month free",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open subscription",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
@@ -534,6 +615,60 @@ fun SettingsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Clear")
                         }
+                    }
+                }
+            }
+
+            // Found a Bug? Report Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.coralIcon.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onOpenBugReport() }
+                        .testTag("settings_found_bug_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(smile.coralSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BugReport,
+                                contentDescription = "Report a bug",
+                                tint = smile.coralIcon,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Found a Bug?",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Send a problem report with priority, picture & solution",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open bug report form",
+                            tint = smile.coralIcon,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }

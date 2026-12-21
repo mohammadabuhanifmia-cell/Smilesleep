@@ -179,6 +179,52 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
+    function isValidBugCategory(cat) {
+      return cat in ['Technical Problem', 'Audio / Playback', 'Alarm / Prayer', 'UI / Layout', 'Other'];
+    }
+
+    function isValidBugImportance(imp) {
+      return imp in ['Very Important', 'High', 'Normal', 'Low'];
+    }
+
+    function isValidBugStatus(status) {
+      return status in ['pending', 'approved', 'fixed', 'declined'];
+    }
+
+    function isValidBugReport(d) {
+      return d.keys().hasAll(['title', 'category', 'importance', 'description', 'submittedByUid', 'submittedByName', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'category', 'importance', 'description', 'recommendedSolution', 'screenshotBase64', 'submittedByUid', 'submittedByName', 'status', 'adminMessage', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 140
+        && d.category is string && isValidBugCategory(d.category)
+        && d.importance is string && isValidBugImportance(d.importance)
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 2000
+        && (!('recommendedSolution' in d) || (d.recommendedSolution is string && d.recommendedSolution.size() <= 1000))
+        && (!('screenshotBase64' in d) || (d.screenshotBase64 is string && d.screenshotBase64.size() <= 250000))
+        && (!('adminMessage' in d) || (d.adminMessage is string && d.adminMessage.size() <= 300))
+        && d.submittedByUid is string && d.submittedByUid.size() >= 1 && d.submittedByUid.size() <= 128
+        && d.submittedByName is string && d.submittedByName.size() >= 1 && d.submittedByName.size() <= 100
+        && d.status is string && isValidBugStatus(d.status)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPlanType(planType) {
+      return planType in ['free', 'monthly', 'lifetime', 'ad_monthly'];
+    }
+
+    function isValidSubscription(d) {
+      return d.keys().hasAll(['planType', 'aiCredits', 'proExpiresAtMs', 'creditsResetAtMs', 'adsWatched', 'updatedAt'])
+        && d.keys().hasOnly(['planType', 'aiCredits', 'proExpiresAtMs', 'creditsResetAtMs', 'adsWatched', 'paymentMethod', 'countryCode', 'updatedAt'])
+        && d.planType is string && isValidPlanType(d.planType)
+        && d.aiCredits is number && d.aiCredits >= 0 && d.aiCredits <= 10000
+        && d.proExpiresAtMs is number && d.proExpiresAtMs >= 0
+        && d.creditsResetAtMs is number && d.creditsResetAtMs >= 0
+        && d.adsWatched is number && d.adsWatched >= 0 && d.adsWatched <= 5
+        && (!('paymentMethod' in d) || (d.paymentMethod is string && d.paymentMethod.size() <= 60))
+        && (!('countryCode' in d) || (d.countryCode is string && d.countryCode.size() <= 8))
+        && d.updatedAt is timestamp;
+    }
+
     // Admin role marker docs: users may only check their own UID; client writes forbidden.
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid);
@@ -249,6 +295,28 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
     }
 
+    // User-submitted bug reports: owner & admin read; admin approves/marks fixed/declines.
+    match /bug_reports/{reportId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidBugReport(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminMessage' in incoming())
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidBugReport(incoming())
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
+      allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+    }
+
     // Sleep Circle community leaderboard profiles (no PII emails) & Sweet-Dreams cheers
     match /sleep_circle/{userId} {
       allow get, list: if isSignedIn();
@@ -296,6 +364,15 @@ service cloud.firestore {
           && isValidFavorite(incoming())
           && incoming().createdAt <= request.time;
         allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+
+      match /subscription/{docId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && docId == 'entitlement'
+          && isValidSubscription(incoming())
+          && incoming().updatedAt <= request.time;
         allow delete: if isOwner(userId);
       }
     }

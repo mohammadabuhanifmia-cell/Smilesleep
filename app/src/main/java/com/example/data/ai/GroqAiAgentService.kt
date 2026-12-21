@@ -5,6 +5,7 @@ import com.example.data.ARENA_EVENT_CATEGORIES
 import com.example.data.AiEventDraft
 import com.example.data.AiStoryDraft
 import com.example.data.NIGHTLY_CATEGORIES
+import com.example.data.StoryModerationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -370,6 +371,38 @@ class GroqAiAgentService {
                 category = cat,
                 rewardLabel = obj.optString("rewardLabel", "+50 XP").trim().take(40).ifBlank { "+50 XP" },
             )
+        }
+    }
+
+    suspend fun reviewUserStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        tags: List<String>,
+    ): Result<StoryModerationResult> {
+        val sys = """
+            You are a quiet content quality & safety reviewer for the Smilesleep Nightly Reads library.
+            Decide whether this user-submitted story should be published publicly.
+            Approve if it is safe, respectful, calm, sleep/mindfulness/reflection/spiritual/wellness appropriate, readable, and has meaningful value (no spam, gibberish, hate, violence, adult/NSFW content, self-harm, scams, or low-effort one-liners).
+            Reply ONLY with a single raw JSON object (no markdown fences):
+            {"approved":true,"reason":"Short clear explanation (1 sentence, friendly tone)."}
+        """.trimIndent()
+        val prompt = """
+            Title: $title
+            Subtitle: $subtitle
+            Category: $category
+            Tags: ${tags.joinToString(", ")}
+            Body:
+            ${body.take(4000)}
+        """.trimIndent()
+        return callJsonCompletion(sys, prompt).mapCatching { obj ->
+            val approved = obj.optBoolean("approved", false)
+            val reason = obj.optString("reason").trim().take(240).ifBlank {
+                if (approved) "Your story meets Smilesleep Nightly Reads quality guidelines."
+                else "Please add more calm, meaningful detail and try submitting again."
+            }
+            StoryModerationResult(approved = approved, reason = reason)
         }
     }
 }

@@ -69,14 +69,25 @@ service cloud.firestore {
 
     function isValidSleepStory(d) {
       return d.keys().hasAll(['title', 'subtitle', 'body', 'category', 'authorName', 'readMinutes', 'createdBy', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['title', 'subtitle', 'body', 'category', 'authorName', 'coverImageUrl', 'readMinutes', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'title', 'subtitle', 'body', 'category', 'authorName', 'authorUid',
+          'coverImageUrl', 'coverImageBase64', 'tags', 'readMinutes',
+          'moderationStatus', 'moderationReason', 'likedByUids',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
         && d.subtitle is string && d.subtitle.size() >= 1 && d.subtitle.size() <= 280
         && d.body is string && d.body.size() >= 1 && d.body.size() <= 8000
         && d.category is string && isValidStoryCategory(d.category)
         && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && (!('authorUid' in d) || (d.authorUid is string && d.authorUid.size() <= 128))
         && hasValidOptionalCoverImage(d)
+        && (!('coverImageBase64' in d) || (d.coverImageBase64 is string && d.coverImageBase64.size() <= 240000))
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 12))
         && d.readMinutes is number && d.readMinutes >= 1 && d.readMinutes <= 60
+        && (!('moderationStatus' in d) || d.moderationStatus in ['pending', 'approved', 'rejected'])
+        && (!('moderationReason' in d) || (d.moderationReason is string && d.moderationReason.size() <= 300))
+        && (!('likedByUids' in d) || (d.likedByUids is list && d.likedByUids.size() <= 2000))
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -272,25 +283,49 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Shared Nightly Sleep Journal: signed-in users can read/list; only verified admins write.
+    // Shared Nightly Sleep Journal: signed-in users can read/list, submit pending stories, and toggle likes; admins manage all.
     match /sleep_stories/{storyId} {
       allow get, list: if isSignedIn();
-      allow create: if isAdmin()
-        && isValidId(storyId)
+      allow create: if isValidId(storyId)
         && isValidSleepStory(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt <= request.time
-        && incoming().updatedAt <= request.time;
-      allow update: if isAdmin()
-        && isValidId(storyId)
+        && incoming().updatedAt <= request.time
+        && (
+          isAdmin() || (
+            isSignedIn()
+            && incoming().moderationStatus == 'pending'
+            && incoming().authorUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(storyId)
         && isValidSleepStory(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt <= request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'subtitle', 'body', 'category', 'authorName', 'coverImageUrl', 'readMinutes', 'updatedAt'
-        ]);
-      allow delete: if isAdmin();
+        && (
+          (
+            isAdmin()
+            && incoming().updatedAt <= request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subtitle', 'body', 'category', 'authorName', 'authorUid',
+              'coverImageUrl', 'coverImageBase64', 'tags', 'readMinutes',
+              'moderationStatus', 'moderationReason', 'likedByUids', 'updatedAt'
+            ])
+          ) || (
+            isSignedIn()
+            && existing().createdBy == request.auth.uid
+            && existing().moderationStatus == 'pending'
+            && incoming().moderationStatus in ['approved', 'rejected']
+            && incoming().updatedAt <= request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'moderationStatus', 'moderationReason', 'updatedAt'
+            ])
+          ) || (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likedByUids'])
+          )
+        );
+      allow delete: if isAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid);
     }
 
     // Music / Song / Ringtone Recommendations: users submit & track their own; admins review & approve.
@@ -426,6 +461,16 @@ service cloud.firestore {
           && incoming().updatedAt <= request.time;
         allow delete: if isOwner(userId);
       }
+
+      match /arena_blocked/{targetUid} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(targetUid)
+          && incoming().keys().hasAll(['blockedAt'])
+          && incoming().keys().hasOnly(['blockedAt', 'targetName'])
+          && incoming().blockedAt is number;
+        allow delete: if isOwner(userId);
+      }
     }
 
     // --- Chat Arena Validators ---
@@ -551,7 +596,7 @@ service cloud.firestore {
 
     function isValidArenaChatRoom(d) {
       return d.keys().hasAll(['isGlobal', 'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName', 'lastMessageId', 'lastMessageAtMs', 'updatedAt'])
-        && d.keys().hasOnly(['isGlobal', 'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName', 'lastMessageId', 'lastMessageAtMs', 'updatedAt'])
+        && d.keys().hasOnly(['isGlobal', 'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName', 'lastMessageId', 'lastMessageAtMs', 'typingByUid', 'updatedAt'])
         && d.isGlobal is bool
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 100
         && d.memberUids is list && d.memberUids.size() <= 10
@@ -560,6 +605,7 @@ service cloud.firestore {
         && d.lastMessageSenderName is string && d.lastMessageSenderName.size() <= 80
         && d.lastMessageId is string && d.lastMessageId.size() <= 128
         && d.lastMessageAtMs is number && d.lastMessageAtMs >= 0
+        && (!('typingByUid' in d) || (d.typingByUid is map && d.typingByUid.size() <= 10))
         && d.updatedAt is timestamp;
     }
 
@@ -570,6 +616,7 @@ service cloud.firestore {
           'senderIsPro', 'senderProRingStyle', 'senderProAnimStyle', 'senderAvatarDecorationUrl', 'senderNameplateUrl',
           'text', 'messageType', 'replyToId', 'replyToText', 'replyToSenderName',
           'challengeTitle', 'challengeReward', 'challengeStatus',
+          'voiceBase64', 'voiceDurationSec', 'stickerUrl',
           'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'createdAt', 'updatedAt'
         ])
         && d.chatId is string && isValidId(d.chatId)
@@ -584,13 +631,16 @@ service cloud.firestore {
         && (!('senderAvatarDecorationUrl' in d) || isHttpsUrl(d.senderAvatarDecorationUrl))
         && (!('senderNameplateUrl' in d) || isHttpsUrl(d.senderNameplateUrl))
         && d.text is string && d.text.size() <= 2000
-        && d.messageType in ['TEXT', 'CHALLENGE']
+        && d.messageType in ['TEXT', 'CHALLENGE', 'VOICE', 'STICKER']
         && (!('replyToId' in d) || (d.replyToId is string && d.replyToId.size() <= 128))
         && (!('replyToText' in d) || (d.replyToText is string && d.replyToText.size() <= 300))
         && (!('replyToSenderName' in d) || (d.replyToSenderName is string && d.replyToSenderName.size() <= 80))
         && (!('challengeTitle' in d) || (d.challengeTitle is string && d.challengeTitle.size() <= 140))
         && (!('challengeReward' in d) || (d.challengeReward is string && d.challengeReward.size() <= 60))
         && (!('challengeStatus' in d) || d.challengeStatus in ['INVITED', 'ACCEPTED', 'COMPLETED'])
+        && (!('voiceBase64' in d) || (d.voiceBase64 is string && d.voiceBase64.size() <= 280000))
+        && (!('voiceDurationSec' in d) || (d.voiceDurationSec is number && d.voiceDurationSec >= 0 && d.voiceDurationSec <= 35))
+        && (!('stickerUrl' in d) || isHttpsUrl(d.stickerUrl))
         && d.isEdited is bool
         && d.deletedForEveryone is bool
         && d.deletedForUids is list && d.deletedForUids.size() <= 500
@@ -826,6 +876,44 @@ service cloud.firestore {
           );
         allow delete: if isAdmin();
       }
+    }
+
+    // Admin-pinned Lounge announcements per regional lounge chatId
+    match /arena_announcements/{chatId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidId(chatId)
+        && isLoungeChat(chatId)
+        && incoming().keys().hasAll(['title', 'body', 'updatedByName', 'updatedAtMs'])
+        && incoming().keys().hasOnly(['title', 'body', 'updatedByName', 'updatedAtMs'])
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 100
+        && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 400
+        && incoming().updatedByName is string && incoming().updatedByName.size() <= 80
+        && incoming().updatedAtMs is number;
+      allow delete: if isAdmin();
+    }
+
+    // Community safety reports (signed-in users create; admin reviews/deletes)
+    match /arena_reports/{reportId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && incoming().keys().hasAll(['reporterUid', 'reporterName', 'targetUid', 'targetName', 'reason', 'createdAtMs'])
+        && incoming().keys().hasOnly([
+          'reporterUid', 'reporterName', 'targetUid', 'targetName',
+          'chatId', 'messageId', 'messageExcerpt', 'reason', 'details', 'createdAtMs'
+        ])
+        && incoming().reporterUid == request.auth.uid
+        && incoming().reporterName is string && incoming().reporterName.size() <= 80
+        && incoming().targetUid is string && incoming().targetUid.size() <= 128
+        && incoming().targetName is string && incoming().targetName.size() <= 80
+        && (!('chatId' in incoming()) || (incoming().chatId is string && incoming().chatId.size() <= 128))
+        && (!('messageId' in incoming()) || (incoming().messageId is string && incoming().messageId.size() <= 128))
+        && (!('messageExcerpt' in incoming()) || (incoming().messageExcerpt is string && incoming().messageExcerpt.size() <= 240))
+        && incoming().reason is string && incoming().reason.size() >= 1 && incoming().reason.size() <= 120
+        && (!('details' in incoming()) || (incoming().details is string && incoming().details.size() <= 500))
+        && incoming().createdAtMs is number;
+      allow update, delete: if isAdmin();
     }
   }
 }

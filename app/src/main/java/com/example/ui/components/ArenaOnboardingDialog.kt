@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -312,6 +314,26 @@ fun ArenaProfileSetupDialog(
                     label = { Text("@Username *") },
                     placeholder = { Text("e.g. hanif_sleep") },
                     leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
+                    trailingIcon = {
+                        if (handle.isNotBlank()) {
+                            val ctx = LocalContext.current
+                            IconButton(
+                                onClick = {
+                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Username", "@$handle"))
+                                    android.widget.Toast.makeText(ctx, "Copied @$handle", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.testTag("arena_copy_my_handle_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy username",
+                                    tint = primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
                     supportingText = { Text("Unique 3–24 lowercase letters, numbers, or _") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("arena_setup_handle"),

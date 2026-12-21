@@ -285,6 +285,38 @@ class SmilesleepRepository(
     suspend fun deleteSleepStory(storyId: String): Result<Unit> =
         cloudExplore.deleteSleepStory(storyId)
 
+    suspend fun submitUserSleepStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+    ): Result<SleepStory> = cloudExplore.submitUserSleepStory(
+        title = title,
+        subtitle = subtitle,
+        body = body,
+        category = category,
+        authorName = authorName,
+        tags = tags,
+        coverImageUrl = coverImageUrl,
+        coverImageBase64 = coverImageBase64,
+    )
+
+    suspend fun updateStoryModeration(
+        storyId: String,
+        approved: Boolean,
+        reason: String,
+    ): Result<Unit> = cloudExplore.updateStoryModeration(storyId, approved, reason)
+
+    suspend fun toggleStoryLike(
+        storyId: String,
+        uid: String,
+        currentlyLiked: Boolean,
+    ): Result<Unit> = cloudExplore.toggleStoryLike(storyId, uid, currentlyLiked)
+
     suspend fun setLastSeenStoryMs(ms: Long) = preferencesStore.setLastSeenStoryMs(ms)
     suspend fun toggleBookmarkedStoryId(id: String) = preferencesStore.toggleBookmarkedStoryId(id)
     suspend fun markRecommendationNotified(id: String) = preferencesStore.markRecommendationNotified(id)
@@ -580,5 +612,40 @@ class SmilesleepRepository(
         defaultTitle: String = "Sleep Arena Lounge",
     ) = cloudArena.observeGlobalRoom(loungeChatId, defaultTitle)
     fun observeArenaMessages(chatId: String, currentUid: String) = cloudArena.observeChatMessages(chatId, currentUid)
+
+    suspend fun touchArenaPresence() = cloudArena.touchPresence()
+    suspend fun setArenaTypingState(chatId: String, isTyping: Boolean) = cloudArena.setTypingState(chatId, isTyping)
+
+    fun observeArenaAnnouncements() = cloudArena.observeAnnouncements()
+    suspend fun setArenaLoungeAnnouncement(chatId: String, title: String, body: String, updatedByName: String) =
+        cloudArena.setLoungeAnnouncement(chatId, title, body, updatedByName)
+    suspend fun deleteArenaLoungeAnnouncement(chatId: String) = cloudArena.deleteLoungeAnnouncement(chatId)
+
+    fun observeArenaBlockedUsers(userId: String) = cloudArena.observeBlockedUsers(userId)
+    suspend fun blockArenaUser(targetUid: String, targetName: String) = cloudArena.blockUser(targetUid, targetName)
+    suspend fun unblockArenaUser(targetUid: String) = cloudArena.unblockUser(targetUid)
+
+    suspend fun submitArenaSafetyReport(
+        reporterName: String,
+        targetUid: String,
+        targetName: String,
+        chatId: String,
+        messageId: String,
+        messageExcerpt: String,
+        reason: String,
+        details: String,
+    ) = cloudArena.submitSafetyReport(
+        reporterName = reporterName,
+        targetUid = targetUid,
+        targetName = targetName,
+        chatId = chatId,
+        messageId = messageId,
+        messageExcerpt = messageExcerpt,
+        reason = reason,
+        details = details,
+    )
+
+    fun observeArenaSafetyReports() = cloudArena.observeSafetyReports()
+    suspend fun deleteArenaSafetyReport(reportId: String) = cloudArena.deleteSafetyReport(reportId)
 }
 

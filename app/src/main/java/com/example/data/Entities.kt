@@ -139,10 +139,26 @@ data class SleepStory(
     val body: String,
     val category: String = "Evening Ritual",
     val authorName: String = "Smilesleep",
+    val authorUid: String = "",
     val coverImageUrl: String? = null,
+    val coverImageBase64: String? = null,
+    val tags: List<String> = emptyList(),
     val readMinutes: Int = 3,
+    val moderationStatus: String = "approved", // pending, approved, rejected (missing defaults approved)
+    val moderationReason: String = "",
+    val likedByUids: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val isBundledStarter: Boolean = false,
+) {
+    val isApproved: Boolean
+        get() = moderationStatus.isBlank() || moderationStatus.equals("approved", ignoreCase = true)
+
+    fun isLikedBy(uid: String?): Boolean = !uid.isNullOrBlank() && uid in likedByUids
+}
+
+data class StoryModerationResult(
+    val approved: Boolean,
+    val reason: String,
 )
 
 val NIGHTLY_CATEGORIES = listOf(
@@ -521,6 +537,12 @@ data class ArenaDirectoryMember(
         return statusEmoji.trim() to txt
     }
 
+    fun isOnline(nowMs: Long = System.currentTimeMillis()): Boolean =
+        arenaIsOnline(lastSeenMs, nowMs)
+
+    fun presenceLabel(nowMs: Long = System.currentTimeMillis()): String =
+        arenaPresenceLabel(lastSeenMs, nowMs)
+
     fun toArenaProfile(): ArenaUserProfile = ArenaUserProfile(
         userId = userId,
         handle = handle,
@@ -585,6 +607,117 @@ val ARENA_EVENT_CATEGORIES = listOf(
 
 val ARENA_REACTIONS = listOf("❤️", "😂", "😮", "😢", "🙏", "👍", "🌙")
 
+data class ArenaStickerItem(
+    val id: String,
+    val label: String,
+    val altEmoji: String,
+    val url: String = "",
+    val isAnimatedWebp: Boolean = true,
+)
+
+private fun notoEmojiUrl(code: String): String =
+    "https://fonts.gstatic.com/s/e/notoemoji/latest/$code/512.webp"
+
+val NOTO_ANIMATED_EMOJIS: List<ArenaStickerItem> = listOf(
+    "1f600" to "😀", "1f604" to "😄", "1f601" to "😁", "1f606" to "😆",
+    "1f605" to "😅", "1f602" to "😂", "1f923" to "🤣", "1f62d" to "😭",
+    "1f609" to "😉", "1f617" to "😗", "1f61a" to "😚", "1f618" to "😘",
+    "1f929" to "🤩", "1f973" to "🥳", "1fae0" to "🫠", "1f643" to "🙃",
+    "1f642" to "🙂", "1f972" to "🥲", "1f979" to "🥹", "1f60a" to "😊",
+    "263a_fe0f" to "☺", "1f60c" to "😌", "1f642_200d_2195_fe0f" to "🙂", "1f642_200d_2194_fe0f" to "🙂",
+    "1f60f" to "😏", "1f924" to "🤤", "1f60b" to "😋", "1f61b" to "😛",
+    "1f61d" to "😝", "1f61c" to "😜", "1f92a" to "🤪", "1faea" to "🫪",
+    "1f614" to "😔", "1f97a" to "🥺", "1f62c" to "😬", "1f611" to "😑",
+    "1f610" to "😐", "1f636" to "😶", "1f636_200d_1f32b_fe0f" to "😶", "1fae5" to "🫥",
+    "1f910" to "🤐", "1fae1" to "🫡", "1f914" to "🤔", "1f92b" to "🤫",
+    "1fae2" to "🫢", "1f92d" to "🤭", "1f971" to "🥱", "1f917" to "🤗",
+    "1fae3" to "🫣", "1f631" to "😱", "1f928" to "🤨", "1f9d0" to "🧐",
+    "1f612" to "😒", "1f644" to "🙄", "1f62e_200d_1f4a8" to "😮", "1f624" to "😤",
+    "1f621" to "😡", "1f92c" to "🤬", "1f613" to "😓", "1f61e" to "😞",
+    "1f61f" to "😟", "1f622" to "😢", "1f630" to "😰", "1f92f" to "🤯",
+    "1f635_200d_1f4ab" to "😵", "1f974" to "🥴", "1f976" to "🥶", "1f634" to "😴",
+    "1f922" to "🤢", "1fae9" to "🫩", "1f389" to "🎉", "1f4af" to "💯",
+    "1f44d_1f3fb" to "👍", "1f64f_1f3fb" to "🙏",
+).mapIndexed { idx, (code, alt) ->
+    ArenaStickerItem(
+        id = "noto_$code",
+        label = alt,
+        altEmoji = alt,
+        url = notoEmojiUrl(code),
+        isAnimatedWebp = true,
+    )
+}
+
+val CLASSIC_ARENA_EMOJIS: List<String> = listOf(
+    "😀", "😄", "😁", "😂", "🤣", "😊", "😍", "😘",
+    "🥰", "😌", "😴", "🥱", "🤗", "🙏", "👍", "👏",
+    "❤️", "💙", "💜", "🤍", "🌙", "⭐", "✨", "🌟",
+    "☁️", "🌧️", "🌊", "🕯️", "🍵", "📖", "🤲", "🕊️",
+    "🎉", "💯", "🔥", "🌸", "🌺", "🌿", "🎧", "💤",
+)
+
+val CALM_ARENA_STICKERS: List<ArenaStickerItem> = listOf(
+    ArenaStickerItem("calm_sleep", "Sweet Dreams", "😴", notoEmojiUrl("1f634")),
+    ArenaStickerItem("calm_peace", "Peaceful", "😌", notoEmojiUrl("1f60c")),
+    ArenaStickerItem("calm_dua", "Blessings", "🙏", notoEmojiUrl("1f64f_1f3fb")),
+    ArenaStickerItem("calm_yawn", "Sleepy", "🥱", notoEmojiUrl("1f971")),
+    ArenaStickerItem("calm_hug", "Warm Hug", "🤗", notoEmojiUrl("1f917")),
+    ArenaStickerItem("calm_party", "Congrats", "🎉", notoEmojiUrl("1f389")),
+    ArenaStickerItem("calm_hundred", "Keep Going", "💯", notoEmojiUrl("1f4af")),
+    ArenaStickerItem("calm_salute", "Respect", "🫡", notoEmojiUrl("1fae1")),
+    ArenaStickerItem("calm_tears", "Touched", "🥹", notoEmojiUrl("1f979")),
+    ArenaStickerItem("calm_thumbs", "Got It", "👍", notoEmojiUrl("1f44d_1f3fb")),
+    ArenaStickerItem("calm_smile", "Good Vibes", "😊", notoEmojiUrl("1f60a")),
+    ArenaStickerItem("calm_star", "Amazing", "🤩", notoEmojiUrl("1f929")),
+)
+
+const val ARENA_ONLINE_WINDOW_MS = 3L * 60L * 1000L
+
+fun arenaIsOnline(lastSeenMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+    lastSeenMs > 0L && (nowMs - lastSeenMs) in -60_000L..ARENA_ONLINE_WINDOW_MS
+
+fun arenaPresenceLabel(lastSeenMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (lastSeenMs <= 0L) return ""
+    if (arenaIsOnline(lastSeenMs, nowMs)) return "Online"
+    val diffMs = (nowMs - lastSeenMs).coerceAtLeast(0L)
+    val mins = diffMs / 60_000L
+    if (mins < 60L) return "Last seen ${mins.coerceAtLeast(1L)}m ago"
+    val hours = mins / 60L
+    if (hours < 24L) return "Last seen ${hours}h ago"
+    val days = hours / 24L
+    return if (days == 1L) "Last seen yesterday" else "Last seen ${days}d ago"
+}
+
+data class ArenaAnnouncement(
+    val chatId: String,
+    val title: String,
+    val body: String,
+    val updatedByName: String = "Smilesleep Admin",
+    val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+data class ArenaSafetyReport(
+    val id: String,
+    val reporterUid: String,
+    val reporterName: String,
+    val targetUid: String,
+    val targetName: String,
+    val chatId: String = "",
+    val messageId: String = "",
+    val messageExcerpt: String = "",
+    val reason: String,
+    val details: String = "",
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+val ARENA_REPORT_REASONS = listOf(
+    "Harassment or unkindness",
+    "Spam or unwanted links",
+    "Inappropriate content",
+    "Safety concern",
+    "Other",
+)
+
 data class ArenaUserProfile(
     val userId: String,
     val handle: String,
@@ -621,6 +754,12 @@ data class ArenaUserProfile(
         if (statusExpiresAtMs > 0L && statusExpiresAtMs <= nowMs) return null
         return statusEmoji.trim() to txt
     }
+
+    fun isOnline(nowMs: Long = System.currentTimeMillis()): Boolean =
+        arenaIsOnline(lastSeenMs, nowMs)
+
+    fun presenceLabel(nowMs: Long = System.currentTimeMillis()): String =
+        arenaPresenceLabel(lastSeenMs, nowMs)
 }
 
 data class ArenaContact(
@@ -664,8 +803,15 @@ data class ArenaChatRoom(
     val lastMessageSenderName: String = "",
     val lastMessageId: String = "",
     val lastMessageAtMs: Long = 0L,
+    val typingByUid: Map<String, Long> = emptyMap(),
     val updatedAt: Long = 0L,
-)
+) {
+    fun isPeerTyping(peerUid: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (peerUid.isNullOrBlank()) return false
+        val ts = typingByUid[peerUid] ?: return false
+        return ts > 0L && (nowMs - ts) in -5_000L..6_000L
+    }
+}
 
 enum class ArenaMessageDeliveryState {
     PENDING_OFFLINE, // clock icon
@@ -688,13 +834,16 @@ data class ArenaMessage(
     val senderAvatarDecorationUrl: String? = null,
     val senderNameplateUrl: String? = null,
     val text: String,
-    val messageType: String = "TEXT", // TEXT, CHALLENGE
+    val messageType: String = "TEXT", // TEXT, CHALLENGE, VOICE, STICKER
     val replyToId: String? = null,
     val replyToText: String? = null,
     val replyToSenderName: String? = null,
     val challengeTitle: String? = null,
     val challengeReward: String? = null,
     val challengeStatus: String? = null, // INVITED, ACCEPTED, COMPLETED
+    val voiceBase64: String? = null,
+    val voiceDurationSec: Int = 0,
+    val stickerUrl: String? = null,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
     val deletedForUids: List<String> = emptyList(),

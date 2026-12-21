@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticCategory
@@ -13,6 +14,7 @@ import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
+import com.example.data.ArenaSafetyReport
 import com.example.data.ArenaUserProfile
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
@@ -188,6 +190,7 @@ data class ArenaChatRoomDoc(
     val lastMessageSenderName: String = "",
     val lastMessageId: String = "",
     val lastMessageAtMs: Long = 0L,
+    val typingByUid: Map<String, Long> = emptyMap(),
     val updatedAt: Timestamp? = null,
 ) {
     fun toDomain(): ArenaChatRoom = ArenaChatRoom(
@@ -200,6 +203,7 @@ data class ArenaChatRoomDoc(
         lastMessageSenderName = lastMessageSenderName,
         lastMessageId = lastMessageId,
         lastMessageAtMs = lastMessageAtMs,
+        typingByUid = typingByUid,
         updatedAt = updatedAt?.toDate()?.time ?: lastMessageAtMs,
     )
 }
@@ -227,6 +231,9 @@ data class ArenaMessageDoc(
     val challengeTitle: String? = null,
     val challengeReward: String? = null,
     val challengeStatus: String? = null,
+    val voiceBase64: String? = null,
+    val voiceDurationSec: Int = 0,
+    val stickerUrl: String? = null,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
     val deletedForUids: List<String> = emptyList(),
@@ -257,6 +264,9 @@ data class ArenaMessageDoc(
         challengeTitle = challengeTitle,
         challengeReward = challengeReward,
         challengeStatus = challengeStatus,
+        voiceBase64 = voiceBase64,
+        voiceDurationSec = voiceDurationSec.coerceIn(0, 35),
+        stickerUrl = stickerUrl?.takeIf { it.startsWith("https://") },
         isEdited = isEdited,
         deletedForEveryone = deletedForEveryone,
         deletedForUids = deletedForUids,
@@ -286,6 +296,9 @@ class FirestoreArenaRepository(context: Context) {
         const val SUBCOLLECTION_MESSAGES = "messages"
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_CONTACTS = "arena_contacts"
+        const val SUBCOLLECTION_BLOCKED = "arena_blocked"
+        const val COLLECTION_ANNOUNCEMENTS = "arena_announcements"
+        const val COLLECTION_REPORTS = "arena_reports"
     }
 
     private fun DocumentSnapshot.boolAny(vararg keys: String): Boolean {
@@ -307,6 +320,13 @@ class FirestoreArenaRepository(context: Context) {
             val ks = k as? String
             val vs = v as? String
             if (ks != null && vs != null) ks to vs else null
+        }?.toMap().orEmpty()
+
+    private fun DocumentSnapshot.longMap(key: String): Map<String, Long> =
+        (get(key) as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
+            val ks = k as? String
+            val vl = (v as? Number)?.toLong()
+            if (ks != null && vl != null) ks to vl else null
         }?.toMap().orEmpty()
 
     private fun DocumentSnapshot.toArenaProfileOrNull(): ArenaUserProfile? {
@@ -393,6 +413,7 @@ class FirestoreArenaRepository(context: Context) {
             lastMessageSenderName = getString("lastMessageSenderName").orEmpty(),
             lastMessageId = getString("lastMessageId").orEmpty(),
             lastMessageAtMs = lastAt,
+            typingByUid = longMap("typingByUid"),
             updatedAt = tsMillis("updatedAt", lastAt),
         )
     }
@@ -421,6 +442,9 @@ class FirestoreArenaRepository(context: Context) {
             challengeTitle = getString("challengeTitle"),
             challengeReward = getString("challengeReward"),
             challengeStatus = getString("challengeStatus"),
+            voiceBase64 = getString("voiceBase64"),
+            voiceDurationSec = (getLong("voiceDurationSec") ?: 0L).toInt().coerceIn(0, 35),
+            stickerUrl = getString("stickerUrl")?.takeIf { it.startsWith("https://") },
             isEdited = boolAny("isEdited", "edited"),
             deletedForEveryone = boolAny("deletedForEveryone"),
             deletedForUids = stringList("deletedForUids"),
@@ -1285,6 +1309,9 @@ class FirestoreArenaRepository(context: Context) {
         challengeTitle: String? = null,
         challengeReward: String? = null,
         challengeStatus: String? = null,
+        voiceBase64: String? = null,
+        voiceDurationSec: Int = 0,
+        stickerUrl: String? = null,
     ): Result<Unit> = try {
         val uid = requireUid()
         val isGlobal = isRegionalLoungeChatId(chatId)
@@ -1294,8 +1321,17 @@ class FirestoreArenaRepository(context: Context) {
                 "Direct chats require both members."
             }
         }
+        val safeType = when (messageType) {
+            "CHALLENGE", "VOICE", "STICKER" -> messageType
+            else -> "TEXT"
+        }
         val cleanText = text.trim().take(2000)
-        require(cleanText.isNotEmpty() || messageType == "CHALLENGE") { "Message cannot be empty." }
+        require(
+            cleanText.isNotEmpty() ||
+                safeType == "CHALLENGE" ||
+                (safeType == "VOICE" && !voiceBase64.isNullOrBlank()) ||
+                (safeType == "STICKER" && !stickerUrl.isNullOrBlank()),
+        ) { "Message cannot be empty." }
 
         val msgPayload = mutableMapOf<String, Any>(
             "chatId" to chatId,
@@ -1307,7 +1343,7 @@ class FirestoreArenaRepository(context: Context) {
             "senderProRingStyle" to ArenaProRingStyle.byId(senderProfile.proRingStyle).id,
             "senderProAnimStyle" to (if (senderProfile.isPro) ArenaProAnimStyle.byId(senderProfile.proAnimStyle).id else ArenaProAnimStyle.NONE.id),
             "text" to cleanText,
-            "messageType" to (if (messageType == "CHALLENGE") "CHALLENGE" else "TEXT"),
+            "messageType" to safeType,
             "isEdited" to false,
             "deletedForEveryone" to false,
             "deletedForUids" to emptyList<String>(),
@@ -1334,12 +1370,20 @@ class FirestoreArenaRepository(context: Context) {
         challengeStatus?.takeIf { it in listOf("INVITED", "ACCEPTED", "COMPLETED") }?.let {
             msgPayload["challengeStatus"] = it
         }
+        voiceBase64?.takeIf { it.isNotBlank() && it.length <= 275_000 }?.let {
+            msgPayload["voiceBase64"] = it
+            msgPayload["voiceDurationSec"] = voiceDurationSec.coerceIn(1, 35)
+        }
+        stickerUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            msgPayload["stickerUrl"] = it
+        }
 
         val nowMs = System.currentTimeMillis()
-        val roomPreview = if (messageType == "CHALLENGE") {
-            "Challenge: ${challengeTitle ?: cleanText}".take(400)
-        } else {
-            cleanText.take(400)
+        val roomPreview = when (safeType) {
+            "CHALLENGE" -> "Challenge: ${challengeTitle ?: cleanText}".take(400)
+            "VOICE" -> "🎤 Voice note (${voiceDurationSec.coerceAtLeast(1)}s)"
+            "STICKER" -> "${cleanText.ifBlank { "✨" }} Sticker".take(400)
+            else -> cleanText.take(400)
         }
         val roomPayload = mapOf(
             "isGlobal" to isGlobal,
@@ -1350,6 +1394,7 @@ class FirestoreArenaRepository(context: Context) {
             "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
             "lastMessageId" to messageId.take(128),
             "lastMessageAtMs" to nowMs,
+            "typingByUid" to emptyMap<String, Long>(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
 
@@ -1582,5 +1627,221 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not send reply."))
+    }
+
+    // --- Presence Heartbeat, Typing Indicators, Pinned Lounge Announcements, Blocks & Reports ---
+
+    suspend fun touchPresence() {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        val now = System.currentTimeMillis()
+        runCatching {
+            val batch = db.batch()
+            val payload = mapOf(
+                "lastSeenMs" to now,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            batch.update(db.collection(COLLECTION_PROFILES).document(uid), payload)
+            batch.update(db.collection(COLLECTION_DIRECTORY).document(uid), payload)
+            batch.commit().await()
+        }
+    }
+
+    suspend fun setTypingState(chatId: String, isTyping: Boolean) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        if (isRegionalLoungeChatId(chatId)) return
+        runCatching {
+            val value: Any = if (isTyping) System.currentTimeMillis() else FieldValue.delete()
+            db.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .update(
+                    mapOf(
+                        "typingByUid.$uid" to value,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                .await()
+        }
+    }
+
+    fun observeAnnouncements(): Flow<Result<Map<String, ArenaAnnouncement>>> =
+        db.collection(COLLECTION_ANNOUNCEMENTS)
+            .snapshots()
+            .map { snap ->
+                val map = snap.documents.mapNotNull { doc ->
+                    val title = doc.getString("title")?.trim().orEmpty()
+                    val body = doc.getString("body")?.trim().orEmpty()
+                    if (title.isEmpty() || body.isEmpty()) return@mapNotNull null
+                    doc.id to ArenaAnnouncement(
+                        chatId = doc.id,
+                        title = title,
+                        body = body,
+                        updatedByName = doc.getString("updatedByName").orEmpty().ifBlank { "Smilesleep Admin" },
+                        updatedAtMs = doc.getLong("updatedAtMs") ?: System.currentTimeMillis(),
+                    )
+                }.toMap()
+                Result.success(map)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load announcements.")))
+            }
+
+    suspend fun setLoungeAnnouncement(
+        chatId: String,
+        title: String,
+        body: String,
+        updatedByName: String,
+    ): Result<Unit> = try {
+        requireUid()
+        require(isRegionalLoungeChatId(chatId)) { "Announcements are only for Lounge rooms." }
+        val cleanTitle = title.trim().take(100)
+        val cleanBody = body.trim().take(400)
+        require(cleanTitle.isNotEmpty() && cleanBody.isNotEmpty()) { "Title and announcement message are required." }
+        db.collection(COLLECTION_ANNOUNCEMENTS).document(chatId).set(
+            mapOf(
+                "title" to cleanTitle,
+                "body" to cleanBody,
+                "updatedByName" to updatedByName.trim().take(80).ifBlank { "Smilesleep Admin" },
+                "updatedAtMs" to System.currentTimeMillis(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to pin announcement."))
+    }
+
+    suspend fun deleteLoungeAnnouncement(chatId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_ANNOUNCEMENTS).document(chatId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to remove announcement."))
+    }
+
+    fun observeBlockedUsers(userId: String): Flow<Result<Map<String, String>>> =
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_BLOCKED)
+            .snapshots()
+            .map { snap ->
+                val map = snap.documents.associate { doc ->
+                    doc.id to (doc.getString("targetName")?.ifBlank { "Member" } ?: "Member")
+                }
+                Result.success(map)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync blocked users.")))
+            }
+
+    suspend fun blockUser(targetUid: String, targetName: String): Result<Unit> = try {
+        val uid = requireUid()
+        require(targetUid != uid) { "You cannot block yourself." }
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_BLOCKED)
+            .document(targetUid)
+            .set(
+                mapOf(
+                    "blockedAt" to System.currentTimeMillis(),
+                    "targetName" to targetName.trim().take(80).ifBlank { "Member" },
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not block member."))
+    }
+
+    suspend fun unblockUser(targetUid: String): Result<Unit> = try {
+        val uid = requireUid()
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_BLOCKED)
+            .document(targetUid)
+            .delete()
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not unblock member."))
+    }
+
+    suspend fun submitSafetyReport(
+        reporterName: String,
+        targetUid: String,
+        targetName: String,
+        chatId: String,
+        messageId: String,
+        messageExcerpt: String,
+        reason: String,
+        details: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val reportId = "rep_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val payload = mutableMapOf<String, Any>(
+            "reporterUid" to uid,
+            "reporterName" to reporterName.trim().take(80).ifBlank { "Member" },
+            "targetUid" to targetUid.trim().take(128),
+            "targetName" to targetName.trim().take(80).ifBlank { "Member" },
+            "reason" to reason.trim().take(120).ifBlank { "Safety concern" },
+            "createdAtMs" to System.currentTimeMillis(),
+        )
+        if (chatId.isNotBlank()) payload["chatId"] = chatId.take(128)
+        if (messageId.isNotBlank()) payload["messageId"] = messageId.take(128)
+        if (messageExcerpt.isNotBlank()) payload["messageExcerpt"] = messageExcerpt.trim().take(240)
+        if (details.isNotBlank()) payload["details"] = details.trim().take(500)
+        db.collection(COLLECTION_REPORTS).document(reportId).set(payload).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not send report."))
+    }
+
+    fun observeSafetyReports(): Flow<Result<List<ArenaSafetyReport>>> =
+        db.collection(COLLECTION_REPORTS)
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    val reason = doc.getString("reason")?.trim().orEmpty()
+                    if (reason.isEmpty()) return@mapNotNull null
+                    ArenaSafetyReport(
+                        id = doc.id,
+                        reporterUid = doc.getString("reporterUid").orEmpty(),
+                        reporterName = doc.getString("reporterName").orEmpty().ifBlank { "Member" },
+                        targetUid = doc.getString("targetUid").orEmpty(),
+                        targetName = doc.getString("targetName").orEmpty().ifBlank { "Member" },
+                        chatId = doc.getString("chatId").orEmpty(),
+                        messageId = doc.getString("messageId").orEmpty(),
+                        messageExcerpt = doc.getString("messageExcerpt").orEmpty(),
+                        reason = reason,
+                        details = doc.getString("details").orEmpty(),
+                        createdAtMs = doc.getLong("createdAtMs") ?: System.currentTimeMillis(),
+                    )
+                }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load safety reports.")))
+            }
+
+    suspend fun deleteSafetyReport(reportId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_REPORTS).document(reportId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to dismiss report."))
     }
 }

@@ -32,8 +32,11 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -77,6 +80,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
@@ -85,9 +93,12 @@ import com.example.data.ArenaEventBanner
 import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
 import com.example.data.ArenaProRingStyle
+import com.example.data.ArenaStickerItem
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.XpHistoryEntry
+import com.example.data.arenaIsOnline
+import com.example.data.arenaPresenceLabel
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
@@ -131,6 +142,8 @@ fun ChatArenaScreen(
     arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
     arenaDirectoryLoaded: Boolean = true,
     peerProfilesCache: Map<String, ArenaUserProfile> = emptyMap(),
+    arenaAnnouncements: Map<String, ArenaAnnouncement> = emptyMap(),
+    blockedUsers: Map<String, String> = emptyMap(),
     countryMemberCounts: Map<String, Int> = emptyMap(),
     joinedEventIds: Set<String> = emptySet(),
     userXp: Long = 0L,
@@ -172,6 +185,12 @@ fun ChatArenaScreen(
     onOpenDmWithProfile: (ArenaUserProfile) -> Unit,
     onCloseChat: () -> Unit,
     onSendText: (text: String, replyTo: ArenaMessage?) -> Unit,
+    onSendVoice: (base64: String, durationSec: Int, replyTo: ArenaMessage?) -> Unit = { _, _, _ -> },
+    onSendSticker: (ArenaStickerItem, replyTo: ArenaMessage?) -> Unit = { _, _ -> },
+    onTypingChanged: (Boolean) -> Unit = {},
+    onBlockUser: (targetUid: String, targetName: String) -> Unit = { _, _ -> },
+    onUnblockUser: (targetUid: String) -> Unit = {},
+    onReportTarget: (targetUid: String, targetName: String, chatId: String, messageId: String, messageExcerpt: String, reason: String, details: String) -> Unit = { _, _, _, _, _, _, _ -> },
     onSendChallenge: (title: String, reward: String) -> Unit,
     onEditMessage: (messageId: String, newText: String) -> Unit,
     onToggleReaction: (ArenaMessage, String) -> Unit,
@@ -234,6 +253,9 @@ fun ChatArenaScreen(
             }
             contactNick ?: activeChatPeerProfile?.displayName ?: if (isChatPeerLoading) "" else activeRoomTitle
         }
+        val activeRoomTyping = remember(activeChatId, dmRooms) {
+            dmRooms.firstOrNull { it.id == activeChatId }?.typingByUid.orEmpty()
+        }
         ArenaConversationScreen(
             chatId = activeChatId,
             roomTitle = resolvedTitle,
@@ -246,6 +268,11 @@ fun ChatArenaScreen(
             isPeerProfileLoading = isChatPeerLoading,
             cosmetics = cosmetics,
             arenaDirectory = arenaDirectory,
+            peerProfilesCache = peerProfilesCache,
+            contacts = contacts,
+            blockedUids = blockedUsers.keys,
+            activeRoomTypingByUid = activeRoomTyping,
+            loungeAnnouncement = arenaAnnouncements[activeChatId],
             activeLoungeCountryCode = activeLoungeCountryCode,
             onOpenSwitchRegion = { showRegionPickerDialog = true },
             onBack = onCloseChat,
@@ -258,11 +285,17 @@ fun ChatArenaScreen(
                 }
             },
             onSendText = onSendText,
+            onSendVoice = onSendVoice,
+            onSendSticker = onSendSticker,
+            onTypingChanged = onTypingChanged,
             onSendChallenge = onSendChallenge,
             onEditMessage = onEditMessage,
             onToggleReaction = onToggleReaction,
             onDeleteForMe = onDeleteForMe,
             onDeleteForEveryone = onDeleteForEveryone,
+            onReportMessage = { msg, reason, details ->
+                onReportTarget(msg.senderUid, msg.senderName, activeChatId, msg.id, msg.text, reason, details)
+            },
             onAcceptChallenge = onAcceptChallenge,
             onCompleteChallenge = onCompleteChallenge,
             onSelectWallpaper = onSelectWallpaper,
@@ -402,27 +435,7 @@ fun ChatArenaScreen(
                         }
                     }
 
-                    // My WhatsApp-style Status Thought Bubble right beneath the header
-                    if (myProfile != null) {
-                        item(key = "my_status_bubble") {
-                            val myStatus = myProfile.activeStatus()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ArenaStatusThoughtBubble(
-                                    emoji = myStatus?.first.orEmpty(),
-                                    text = myStatus?.second.orEmpty(),
-                                    placeholderText = "Share a calm status…",
-                                    compact = false,
-                                    onClick = { showMyStatusEditor = true },
-                                    modifier = Modifier.testTag("arena_my_status_bubble"),
-                                )
-                            }
-                        }
-                    }
+                    // Status editor moved cleanly to Settings; status bubble displays only inside profile views.
 
                     // Mandatory First-Time Profile Banner (if missing or loading)
                     if (!profileLoaded) {
@@ -764,7 +777,8 @@ fun ChatArenaScreen(
                                                 ?: contact?.nameplateUrl,
                                             cosmetics = cosmetics,
                                         )
-                                        val peerStatus = cachedPeer?.activeStatus() ?: dirMember?.activeStatus()
+                                        val peerLastSeen = cachedPeer?.lastSeenMs ?: dirMember?.lastSeenMs ?: 0L
+                                        val isPeerOnline = arenaIsOnline(peerLastSeen)
                                         val timeStr = remember(room.lastMessageAtMs) {
                                             if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
                                         }
@@ -785,13 +799,27 @@ fun ChatArenaScreen(
                                                 modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                ArenaAvatar(
-                                                    displayName = label,
-                                                    avatarBase64 = avatarBase64,
-                                                    isPro = isPeerPro,
-                                                    decorationUrl = decorationUrl,
-                                                    size = 48.dp,
-                                                )
+                                                Box {
+                                                    ArenaAvatar(
+                                                        displayName = label,
+                                                        avatarBase64 = avatarBase64,
+                                                        isPro = isPeerPro,
+                                                        decorationUrl = decorationUrl,
+                                                        size = 48.dp,
+                                                    )
+                                                    if (isPeerOnline) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomEnd)
+                                                                .size(13.dp)
+                                                                .clip(CircleShape)
+                                                                .background(smile.cardSurface)
+                                                                .padding(2.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(0xFF22C55E)),
+                                                        )
+                                                    }
+                                                }
                                                 Spacer(Modifier.width(12.dp))
                                                 Column(
                                                     modifier = Modifier.weight(1f),
@@ -803,13 +831,6 @@ fun ChatArenaScreen(
                                                         isPro = isPeerPro,
                                                         compact = true,
                                                     )
-                                                    if (peerStatus != null) {
-                                                        ArenaStatusThoughtBubble(
-                                                            emoji = peerStatus.first,
-                                                            text = peerStatus.second,
-                                                            compact = true,
-                                                        )
-                                                    }
                                                     Text(
                                                         text = room.lastMessageText.ifBlank { "Open conversation" },
                                                         style = MaterialTheme.typography.bodySmall,
@@ -1001,7 +1022,7 @@ fun ChatArenaScreen(
                                         directUrl = cached?.nameplateUrl ?: dirMember?.nameplateUrl ?: contact.nameplateUrl,
                                         cosmetics = cosmetics,
                                     )
-                                    val peerStatus = cached?.activeStatus() ?: dirMember?.activeStatus()
+                                    val isPeerOnline = arenaIsOnline(cached?.lastSeenMs ?: dirMember?.lastSeenMs ?: 0L)
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
                                         color = smile.cardSurface,
@@ -1026,13 +1047,27 @@ fun ChatArenaScreen(
                                             modifier = Modifier.padding(12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            ArenaAvatar(
-                                                displayName = contact.preferredName,
-                                                avatarBase64 = avatarBase64,
-                                                isPro = isPeerPro,
-                                                decorationUrl = decorUrl,
-                                                size = 48.dp,
-                                            )
+                                            Box {
+                                                ArenaAvatar(
+                                                    displayName = contact.preferredName,
+                                                    avatarBase64 = avatarBase64,
+                                                    isPro = isPeerPro,
+                                                    decorationUrl = decorUrl,
+                                                    size = 48.dp,
+                                                )
+                                                if (isPeerOnline) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(13.dp)
+                                                            .clip(CircleShape)
+                                                            .background(smile.cardSurface)
+                                                            .padding(2.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFF22C55E)),
+                                                    )
+                                                }
+                                            }
                                             Spacer(Modifier.width(12.dp))
                                             Column(
                                                 modifier = Modifier.weight(1f),
@@ -1044,13 +1079,6 @@ fun ChatArenaScreen(
                                                     isPro = isPeerPro,
                                                     compact = true,
                                                 )
-                                                if (peerStatus != null) {
-                                                    ArenaStatusThoughtBubble(
-                                                        emoji = peerStatus.first,
-                                                        text = peerStatus.second,
-                                                        compact = true,
-                                                    )
-                                                }
                                                 Text(
                                                     text = "@${contact.handle} • ${contact.phoneNumber}",
                                                     style = MaterialTheme.typography.bodySmall,
@@ -1114,7 +1142,7 @@ fun ChatArenaScreen(
                                             directUrl = profile.nameplateUrl,
                                             cosmetics = cosmetics,
                                         )
-                                        val peerStatus = profile.activeStatus()
+                                        val isPeerOnline = arenaIsOnline(profile.lastSeenMs)
                                         Surface(
                                             shape = RoundedCornerShape(18.dp),
                                             color = smile.cardSurface,
@@ -1129,13 +1157,27 @@ fun ChatArenaScreen(
                                                 modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                ArenaAvatar(
-                                                    displayName = profile.displayName,
-                                                    avatarBase64 = profile.avatarBase64,
-                                                    isPro = profile.isPro,
-                                                    decorationUrl = decorUrl,
-                                                    size = 48.dp,
-                                                )
+                                                Box {
+                                                    ArenaAvatar(
+                                                        displayName = profile.displayName,
+                                                        avatarBase64 = profile.avatarBase64,
+                                                        isPro = profile.isPro,
+                                                        decorationUrl = decorUrl,
+                                                        size = 48.dp,
+                                                    )
+                                                    if (isPeerOnline) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomEnd)
+                                                                .size(13.dp)
+                                                                .clip(CircleShape)
+                                                                .background(smile.cardSurface)
+                                                                .padding(2.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(0xFF22C55E)),
+                                                        )
+                                                    }
+                                                }
                                                 Spacer(Modifier.width(12.dp))
                                                 Column(
                                                     modifier = Modifier.weight(1f),
@@ -1147,13 +1189,6 @@ fun ChatArenaScreen(
                                                         isPro = profile.isPro,
                                                         compact = true,
                                                     )
-                                                    if (peerStatus != null) {
-                                                        ArenaStatusThoughtBubble(
-                                                            emoji = peerStatus.first,
-                                                            text = peerStatus.second,
-                                                            compact = true,
-                                                        )
-                                                    }
                                                     Text(
                                                         text = "@${profile.handle} • Tap to save nickname",
                                                         style = MaterialTheme.typography.bodySmall,
@@ -1266,11 +1301,13 @@ fun ChatArenaScreen(
 
     inspectPeerProfile?.let { peer ->
         val savedNick = contacts.firstOrNull { it.contactUid == peer.userId }?.nickname.orEmpty()
+        val isBlocked = peer.userId in blockedUsers
         ArenaPeerProfileDialog(
             peer = peer,
             cosmetics = cosmetics,
             initialNickname = savedNick,
             isMe = peer.userId == myUid,
+            isBlocked = isBlocked,
             onSaveNickname = { nick ->
                 onSaveContactNickname(peer, nick) { ok, _ ->
                     if (ok) inspectPeerProfile = null
@@ -1282,10 +1319,18 @@ fun ChatArenaScreen(
                     inspectPeerProfile = null
                 }
             } else null,
+            onToggleBlock = {
+                if (isBlocked) onUnblockUser(peer.userId)
+                else onBlockUser(peer.userId, peer.displayName)
+            },
+            onReportUser = { reason, details ->
+                onReportTarget(peer.userId, peer.displayName, "", "", "", reason, details)
+            },
             onStartChat = {
                 inspectPeerProfile = null
                 onOpenDmWithProfile(peer)
             },
+            onCopyFeedback = onShowMessage,
             onDismiss = { inspectPeerProfile = null },
         )
     }
@@ -1720,14 +1765,20 @@ private fun ArenaPeerProfileDialog(
     cosmetics: List<ArenaCosmeticItem>,
     initialNickname: String,
     isMe: Boolean,
+    isBlocked: Boolean = false,
     onSaveNickname: (String) -> Unit,
     onDeleteContact: (() -> Unit)?,
+    onToggleBlock: () -> Unit = {},
+    onReportUser: (reason: String, details: String) -> Unit = { _, _ -> },
     onStartChat: () -> Unit,
+    onCopyFeedback: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     var nickname by remember(peer, initialNickname) { mutableStateOf(initialNickname) }
+    var showReportDialog by remember { mutableStateOf(false) }
 
     val resolvedDesign = remember(peer, cosmetics) {
         CosmeticMediaSupport.resolveCosmeticSource(peer.profileDesignId, peer.profileDesignUrl, cosmetics)
@@ -1917,12 +1968,53 @@ private fun ArenaPeerProfileDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "@${peer.handle}",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Username", "@${peer.handle}"))
+                                            onCopyFeedback("Copied @${peer.handle}")
+                                        },
+                                        modifier = Modifier.testTag("arena_copy_peer_handle_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy username",
+                                            tint = primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Presence pill + status thought bubble (bubble appears ONLY inside profile views)
+                        val presenceText = arenaPresenceLabel(peer.lastSeenMs)
+                        if (presenceText.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (arenaIsOnline(peer.lastSeenMs)) Color(0xFF22C55E) else MaterialTheme.colorScheme.outline),
+                                )
                                 Text(
-                                    text = "@${peer.handle}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = presenceText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (arenaIsOnline(peer.lastSeenMs)) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -1955,7 +2047,27 @@ private fun ArenaPeerProfileDialog(
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Username", "@${peer.handle}"))
+                                            onCopyFeedback("Copied @${peer.handle}")
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy username",
+                                            tint = primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                                 ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber)
                                 ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}")
                                 if (peer.bio.isNotBlank()) {
@@ -2023,6 +2135,33 @@ private fun ArenaPeerProfileDialog(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Safety controls: Block / Report
+                        if (!isMe) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onToggleBlock,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isBlocked) "Unblock" else "Block", maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = { showReportDialog = true },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Flag, contentDescription = null, tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Report", color = smile.coralIcon, maxLines = 1, softWrap = false)
                                 }
                             }
                         }

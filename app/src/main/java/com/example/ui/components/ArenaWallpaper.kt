@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.HorizontalDivider
@@ -267,6 +268,7 @@ fun ArenaMessageActionSheet(
     onCopy: () -> Unit,
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: () -> Unit,
+    onReport: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -364,6 +366,18 @@ fun ArenaMessageActionSheet(
                     tint = smile.coralIcon,
                     onClick = {
                         onDeleteForEveryone()
+                        onDismiss()
+                    },
+                )
+            }
+
+            if (!isOwnMessage && onReport != null) {
+                ActionSheetRow(
+                    icon = Icons.Rounded.Flag,
+                    label = "Report message",
+                    tint = smile.coralIcon,
+                    onClick = {
+                        onReport()
                         onDismiss()
                     },
                 )

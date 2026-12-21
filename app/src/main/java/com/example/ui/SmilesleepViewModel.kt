@@ -30,6 +30,7 @@ import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
+import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
@@ -39,6 +40,8 @@ import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
 import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
+import com.example.data.ArenaSafetyReport
+import com.example.data.ArenaStickerItem
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.BugReport
@@ -323,6 +326,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaDmRoomsListenerJob: Job? = null
     private var arenaGlobalRoomListenerJob: Job? = null
     private var arenaMessagesListenerJob: Job? = null
+    private var arenaAnnouncementsListenerJob: Job? = null
+    private var arenaBlockedListenerJob: Job? = null
+    private var arenaReportsListenerJob: Job? = null
+    private var arenaTypingClearJob: Job? = null
+    private var lastPresenceTouchMs: Long = 0L
+    private var lastTypingPingMs: Long = 0L
     private var activeCloudUid: String? = null
     private var lastManualDowngradeMs: Long = 0L
     private var lastLocalCreditConsumeMs: Long = 0L
@@ -385,6 +394,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _peerProfilesCache = MutableStateFlow<Map<String, ArenaUserProfile>>(emptyMap())
     val peerProfilesCache: StateFlow<Map<String, ArenaUserProfile>> = _peerProfilesCache.asStateFlow()
+
+    private val _arenaAnnouncements = MutableStateFlow<Map<String, ArenaAnnouncement>>(emptyMap())
+    val arenaAnnouncements: StateFlow<Map<String, ArenaAnnouncement>> = _arenaAnnouncements.asStateFlow()
+
+    private val _arenaBlockedUsers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val arenaBlockedUsers: StateFlow<Map<String, String>> = _arenaBlockedUsers.asStateFlow()
+
+    private val _arenaSafetyReports = MutableStateFlow<List<ArenaSafetyReport>>(emptyList())
+    val arenaSafetyReports: StateFlow<List<ArenaSafetyReport>> = _arenaSafetyReports.asStateFlow()
 
     private val peerProfilesInFlight = mutableSetOf<String>()
     private val peerProfilesAttempted = mutableSetOf<String>()
@@ -1200,6 +1218,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         res.onSuccess { _allCreditOrders.value = it }
                     }
                 }
+                arenaReportsListenerJob?.cancel()
+                arenaReportsListenerJob = viewModelScope.launch {
+                    repo.observeArenaSafetyReports().collect { res ->
+                        res.onSuccess { _arenaSafetyReports.value = it }
+                    }
+                }
             }
         }
 
@@ -1395,8 +1419,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     _exploreState.value = _exploreState.value.copy(
                         stats = _exploreState.value.stats.copy(storyCount = remoteList.size),
                     )
-                    // Notify listeners automatically whenever a brand new Nightly post arrives
-                    val latest = remoteList.maxByOrNull { it.createdAt }
+                    // Notify listeners automatically whenever a brand new approved Nightly post arrives
+                    val latest = remoteList.filter { it.isApproved }.maxByOrNull { it.createdAt }
                     if (latest != null) {
                         val lastSeen = repo.preferencesFlow.first().lastSeenStoryMs
                         if (lastSeen == 0L) {
@@ -1564,7 +1588,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        arenaAnnouncementsListenerJob = viewModelScope.launch {
+            repo.observeArenaAnnouncements().collect { res ->
+                res.onSuccess { _arenaAnnouncements.value = it }
+            }
+        }
+
+        arenaBlockedListenerJob = viewModelScope.launch {
+            repo.observeArenaBlockedUsers(user.uid).collect { res ->
+                res.onSuccess { _arenaBlockedUsers.value = it }
+            }
+        }
+
         viewModelScope.launch { flushArenaOutbox() }
+        touchArenaPresence(force = true)
     }
 
     fun detachCloudListeners() {
@@ -1588,6 +1625,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaDmRoomsListenerJob?.cancel()
         arenaGlobalRoomListenerJob?.cancel()
         arenaMessagesListenerJob?.cancel()
+        arenaAnnouncementsListenerJob?.cancel()
+        arenaBlockedListenerJob?.cancel()
+        arenaReportsListenerJob?.cancel()
+        arenaTypingClearJob?.cancel()
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -1608,6 +1649,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaDmRoomsListenerJob = null
         arenaGlobalRoomListenerJob = null
         arenaMessagesListenerJob = null
+        arenaAnnouncementsListenerJob = null
+        arenaBlockedListenerJob = null
+        arenaReportsListenerJob = null
+        arenaTypingClearJob = null
         activeCloudUid = null
         _isAuthSignedIn.value = false
         _entitlementLoading.value = false
@@ -1632,6 +1677,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaDirectory.value = emptyList()
         _arenaDirectoryLoaded.value = false
         _peerProfilesCache.value = emptyMap()
+        _arenaAnnouncements.value = emptyMap()
+        _arenaBlockedUsers.value = emptyMap()
+        _arenaSafetyReports.value = emptyList()
         peerProfilesInFlight.clear()
         peerProfilesAttempted.clear()
         lastAutoSyncedDirectoryKey = ""
@@ -1976,6 +2024,105 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }.onFailure { err ->
                 showMessage(err.message ?: "Could not delete story")
             }
+        }
+    }
+
+    fun submitUserStoryWithSilentReview(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google to publish a story.")
+            return
+        }
+        val authorName = _arenaProfile.value?.displayName?.takeIf { it.isNotBlank() }
+            ?: user.displayName?.takeIf { it.isNotBlank() }
+            ?: "Smilesleep Member"
+
+        viewModelScope.launch {
+            val res = repo.submitUserSleepStory(
+                title = title,
+                subtitle = subtitle,
+                body = body,
+                category = category,
+                authorName = authorName,
+                tags = tags,
+                coverImageUrl = coverImageUrl,
+                coverImageBase64 = coverImageBase64,
+            )
+            res.onSuccess { savedStory ->
+                // Quiet submission message — do NOT mention automated review to the user
+                onDone(true, "Submitted! We'll notify you as soon as it's published.")
+                showMessage("Story submitted")
+
+                // Silent background review via GroqAiAgentService
+                viewModelScope.launch {
+                    val review = groqAgent.reviewUserStory(
+                        title = savedStory.title,
+                        subtitle = savedStory.subtitle,
+                        body = savedStory.body,
+                        category = savedStory.category,
+                        tags = savedStory.tags,
+                    )
+                    review.onSuccess { verdict ->
+                        repo.updateStoryModeration(
+                            storyId = savedStory.id,
+                            approved = verdict.approved,
+                            reason = verdict.reason,
+                        )
+                        val notifTitle = if (verdict.approved) {
+                            "Your story is live!"
+                        } else {
+                            "Story not published"
+                        }
+                        val notifBody = if (verdict.approved) {
+                            "\"${savedStory.title}\" is now live in Nightly Reads for everyone to enjoy."
+                        } else {
+                            "\"${savedStory.title}\" could not be published: ${verdict.reason}"
+                        }
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = notifTitle,
+                                body = notifBody,
+                                type = "NIGHTLY_STORY",
+                                targetScreen = NotificationTarget.NIGHTLY.name,
+                                isRead = false,
+                            ),
+                        )
+                        ReminderScheduler.postSystemNotification(
+                            context = app,
+                            notificationId = (savedStory.id.hashCode() and 0x7FFF) + 41000,
+                            title = notifTitle,
+                            body = notifBody,
+                            target = NotificationTarget.NIGHTLY,
+                        )
+                    }.onFailure {
+                        // Leave as pending silently so admin can still publish/manage it
+                    }
+                }
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not submit your story.")
+            }
+        }
+    }
+
+    fun toggleStoryLike(story: SleepStory) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            showMessage("Sign in with Google to like stories.")
+            return
+        }
+        val currentlyLiked = story.isLikedBy(uid)
+        viewModelScope.launch {
+            repo.toggleStoryLike(story.id, uid, currentlyLiked)
+                .onFailure { err -> showMessage(err.message ?: "Could not update like.") }
         }
     }
 
@@ -3328,6 +3475,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _activeArenaRoomTitle.value = title
         _activeArenaMemberUids.value = memberUids
         ArenaNotificationHelper.cancelForChat(app, chatId)
+        touchArenaPresence()
+        if (!isRegionalLoungeChatId(chatId)) {
+            ensurePeerProfilesLoaded(memberUids.filter { it != uid })
+        }
 
         arenaMessagesListenerJob?.cancel()
         arenaMessagesListenerJob = viewModelScope.launch {
@@ -3335,6 +3486,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 res.onSuccess { list ->
                     _cloudArenaMessages.value = list
                     _arenaError.value = null
+                    // Always hydrate every sender's latest profile/avatar/cosmetics in Lounges & DMs
+                    ensurePeerProfilesLoaded(list.map { it.senderUid }.distinct().filter { it != uid })
                     // Mark peer messages as read (triggers blue ✓✓ for sender!)
                     val unreadIds = list.filter { it.senderUid != uid && uid !in it.readByUids }.map { it.id }
                     if (unreadIds.isNotEmpty() && _activeArenaChatId.value == chatId) {
@@ -3390,10 +3543,193 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun closeActiveArenaChat() {
+        val closingId = _activeArenaChatId.value
+        if (!closingId.isNullOrBlank() && !isRegionalLoungeChatId(closingId)) {
+            viewModelScope.launch { repo.setArenaTypingState(closingId, false) }
+        }
+        arenaTypingClearJob?.cancel()
         _activeArenaChatId.value = null
         arenaMessagesListenerJob?.cancel()
         arenaMessagesListenerJob = null
         _cloudArenaMessages.value = emptyList()
+    }
+
+    fun touchArenaPresence(force: Boolean = false) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        if (_arenaProfile.value == null && !force) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPresenceTouchMs < 60_000L) return
+        lastPresenceTouchMs = now
+        viewModelScope.launch {
+            if (uid.isNotBlank()) {
+                repo.touchArenaPresence()
+            }
+        }
+    }
+
+    fun updateArenaTyping(isTyping: Boolean) {
+        val chatId = _activeArenaChatId.value ?: return
+        if (isRegionalLoungeChatId(chatId)) return
+        arenaTypingClearJob?.cancel()
+        val now = System.currentTimeMillis()
+        if (isTyping) {
+            if (now - lastTypingPingMs > 2_500L) {
+                lastTypingPingMs = now
+                viewModelScope.launch { repo.setArenaTypingState(chatId, true) }
+            }
+            arenaTypingClearJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(4_000L)
+                repo.setArenaTypingState(chatId, false)
+            }
+        } else {
+            lastTypingPingMs = 0L
+            viewModelScope.launch { repo.setArenaTypingState(chatId, false) }
+        }
+    }
+
+    fun sendArenaVoiceMessage(
+        voiceBase64: String,
+        durationSec: Int,
+        replyTo: ArenaMessage? = null,
+    ) {
+        val myProfile = _arenaProfile.value
+        val chatId = _activeArenaChatId.value
+        if (myProfile == null || chatId.isNullOrBlank()) {
+            showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        val msgId = "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val members = if (isRegionalLoungeChatId(chatId)) emptyList() else _activeArenaMemberUids.value.distinct().take(2)
+        val roomTitle = if (isRegionalLoungeChatId(chatId)) {
+            val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+            loungeTitleForCountry(cc)
+        } else {
+            _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
+        }
+        viewModelScope.launch {
+            repo.cloudArena.sendMessage(
+                messageId = msgId,
+                chatId = chatId,
+                memberUids = members,
+                roomTitle = roomTitle,
+                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                text = "Voice note",
+                messageType = "VOICE",
+                replyToId = replyTo?.id,
+                replyToText = replyTo?.text?.take(120),
+                replyToSenderName = replyTo?.senderName,
+                voiceBase64 = voiceBase64,
+                voiceDurationSec = durationSec.coerceIn(1, 35),
+            ).onFailure { err ->
+                showMessage(err.message ?: "Could not send voice note.")
+            }
+        }
+    }
+
+    fun sendArenaStickerMessage(
+        sticker: ArenaStickerItem,
+        replyTo: ArenaMessage? = null,
+    ) {
+        val myProfile = _arenaProfile.value
+        val chatId = _activeArenaChatId.value
+        if (myProfile == null || chatId.isNullOrBlank()) {
+            showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        val msgId = "stk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val members = if (isRegionalLoungeChatId(chatId)) emptyList() else _activeArenaMemberUids.value.distinct().take(2)
+        val roomTitle = if (isRegionalLoungeChatId(chatId)) {
+            val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+            loungeTitleForCountry(cc)
+        } else {
+            _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
+        }
+        viewModelScope.launch {
+            repo.cloudArena.sendMessage(
+                messageId = msgId,
+                chatId = chatId,
+                memberUids = members,
+                roomTitle = roomTitle,
+                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                text = sticker.altEmoji,
+                messageType = "STICKER",
+                replyToId = replyTo?.id,
+                replyToText = replyTo?.text?.take(120),
+                replyToSenderName = replyTo?.senderName,
+                stickerUrl = sticker.url,
+            ).onFailure { err ->
+                showMessage(err.message ?: "Could not send sticker.")
+            }
+        }
+    }
+
+    fun blockArenaUser(targetUid: String, targetName: String) {
+        viewModelScope.launch {
+            repo.blockArenaUser(targetUid, targetName)
+                .onSuccess { showMessage("Blocked $targetName") }
+                .onFailure { err -> showMessage(err.message ?: "Could not block member") }
+        }
+    }
+
+    fun unblockArenaUser(targetUid: String) {
+        viewModelScope.launch {
+            repo.unblockArenaUser(targetUid)
+                .onSuccess { showMessage("Unblocked member") }
+                .onFailure { err -> showMessage(err.message ?: "Could not unblock member") }
+        }
+    }
+
+    fun submitArenaSafetyReport(
+        targetUid: String,
+        targetName: String,
+        chatId: String = "",
+        messageId: String = "",
+        messageExcerpt: String = "",
+        reason: String,
+        details: String = "",
+    ) {
+        val reporterName = _arenaProfile.value?.displayName ?: Firebase.auth.currentUser?.displayName ?: "Member"
+        viewModelScope.launch {
+            repo.submitArenaSafetyReport(
+                reporterName = reporterName,
+                targetUid = targetUid,
+                targetName = targetName,
+                chatId = chatId,
+                messageId = messageId,
+                messageExcerpt = messageExcerpt,
+                reason = reason,
+                details = details,
+            ).onSuccess {
+                showMessage("Report sent to Smilesleep safety team")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not send report")
+            }
+        }
+    }
+
+    fun adminSetLoungeAnnouncement(chatId: String, title: String, body: String) {
+        val adminName = _arenaProfile.value?.displayName ?: "Smilesleep Admin"
+        viewModelScope.launch {
+            repo.setArenaLoungeAnnouncement(chatId, title, body, adminName)
+                .onSuccess { showMessage("Pinned announcement updated") }
+                .onFailure { err -> showMessage(err.message ?: "Could not pin announcement") }
+        }
+    }
+
+    fun adminDeleteLoungeAnnouncement(chatId: String) {
+        viewModelScope.launch {
+            repo.deleteArenaLoungeAnnouncement(chatId)
+                .onSuccess { showMessage("Announcement removed") }
+                .onFailure { err -> showMessage(err.message ?: "Could not remove announcement") }
+        }
+    }
+
+    fun adminDeleteSafetyReport(reportId: String) {
+        viewModelScope.launch {
+            repo.deleteArenaSafetyReport(reportId)
+                .onSuccess { showMessage("Report dismissed") }
+                .onFailure { err -> showMessage(err.message ?: "Could not dismiss report") }
+        }
     }
 
     fun sendArenaMessage(

@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,13 +38,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,22 +82,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.layout.ContentScale
 import com.example.data.ARENA_REACTIONS
+import com.example.data.ARENA_REPORT_REASONS
+import com.example.data.ArenaAnnouncement
+import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaDirectoryMember
 import com.example.data.ArenaMessage
+import com.example.data.ArenaStickerItem
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
+import com.example.data.arenaIsOnline
+import com.example.data.arenaPresenceLabel
 import com.example.data.isRegionalLoungeChatId
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.ArenaDoodleWallpaperCanvas
+import com.example.ui.components.ArenaEmojiStickerPicker
 import com.example.ui.components.ArenaMessageActionSheet
 import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
+import com.example.ui.components.ArenaVoiceNoteBubble
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.ShimmerSkeletonBox
+import com.example.ui.components.VoiceNoteRecorderBar
 import com.example.ui.theme.SmileTheme
 import com.example.util.SubscriptionPricingHelper
 import java.text.SimpleDateFormat
@@ -109,16 +134,25 @@ fun ArenaConversationScreen(
     isPeerProfileLoading: Boolean = false,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
     arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
+    peerProfilesCache: Map<String, ArenaUserProfile> = emptyMap(),
+    contacts: List<ArenaContact> = emptyList(),
+    blockedUids: Set<String> = emptySet(),
+    activeRoomTypingByUid: Map<String, Long> = emptyMap(),
+    loungeAnnouncement: ArenaAnnouncement? = null,
     activeLoungeCountryCode: String = "BD",
     onOpenSwitchRegion: () -> Unit = {},
     onBack: () -> Unit,
     onOpenPeerProfile: (String) -> Unit,
     onSendText: (text: String, replyTo: ArenaMessage?) -> Unit,
+    onSendVoice: (base64: String, durationSec: Int, replyTo: ArenaMessage?) -> Unit = { _, _, _ -> },
+    onSendSticker: (ArenaStickerItem, replyTo: ArenaMessage?) -> Unit = { _, _ -> },
+    onTypingChanged: (Boolean) -> Unit = {},
     onSendChallenge: (title: String, reward: String) -> Unit = { _, _ -> },
     onEditMessage: (messageId: String, newText: String) -> Unit,
     onToggleReaction: (ArenaMessage, String) -> Unit,
     onDeleteForMe: (messageId: String) -> Unit,
     onDeleteForEveryone: (messageId: String) -> Unit,
+    onReportMessage: (ArenaMessage, reason: String, details: String) -> Unit = { _, _, _ -> },
     onAcceptChallenge: (ArenaMessage) -> Unit,
     onCompleteChallenge: (ArenaMessage) -> Unit,
     onSelectWallpaper: (ArenaWallpaperStyle) -> Unit,
@@ -136,9 +170,25 @@ fun ArenaConversationScreen(
     var replyingTo by remember { mutableStateOf<ArenaMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ArenaMessage?>(null) }
     var actionTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
+    var reportTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
     var showEmojiTray by remember { mutableStateOf(false) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var announcementExpanded by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showLoungeSheet by remember { mutableStateOf(false) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            showEmojiTray = false
+            isRecordingVoice = true
+        } else {
+            onCopyFeedback("Microphone permission is needed for voice notes.")
+        }
+    }
 
     val isGlobal = isRegionalLoungeChatId(chatId)
     val loungeCountryInfo = remember(activeLoungeCountryCode) {
@@ -148,11 +198,29 @@ fun ArenaConversationScreen(
         arenaDirectory.filter { it.countryCode.equals(activeLoungeCountryCode, ignoreCase = true) }
     }
 
-    // Group messages with clean date separator headers
-    val timelineItems = remember(messages) { buildTimelineEntries(messages) }
+    val visibleMessages = remember(messages, blockedUids, searchQuery) {
+        val unblocked = if (blockedUids.isEmpty()) messages else messages.filter { it.senderUid !in blockedUids }
+        val q = searchQuery.trim()
+        if (q.isEmpty()) unblocked else unblocked.filter {
+            it.text.contains(q, ignoreCase = true) ||
+                it.senderName.contains(q, ignoreCase = true) ||
+                it.challengeTitle.orEmpty().contains(q, ignoreCase = true)
+        }
+    }
 
-    LaunchedEffect(messages.size) {
-        if (timelineItems.isNotEmpty()) {
+    val isPeerTyping = remember(activeRoomTypingByUid, peerProfile?.userId, isGlobal) {
+        if (isGlobal) false else {
+            val peerId = peerProfile?.userId ?: return@remember false
+            val ts = activeRoomTypingByUid[peerId] ?: return@remember false
+            ts > 0L && (System.currentTimeMillis() - ts) in -5_000L..6_000L
+        }
+    }
+
+    // Group messages with clean date separator headers
+    val timelineItems = remember(visibleMessages) { buildTimelineEntries(visibleMessages) }
+
+    LaunchedEffect(visibleMessages.size, searchQuery) {
+        if (searchQuery.isBlank() && timelineItems.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(timelineItems.lastIndex) }
         }
     }
@@ -212,19 +280,36 @@ fun ArenaConversationScreen(
                             shape = CircleShape,
                         )
                     } else {
-                        ArenaAvatar(
-                            displayName = roomTitle,
-                            avatarBase64 = peerProfile?.avatarBase64,
-                            isPro = peerProfile?.isPro == true,
-                            ringStyleId = peerProfile?.proRingStyle ?: "classic",
-                            animStyleId = peerProfile?.proAnimStyle ?: "none",
-                            decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
-                                id = peerProfile?.avatarDecorationId,
-                                directUrl = peerProfile?.avatarDecorationUrl,
-                                cosmetics = cosmetics,
-                            ),
-                            size = 42.dp,
-                        )
+                        Box {
+                            ArenaAvatar(
+                                displayName = roomTitle,
+                                avatarBase64 = peerProfile?.avatarBase64,
+                                isPro = peerProfile?.isPro == true,
+                                ringStyleId = peerProfile?.proRingStyle ?: "classic",
+                                animStyleId = peerProfile?.proAnimStyle ?: "none",
+                                decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                    id = peerProfile?.avatarDecorationId,
+                                    directUrl = peerProfile?.avatarDecorationUrl,
+                                    cosmetics = cosmetics,
+                                ),
+                                size = 42.dp,
+                            )
+                            val peerLastSeen = peerProfile?.lastSeenMs
+                                ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
+                                ?: 0L
+                            if (arenaIsOnline(peerLastSeen)) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.cardSurface)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -257,21 +342,44 @@ fun ArenaConversationScreen(
                                     ArenaProBadgePill(compact = true)
                                 }
                             }
-                            val peerStatus = peerProfile?.activeStatus()
+                            val peerLastSeen = peerProfile?.lastSeenMs
+                                ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
+                                ?: 0L
+                            val presenceText = arenaPresenceLabel(peerLastSeen)
                             Text(
                                 text = when {
-                                    isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info & settings"
-                                    peerStatus != null -> "${peerStatus.first.ifBlank { "💭" }} ${peerStatus.second}"
-                                    peerProfile != null -> "@${peerProfile.handle} • Tap for profile & nickname"
+                                    isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info"
+                                    isPeerTyping -> "typing…"
+                                    presenceText.isNotEmpty() -> presenceText
+                                    peerProfile != null -> "@${peerProfile.handle}"
                                     else -> "Private Smilesleep Chat"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = when {
+                                    !isGlobal && isPeerTyping -> primary
+                                    !isGlobal && arenaIsOnline(peerLastSeen) -> Color(0xFF16A34A)
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = if (!isGlobal && isPeerTyping) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                }
+
+                IconButton(
+                    onClick = {
+                        showSearchBar = !showSearchBar
+                        if (!showSearchBar) searchQuery = ""
+                    },
+                    modifier = Modifier.testTag("arena_chat_search_toggle"),
+                ) {
+                    Icon(
+                        imageVector = if (showSearchBar) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = "Search messages",
+                        tint = if (showSearchBar) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 IconButton(
@@ -282,6 +390,116 @@ fun ArenaConversationScreen(
                         imageVector = Icons.Rounded.Palette,
                         contentDescription = "Chat wallpaper",
                         tint = primary,
+                    )
+                }
+            }
+        }
+
+        // Toggleable Message Search Bar
+        if (showSearchBar) {
+            Surface(
+                color = smile.cardSurface,
+                border = BorderStroke(0.5.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(primary),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp)
+                            .testTag("arena_chat_search_input"),
+                        decorationBox = { inner ->
+                            Box {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search messages in this chat…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        Text(
+                            text = "${visibleMessages.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = primary,
+                        )
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Admin-Pinned Collapsible Lounge Announcement Banner
+        if (isGlobal && loungeAnnouncement != null) {
+            Surface(
+                color = smile.blueSoft,
+                border = BorderStroke(0.5.dp, primary.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { announcementExpanded = !announcementExpanded }
+                    .testTag("arena_pinned_announcement_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = loungeAnnouncement.title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = loungeAnnouncement.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (announcementExpanded) 12 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (announcementExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = "Expand announcement",
+                        tint = primary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -364,12 +582,47 @@ fun ArenaConversationScreen(
                         is ArenaTimelineItem.MsgItem -> {
                             val msg = entry.message
                             val isOwn = msg.senderUid == myUid
+                            val cachedSender = peerProfilesCache[msg.senderUid]
+                            val dirSender = arenaDirectory.firstOrNull { it.userId == msg.senderUid }
+                            val contactSender = contacts.firstOrNull { it.contactUid == msg.senderUid }
+                            val resolvedName = contactSender?.preferredName
+                                ?: cachedSender?.displayName?.takeIf { it.isNotBlank() }
+                                ?: dirSender?.displayName?.takeIf { it.isNotBlank() }
+                                ?: msg.senderName
+                            val resolvedAvatar = cachedSender?.avatarBase64
+                                ?: dirSender?.avatarBase64
+                                ?: contactSender?.avatarBase64
+                                ?: msg.senderAvatarBase64
+                            val resolvedIsPro = cachedSender?.isPro ?: dirSender?.isPro ?: contactSender?.isPro ?: msg.senderIsPro
+                            val resolvedRing = cachedSender?.proRingStyle ?: contactSender?.proRingStyle ?: msg.senderProRingStyle ?: "classic"
+                            val resolvedAnim = cachedSender?.proAnimStyle ?: contactSender?.proAnimStyle ?: msg.senderProAnimStyle ?: "none"
+                            val resolvedDecor = CosmeticMediaSupport.resolveCosmeticSource(
+                                id = cachedSender?.avatarDecorationId ?: dirSender?.avatarDecorationId,
+                                directUrl = cachedSender?.avatarDecorationUrl ?: dirSender?.avatarDecorationUrl ?: contactSender?.avatarDecorationUrl ?: msg.senderAvatarDecorationUrl,
+                                cosmetics = cosmetics,
+                            )
+                            val resolvedPlate = CosmeticMediaSupport.resolveCosmeticSource(
+                                id = cachedSender?.nameplateId ?: dirSender?.nameplateId,
+                                directUrl = cachedSender?.nameplateUrl ?: dirSender?.nameplateUrl ?: contactSender?.nameplateUrl ?: msg.senderNameplateUrl,
+                                cosmetics = cosmetics,
+                            )
+                            val resolvedOnline = arenaIsOnline(
+                                cachedSender?.lastSeenMs ?: dirSender?.lastSeenMs ?: 0L,
+                            )
                             ArenaMessageBubble(
                                 message = msg,
                                 isOwn = isOwn,
                                 isGlobalRoom = isGlobal,
                                 peerUid = peerProfile?.userId,
                                 myUid = myUid,
+                                senderDisplayName = resolvedName,
+                                senderAvatarBase64 = resolvedAvatar,
+                                senderIsPro = resolvedIsPro,
+                                senderRingStyle = resolvedRing,
+                                senderAnimStyle = resolvedAnim,
+                                senderDecorationUrl = resolvedDecor,
+                                senderNameplateUrl = resolvedPlate,
+                                senderIsOnline = resolvedOnline,
                                 onLongOrClick = { actionTargetMsg = msg },
                                 onSenderClick = { onOpenPeerProfile(msg.senderUid) },
                                 onAcceptChallenge = { onAcceptChallenge(msg) },
@@ -435,124 +688,141 @@ fun ArenaConversationScreen(
             }
         }
 
-        // Quick Calm Emoji Strip
-        if (showEmojiTray) {
-            Surface(
-                color = smile.cardSurface,
-                border = BorderStroke(0.5.dp, smile.divider),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    (ARENA_REACTIONS + listOf("✨", "🕌", "😴")).forEach { emoji ->
-                        Text(
-                            text = emoji,
-                            fontSize = 22.sp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { inputText += emoji }
-                                .padding(6.dp),
-                        )
-                    }
-                }
-            }
+        // Tabbed Animated Noto Emoji, Classic Emoji & Calm Sticker Grid
+        if (showEmojiTray && !isRecordingVoice) {
+            ArenaEmojiStickerPicker(
+                onInsertEmoji = { emoji -> inputText += emoji },
+                onSendSticker = { sticker ->
+                    onSendSticker(sticker, replyingTo)
+                    replyingTo = null
+                },
+                onDismiss = { showEmojiTray = false },
+            )
         }
 
-        // WhatsApp-style Calm Rounded Composer Pill + Circular Send Button
-        Surface(
-            color = Color.Transparent,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Composer Pill OR Live Voice Recorder Bar
+        if (isRecordingVoice) {
+            VoiceNoteRecorderBar(
+                onSendVoice = { b64, durSec ->
+                    isRecordingVoice = false
+                    onSendVoice(b64, durSec, replyingTo)
+                    replyingTo = null
+                },
+                onCancel = { isRecordingVoice = false },
+                onError = onCopyFeedback,
+            )
+        } else {
+            Surface(
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.weight(1f),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(1.dp, smile.divider),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        IconButton(onClick = { showEmojiTray = !showEmojiTray }) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEmotions,
-                                contentDescription = "Toggle emojis",
-                                tint = if (showEmojiTray) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.CenterStart,
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (inputText.isEmpty()) {
-                                Text(
-                                    text = "Message",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            IconButton(
+                                onClick = { showEmojiTray = !showEmojiTray },
+                                modifier = Modifier.testTag("arena_emoji_toggle_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEmotions,
+                                    contentDescription = "Toggle emojis and stickers",
+                                    tint = if (showEmojiTray) primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            BasicTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                maxLines = 5,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(primary),
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 10.dp)
-                                    .testTag("arena_message_input"),
-                            )
+                                    .weight(1f)
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (inputText.isEmpty()) {
+                                    Text(
+                                        text = "Message",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = inputText,
+                                    onValueChange = { next ->
+                                        inputText = next
+                                        onTypingChanged(next.isNotBlank())
+                                    },
+                                    maxLines = 5,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(primary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 10.dp)
+                                        .testTag("arena_message_input"),
+                                )
+                            }
                         }
                     }
-                }
 
-                Surface(
-                    shape = CircleShape,
-                    color = primary,
-                    shadowElevation = 3.dp,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            val clean = inputText.trim()
-                            if (clean.isEmpty()) return@clickable
-                            val editTarget = editingMessage
-                            if (editTarget != null) {
-                                onEditMessage(editTarget.id, clean)
-                                editingMessage = null
-                            } else {
-                                onSendText(clean, replyingTo)
-                                replyingTo = null
+                    val hasText = inputText.trim().isNotEmpty()
+                    Surface(
+                        shape = CircleShape,
+                        color = primary,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                if (!hasText) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        showEmojiTray = false
+                                        isRecordingVoice = true
+                                    } else {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                    return@clickable
+                                }
+                                val clean = inputText.trim()
+                                val editTarget = editingMessage
+                                if (editTarget != null) {
+                                    onEditMessage(editTarget.id, clean)
+                                    editingMessage = null
+                                } else {
+                                    onSendText(clean, replyingTo)
+                                    replyingTo = null
+                                }
+                                inputText = ""
+                                onTypingChanged(false)
                             }
-                            inputText = ""
+                            .testTag(if (hasText) "arena_send_button" else "arena_mic_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                                contentDescription = if (hasText) "Send message" else "Record voice note",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
-                        .testTag("arena_send_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send message",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
                     }
                 }
             }
@@ -580,7 +850,21 @@ fun ArenaConversationScreen(
             },
             onDeleteForMe = { onDeleteForMe(target.id) },
             onDeleteForEveryone = { onDeleteForEveryone(target.id) },
+            onReport = if (target.senderUid != myUid) {
+                { reportTargetMsg = target }
+            } else null,
             onDismiss = { actionTargetMsg = null },
+        )
+    }
+
+    reportTargetMsg?.let { target ->
+        ArenaReportDialog(
+            targetName = target.senderName,
+            onSubmit = { reason, details ->
+                onReportMessage(target, reason, details)
+                reportTargetMsg = null
+            },
+            onDismiss = { reportTargetMsg = null },
         )
     }
 
@@ -755,6 +1039,14 @@ private fun ArenaMessageBubble(
     isGlobalRoom: Boolean,
     peerUid: String?,
     myUid: String,
+    senderDisplayName: String = message.senderName,
+    senderAvatarBase64: String? = message.senderAvatarBase64,
+    senderIsPro: Boolean = message.senderIsPro,
+    senderRingStyle: String = message.senderProRingStyle ?: "classic",
+    senderAnimStyle: String = message.senderProAnimStyle ?: "none",
+    senderDecorationUrl: String? = message.senderAvatarDecorationUrl,
+    senderNameplateUrl: String? = message.senderNameplateUrl,
+    senderIsOnline: Boolean = false,
     onLongOrClick: () -> Unit,
     onSenderClick: () -> Unit,
     onAcceptChallenge: () -> Unit,
@@ -764,6 +1056,7 @@ private fun ArenaMessageBubble(
     val primary = MaterialTheme.colorScheme.primary
     val ownBubbleBg = if (smile.isNight) Color(0xFF1A3A63) else Color(0xFFD9ECFF)
     val peerBubbleBg = if (smile.isNight) Color(0xFF192436) else Color.White
+    val isSticker = !message.deletedForEveryone && message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()
     val bubbleShape = if (isOwn) {
         RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     } else {
@@ -779,9 +1072,9 @@ private fun ArenaMessageBubble(
     ) {
         Surface(
             shape = bubbleShape,
-            color = if (isOwn) ownBubbleBg else peerBubbleBg,
-            border = BorderStroke(0.6.dp, smile.divider),
-            shadowElevation = 1.dp,
+            color = if (isSticker) Color.Transparent else if (isOwn) ownBubbleBg else peerBubbleBg,
+            border = if (isSticker) null else BorderStroke(0.6.dp, smile.divider),
+            shadowElevation = if (isSticker) 0.dp else 1.dp,
             modifier = Modifier
                 .widthIn(min = 96.dp, max = 305.dp)
                 .clip(bubbleShape)
@@ -790,7 +1083,7 @@ private fun ArenaMessageBubble(
                     onLongClick = onLongOrClick,
                 ),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = if (isSticker) 4.dp else 12.dp, vertical = if (isSticker) 4.dp else 8.dp)) {
                 if (!isOwn && isGlobalRoom) {
                     Row(
                         modifier = Modifier
@@ -800,19 +1093,33 @@ private fun ArenaMessageBubble(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ArenaAvatar(
-                            displayName = message.senderName,
-                            avatarBase64 = message.senderAvatarBase64,
-                            isPro = message.senderIsPro,
-                            ringStyleId = message.senderProRingStyle ?: "classic",
-                            animStyleId = message.senderProAnimStyle ?: "none",
-                            decorationUrl = message.senderAvatarDecorationUrl,
-                            size = 28.dp,
-                        )
+                        Box {
+                            ArenaAvatar(
+                                displayName = senderDisplayName,
+                                avatarBase64 = senderAvatarBase64,
+                                isPro = senderIsPro,
+                                ringStyleId = senderRingStyle,
+                                animStyleId = senderAnimStyle,
+                                decorationUrl = senderDecorationUrl,
+                                size = 30.dp,
+                            )
+                            if (senderIsOnline) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isOwn) ownBubbleBg else peerBubbleBg)
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                )
+                            }
+                        }
                         ArenaNameplateBanner(
-                            displayName = message.senderName,
-                            nameplateUrl = message.senderNameplateUrl,
-                            isPro = message.senderIsPro,
+                            displayName = senderDisplayName,
+                            nameplateUrl = senderNameplateUrl,
+                            isPro = senderIsPro,
                             compact = true,
                         )
                     }
@@ -917,6 +1224,21 @@ private fun ArenaMessageBubble(
                             }
                         }
                     }
+                } else if (message.messageType == "VOICE") {
+                    ArenaVoiceNoteBubble(
+                        messageId = message.id,
+                        voiceBase64 = message.voiceBase64,
+                        durationSec = message.voiceDurationSec,
+                        accentColor = primary,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else if (message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()) {
+                    AnimatedCosmeticImage(
+                        source = message.stickerUrl,
+                        contentDescription = message.text.ifBlank { "Animated sticker" },
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(124.dp),
+                    )
                 } else {
                     Text(
                         text = message.text,
@@ -1016,4 +1338,71 @@ private fun buildTimelineEntries(messages: List<ArenaMessage>): List<ArenaTimeli
         out += ArenaTimelineItem.MsgItem(msg)
     }
     return out
+}
+
+@Composable
+internal fun ArenaReportDialog(
+    targetName: String,
+    onSubmit: (reason: String, details: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedReason by remember { mutableStateOf(ARENA_REPORT_REASONS.first()) }
+    var details by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Report $targetName",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Help keep Smilesleep calm and safe. Choose a reason:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ARENA_REPORT_REASONS.forEach { reason ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedReason = reason }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selectedReason == reason,
+                            onClick = { selectedReason = reason },
+                        )
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it.take(400) },
+                    label = { Text("Optional details") },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(selectedReason, details.trim()) },
+                shape = RoundedCornerShape(50),
+            ) {
+                Text("Send Report", maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }

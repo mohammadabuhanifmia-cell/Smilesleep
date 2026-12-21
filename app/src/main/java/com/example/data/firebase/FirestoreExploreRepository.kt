@@ -92,8 +92,14 @@ data class SleepStoryDoc(
     val body: String = "",
     val category: String = "Evening Ritual",
     val authorName: String = "Smilesleep",
+    val authorUid: String = "",
     val coverImageUrl: String? = null,
+    val coverImageBase64: String? = null,
+    val tags: List<String> = emptyList(),
     val readMinutes: Int = 3,
+    val moderationStatus: String = "approved",
+    val moderationReason: String = "",
+    val likedByUids: List<String> = emptyList(),
     val createdBy: String = "",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -105,8 +111,14 @@ data class SleepStoryDoc(
         body = body,
         category = category.ifBlank { "Evening Ritual" },
         authorName = authorName.ifBlank { "Smilesleep" },
+        authorUid = authorUid.ifBlank { createdBy },
         coverImageUrl = coverImageUrl?.takeIf { it.startsWith("https://") },
+        coverImageBase64 = coverImageBase64?.takeIf { it.isNotBlank() },
+        tags = tags.filter { it.isNotBlank() }.take(12),
         readMinutes = readMinutes.coerceIn(1, 60),
+        moderationStatus = moderationStatus.ifBlank { "approved" },
+        moderationReason = moderationReason,
+        likedByUids = likedByUids.filter { it.isNotBlank() },
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         isBundledStarter = false,
     )
@@ -518,7 +530,128 @@ class FirestoreExploreRepository(context: Context) {
     }
 
     /**
-     * Deletes a Nightly sleep story (admin-only per firestore.rules).
+     * User-submitted Nightly story saved quietly as pending before background review.
+     */
+    suspend fun submitUserSleepStory(
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+    ): Result<SleepStory> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim()
+        val cleanSubtitle = subtitle.trim().ifBlank { cleanTitle.take(120) }
+        val cleanBody = body.trim()
+        val cleanCategory = if (category in ALLOWED_STORY_CATEGORIES) category else ALLOWED_STORY_CATEGORIES.first()
+        val cleanAuthor = authorName.trim().ifBlank { "Smilesleep Member" }.take(80)
+        val cleanTags = tags.map { it.trim().removePrefix("#").take(24) }.filter { it.isNotEmpty() }.distinct().take(10)
+        val cleanCoverUrl = coverImageUrl?.trim()?.takeIf { it.isNotBlank() && isValidHttpsUrl(it) }
+        val cleanCoverB64 = coverImageBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
+        val wordCount = cleanBody.split(Regex("\\s+")).count { it.isNotBlank() }
+        val readMinutes = ((wordCount / 180.0).toInt() + 1).coerceIn(1, 30)
+
+        require(cleanTitle.length in 1..160) { "Title must be between 1 and 160 characters." }
+        require(cleanSubtitle.length in 1..280) { "Subtitle must be between 1 and 280 characters." }
+        require(cleanBody.length in 1..8000) { "Story content must be between 1 and 8000 characters." }
+        if (!coverImageUrl.isNullOrBlank() && cleanCoverUrl == null) {
+            throw IllegalArgumentException("Cover image URL must start with https://")
+        }
+
+        val docId = "ustory_${System.currentTimeMillis()}_${uid.take(6)}"
+        val payload = hashMapOf<String, Any?>(
+            "title" to cleanTitle,
+            "subtitle" to cleanSubtitle,
+            "body" to cleanBody,
+            "category" to cleanCategory,
+            "authorName" to cleanAuthor,
+            "authorUid" to uid,
+            "coverImageUrl" to cleanCoverUrl,
+            "coverImageBase64" to cleanCoverB64,
+            "tags" to cleanTags,
+            "readMinutes" to readMinutes,
+            "moderationStatus" to "pending",
+            "moderationReason" to "",
+            "likedByUids" to emptyList<String>(),
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }
+
+        db.collection(COLLECTION_STORIES).document(docId).set(payload).await()
+
+        Result.success(
+            SleepStory(
+                id = docId,
+                title = cleanTitle,
+                subtitle = cleanSubtitle,
+                body = cleanBody,
+                category = cleanCategory,
+                authorName = cleanAuthor,
+                authorUid = uid,
+                coverImageUrl = cleanCoverUrl,
+                coverImageBase64 = cleanCoverB64,
+                tags = cleanTags,
+                readMinutes = readMinutes,
+                moderationStatus = "pending",
+                moderationReason = "",
+                likedByUids = emptyList(),
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.CREATE, COLLECTION_STORIES)
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun updateStoryModeration(
+        storyId: String,
+        approved: Boolean,
+        reason: String,
+    ): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_STORIES).document(storyId).update(
+            mapOf(
+                "moderationStatus" to if (approved) "approved" else "rejected",
+                "moderationReason" to reason.trim().take(280),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_STORIES/$storyId")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun toggleStoryLike(
+        storyId: String,
+        uid: String,
+        currentlyLiked: Boolean,
+    ): Result<Unit> = try {
+        requireUid()
+        val op = if (currentlyLiked) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid)
+        db.collection(COLLECTION_STORIES).document(storyId).update(
+            mapOf("likedByUids" to op),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_STORIES/$storyId")
+        Result.failure(Exception(msg, e))
+    }
+
+    /**
+     * Deletes a Nightly sleep story (admin or story author per firestore.rules).
      */
     suspend fun deleteSleepStory(storyId: String): Result<Unit> = try {
         requireUid()

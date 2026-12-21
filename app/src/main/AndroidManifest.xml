@@ -32,6 +32,9 @@
     <!-- Optional user-initiated battery exemption helper for all-night reliability -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Optional voice notes inside Chat Arena (requested at runtime when tapping mic) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />

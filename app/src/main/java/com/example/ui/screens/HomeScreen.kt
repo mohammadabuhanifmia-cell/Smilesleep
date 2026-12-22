@@ -141,6 +141,7 @@ fun HomeScreen(
     myCircleRank: Int = 0,
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
+    onOpenNavDrawer: (() -> Unit)? = null,
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -233,6 +234,7 @@ fun HomeScreen(
                     isProActive = isProActive,
                     openNavMenuTrigger = openNavMenuTrigger,
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
+                    onOpenNavDrawer = onOpenNavDrawer,
                 )
             }
 

@@ -49,6 +49,7 @@ import com.example.data.CloudExploreTrack
 import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
 import com.example.data.DownloadState
+import com.example.data.DreamGuardStats
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
@@ -419,6 +420,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         .map { prefs -> decodeXpHistoryJson(prefs.xpHistoryJson) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val dreamGuardStats: StateFlow<DreamGuardStats> = combine(
+        _arenaProfile,
+        preferences,
+    ) { profile, prefs ->
+        if (profile != null) {
+            DreamGuardStats.fromProfile(profile)
+        } else {
+            decodeDreamGuardJson(prefs.dreamGuardJson)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DreamGuardStats())
+
     val joinedEventIds: StateFlow<Set<String>> = preferences
         .map { it.joinedEventIds }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -457,6 +469,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         "cheer" -> "Sent Kind Cheer" to "Community"
         "arena challenge" -> "Completed Arena Challenge" to "Arena"
         "event_join" -> "Joined Arena Event" to "Event"
+        "dream_guard" -> "Dream Guard Session" to "Game"
+        "dream_guard_dawn" -> "Dream Guard Dawn Victory" to "Game"
         else -> reason.replace("_", " ").replaceFirstChar { it.uppercase() } to "Sleep"
     }
 
@@ -3605,6 +3619,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun resolveActiveDmMembers(chatId: String, myUid: String): List<String> {
+        if (isRegionalLoungeChatId(chatId)) return emptyList()
+        val existing = _activeArenaMemberUids.value.filter { it.isNotBlank() }.distinct()
+        if (myUid in existing && existing.size == 2) return existing.sorted()
+        if (chatId.startsWith("dm_")) {
+            val rest = chatId.removePrefix("dm_")
+            val other = rest.replace(myUid, "").trim('_')
+            if (other.isNotBlank() && other != myUid) return listOf(myUid, other).sorted()
+        }
+        return existing.take(2)
+    }
+
     fun sendArenaVoiceMessage(
         voiceBase64: String,
         durationSec: Int,
@@ -3612,12 +3638,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         val myProfile = _arenaProfile.value
         val chatId = _activeArenaChatId.value
-        if (myProfile == null || chatId.isNullOrBlank()) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (myProfile == null || chatId.isNullOrBlank() || myUid.isNullOrBlank()) {
             showMessage("Complete your Chat Arena profile first.")
             return
         }
         val msgId = "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
-        val members = if (isRegionalLoungeChatId(chatId)) emptyList() else _activeArenaMemberUids.value.distinct().take(2)
+        val members = resolveActiveDmMembers(chatId, myUid)
         val roomTitle = if (isRegionalLoungeChatId(chatId)) {
             val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
             loungeTitleForCountry(cc)
@@ -3650,12 +3677,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         val myProfile = _arenaProfile.value
         val chatId = _activeArenaChatId.value
-        if (myProfile == null || chatId.isNullOrBlank()) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (myProfile == null || chatId.isNullOrBlank() || myUid.isNullOrBlank()) {
             showMessage("Complete your Chat Arena profile first.")
             return
         }
         val msgId = "stk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
-        val members = if (isRegionalLoungeChatId(chatId)) emptyList() else _activeArenaMemberUids.value.distinct().take(2)
+        val members = resolveActiveDmMembers(chatId, myUid)
         val roomTitle = if (isRegionalLoungeChatId(chatId)) {
             val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
             loungeTitleForCountry(cc)
@@ -4021,6 +4049,135 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 .onSuccess { showMessage("Deleted banner \"${banner.title}\"") }
                 .onFailure { err -> showMessage(err.message ?: "Delete failed") }
         }
+    }
+
+    private fun decodeDreamGuardJson(raw: String): DreamGuardStats {
+        if (raw.isBlank()) return DreamGuardStats()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            DreamGuardStats(
+                pureSleepMinutes = obj.optInt("pureSleepMinutes", 0).coerceAtLeast(0),
+                dreamCoins = obj.optInt("dreamCoins", 0).coerceAtLeast(0),
+                bestNightMinutes = obj.optInt("bestNightMinutes", 0).coerceAtLeast(0),
+                guardianLevel = obj.optInt("guardianLevel", 1).coerceIn(1, 100),
+                moonLanternLv = obj.optInt("moonLanternLv", 1).coerceIn(1, 10),
+                rainShieldLv = obj.optInt("rainShieldLv", 0).coerceIn(0, 10),
+                lullabyChimeLv = obj.optInt("lullabyChimeLv", 0).coerceIn(0, 10),
+                warmBlanketLv = obj.optInt("warmBlanketLv", 0).coerceIn(0, 10),
+                burstCharges = obj.optInt("burstCharges", 1).coerceIn(0, 99),
+                freezeCharges = obj.optInt("freezeCharges", 1).coerceIn(0, 99),
+            )
+        }.getOrDefault(DreamGuardStats())
+    }
+
+    private fun commitDreamGuardStats(next: DreamGuardStats, syncMessage: String? = null) {
+        val currentProfile = _arenaProfile.value
+        if (currentProfile != null) {
+            _arenaProfile.value = currentProfile.copy(
+                pureSleepMinutes = next.pureSleepMinutes,
+                dreamCoins = next.dreamCoins,
+                bestNightMinutes = next.bestNightMinutes,
+                guardianLevel = next.guardianLevel,
+                dreamGameUpgrades = next.toUpgradesMap(),
+            )
+        }
+        viewModelScope.launch {
+            repo.saveLocalDreamGuardStats(next)
+            val signedInUid = Firebase.auth.currentUser?.uid
+            if (signedInUid != null && currentProfile != null) {
+                repo.updateDreamGuardStats(next).onFailure { err ->
+                    showMessage(err.message ?: "Saved locally — cloud sync will retry.")
+                }
+            }
+            if (!syncMessage.isNullOrBlank()) {
+                showMessage(syncMessage)
+            }
+        }
+    }
+
+    fun recordDreamGuardSession(minutesSlept: Int, coinsEarned: Int, dawnVictory: Boolean) {
+        if (minutesSlept <= 0 && coinsEarned <= 0) return
+        val cur = dreamGuardStats.value
+        val safeMin = minutesSlept.coerceAtLeast(0)
+        val safeCoins = coinsEarned.coerceAtLeast(0)
+        val next = cur.copy(
+            pureSleepMinutes = cur.pureSleepMinutes + safeMin,
+            dreamCoins = cur.dreamCoins + safeCoins,
+            bestNightMinutes = maxOf(cur.bestNightMinutes, safeMin),
+        )
+        val summary = if (dawnVictory) {
+            "Golden Dawn! +${safeMin}m Pure Sleep • +$safeCoins Coins"
+        } else {
+            "Saved +${safeMin}m Pure Sleep • +$safeCoins Coins"
+        }
+        commitDreamGuardStats(next, summary)
+        if (Firebase.auth.currentUser != null && safeMin > 0) {
+            val xp = (safeMin * 8 + if (dawnVictory) 40 else 0).coerceAtLeast(5)
+            awardSleepXp(
+                xpDelta = xp.toLong(),
+                minutesDelta = safeMin.toLong(),
+                countSession = dawnVictory,
+                reason = if (dawnVictory) "dream_guard_dawn" else "dream_guard",
+            )
+        }
+    }
+
+    fun upgradeDreamGuardDefense(defenseId: String, cost: Int): Boolean {
+        val cur = dreamGuardStats.value
+        if (cur.dreamCoins < cost) {
+            showMessage("Need $cost Dream Coins for this upgrade.")
+            return false
+        }
+        val next = when (defenseId) {
+            "moonLantern" -> if (cur.moonLanternLv < 10) cur.copy(dreamCoins = cur.dreamCoins - cost, moonLanternLv = cur.moonLanternLv + 1) else return false
+            "rainShield" -> if (cur.rainShieldLv < 10) cur.copy(dreamCoins = cur.dreamCoins - cost, rainShieldLv = cur.rainShieldLv + 1) else return false
+            "lullabyChime" -> if (cur.lullabyChimeLv < 10) cur.copy(dreamCoins = cur.dreamCoins - cost, lullabyChimeLv = cur.lullabyChimeLv + 1) else return false
+            "warmBlanket" -> if (cur.warmBlanketLv < 10) cur.copy(dreamCoins = cur.dreamCoins - cost, warmBlanketLv = cur.warmBlanketLv + 1) else return false
+            else -> return false
+        }
+        commitDreamGuardStats(next, "Upgrade unlocked!")
+        return true
+    }
+
+    fun buyDreamGuardPowerUp(kind: String, cost: Int): Boolean {
+        val cur = dreamGuardStats.value
+        if (cur.dreamCoins < cost) {
+            showMessage("Need $cost Dream Coins for this power-up.")
+            return false
+        }
+        val next = when (kind) {
+            "burst" -> if (cur.burstCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, burstCharges = cur.burstCharges + 1) else return false
+            "freeze" -> if (cur.freezeCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, freezeCharges = cur.freezeCharges + 1) else return false
+            else -> return false
+        }
+        commitDreamGuardStats(next, if (kind == "burst") "Starlight Burst ready!" else "Dream Freeze ready!")
+        return true
+    }
+
+    fun consumeDreamGuardPowerUp(kind: String): Boolean {
+        val cur = dreamGuardStats.value
+        val next = when (kind) {
+            "burst" -> if (cur.burstCharges > 0) cur.copy(burstCharges = cur.burstCharges - 1) else return false
+            "freeze" -> if (cur.freezeCharges > 0) cur.copy(freezeCharges = cur.freezeCharges - 1) else return false
+            else -> return false
+        }
+        commitDreamGuardStats(next)
+        return true
+    }
+
+    fun levelUpDreamGuardian(cost: Int): Boolean {
+        val cur = dreamGuardStats.value
+        if (cur.guardianLevel >= 100) return false
+        if (cur.dreamCoins < cost) {
+            showMessage("Need $cost Dream Coins to level up.")
+            return false
+        }
+        val next = cur.copy(
+            dreamCoins = cur.dreamCoins - cost,
+            guardianLevel = cur.guardianLevel + 1,
+        )
+        commitDreamGuardStats(next, "Guardian Level ${next.guardianLevel} reached!")
+        return true
     }
 
     override fun onCleared() {

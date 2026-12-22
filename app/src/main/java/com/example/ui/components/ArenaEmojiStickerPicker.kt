@@ -1,9 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +54,6 @@ import com.example.data.NOTO_ANIMATED_EMOJIS
  * Clean tabbed vertical grid tray for Classic Emojis, all 74 Animated Noto Emojis,
  * and Calm Sticker Packs — avoids awkward horizontal scrolling conflicts.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ArenaEmojiStickerPicker(
     onInsertEmoji: (String) -> Unit,
@@ -121,9 +118,9 @@ fun ArenaEmojiStickerPicker(
             // Helpful subtle hint
             Text(
                 text = when (selectedTab) {
-                    0 -> "Tap to insert into message • Long-press to send as sticker"
+                    0 -> "Tap any animated emoji to send instantly"
                     1 -> "Tap to add to your message"
-                    else -> "Tap a calm sticker pack to send"
+                    else -> "Tap any calm sticker to send instantly"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -147,10 +144,7 @@ fun ArenaEmojiStickerPicker(
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                                    .combinedClickable(
-                                        onClick = { onInsertEmoji(item.altEmoji) },
-                                        onLongClick = { onSendSticker(item) },
-                                    )
+                                    .clickable { onSendSticker(item) }
                                     .padding(6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {

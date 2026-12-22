@@ -570,6 +570,12 @@ class SmilesleepRepository(
         statusVisibility: String,
     ) = cloudArena.updateMyArenaStatus(statusEmoji, statusText, statusExpiresAtMs, statusVisibility)
 
+    suspend fun saveLocalDreamGuardStats(stats: DreamGuardStats) =
+        preferencesStore.saveDreamGuardStats(stats)
+
+    suspend fun updateDreamGuardStats(stats: DreamGuardStats) =
+        cloudArena.updateDreamGuardStats(stats)
+
     fun observeHomeBanners() = cloudArena.observeHomeBanners()
     suspend fun publishHomeBanner(
         title: String,

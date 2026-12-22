@@ -528,6 +528,10 @@ data class ArenaDirectoryMember(
     val statusEmoji: String = "",
     val statusExpiresAtMs: Long = 0L,
     val statusVisibility: String = "everyone",
+    val pureSleepMinutes: Int = 0,
+    val dreamCoins: Int = 0,
+    val bestNightMinutes: Int = 0,
+    val guardianLevel: Int = 1,
     val lastSeenMs: Long = System.currentTimeMillis(),
 ) {
     fun activeStatus(nowMs: Long = System.currentTimeMillis()): Pair<String, String>? {
@@ -566,6 +570,10 @@ data class ArenaDirectoryMember(
         statusEmoji = statusEmoji,
         statusExpiresAtMs = statusExpiresAtMs,
         statusVisibility = statusVisibility,
+        pureSleepMinutes = pureSleepMinutes,
+        dreamCoins = dreamCoins,
+        bestNightMinutes = bestNightMinutes,
+        guardianLevel = guardianLevel,
         lastSeenMs = lastSeenMs,
     )
 }
@@ -744,6 +752,11 @@ data class ArenaUserProfile(
     val statusEmoji: String = "",
     val statusExpiresAtMs: Long = 0L,
     val statusVisibility: String = "everyone",
+    val pureSleepMinutes: Int = 0,
+    val dreamCoins: Int = 0,
+    val bestNightMinutes: Int = 0,
+    val guardianLevel: Int = 1,
+    val dreamGameUpgrades: Map<String, Int> = emptyMap(),
     val lastSeenMs: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -760,6 +773,56 @@ data class ArenaUserProfile(
 
     fun presenceLabel(nowMs: Long = System.currentTimeMillis()): String =
         arenaPresenceLabel(lastSeenMs, nowMs)
+}
+
+data class DreamGuardStats(
+    val pureSleepMinutes: Int = 0,
+    val dreamCoins: Int = 0,
+    val bestNightMinutes: Int = 0,
+    val guardianLevel: Int = 1,
+    val moonLanternLv: Int = 1,
+    val rainShieldLv: Int = 0,
+    val lullabyChimeLv: Int = 0,
+    val warmBlanketLv: Int = 0,
+    val burstCharges: Int = 1,
+    val freezeCharges: Int = 1,
+) {
+    fun toUpgradesMap(): Map<String, Int> = mapOf(
+        "moonLantern" to moonLanternLv.coerceIn(1, 10),
+        "rainShield" to rainShieldLv.coerceIn(0, 10),
+        "lullabyChime" to lullabyChimeLv.coerceIn(0, 10),
+        "warmBlanket" to warmBlanketLv.coerceIn(0, 10),
+        "burstCharges" to burstCharges.coerceIn(0, 99),
+        "freezeCharges" to freezeCharges.coerceIn(0, 99),
+    )
+
+    companion object {
+        fun fromProfile(profile: ArenaUserProfile?): DreamGuardStats {
+            if (profile == null) return DreamGuardStats()
+            val u = profile.dreamGameUpgrades
+            return DreamGuardStats(
+                pureSleepMinutes = profile.pureSleepMinutes.coerceAtLeast(0),
+                dreamCoins = profile.dreamCoins.coerceAtLeast(0),
+                bestNightMinutes = profile.bestNightMinutes.coerceAtLeast(0),
+                guardianLevel = profile.guardianLevel.coerceIn(1, 100),
+                moonLanternLv = (u["moonLantern"] ?: 1).coerceIn(1, 10),
+                rainShieldLv = (u["rainShield"] ?: 0).coerceIn(0, 10),
+                lullabyChimeLv = (u["lullabyChime"] ?: 0).coerceIn(0, 10),
+                warmBlanketLv = (u["warmBlanket"] ?: 0).coerceIn(0, 10),
+                burstCharges = (u["burstCharges"] ?: 1).coerceIn(0, 99),
+                freezeCharges = (u["freezeCharges"] ?: 1).coerceIn(0, 99),
+            )
+        }
+    }
+}
+
+fun guardianRankTitle(level: Int): String = when {
+    level >= 25 -> "Celestial Guardian"
+    level >= 15 -> "Astral Keeper"
+    level >= 10 -> "Starlight Warden"
+    level >= 6 -> "Moon Sentinel"
+    level >= 3 -> "Dream Watcher"
+    else -> "Sleepy Sprout"
 }
 
 data class ArenaContact(

@@ -61,6 +61,7 @@ import com.example.ui.components.PermissionsSheet
 import com.example.ui.components.PersistentMiniPlayer
 import com.example.ui.components.SmilesleepBottomBar
 import com.example.ui.components.SmilesleepNavRail
+import com.example.ui.components.SmilesleepRightDrawer
 import com.example.ui.components.SubscriptionSheet
 import com.example.ui.components.TimerLoopSheet
 import com.example.ui.components.TopNavSpotlightOverlay
@@ -107,6 +108,7 @@ import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatArenaScreen
 import com.example.ui.screens.CreditsScreen
+import com.example.ui.screens.DreamGuardScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -356,6 +358,7 @@ private fun SmilesleepMainApp(
     val arenaOutbox by vm.arenaOutbox.collectAsStateWithLifecycle()
     val isDeviceOnline by vm.isDeviceOnline.collectAsStateWithLifecycle()
     val arenaBusy by vm.arenaBusy.collectAsStateWithLifecycle()
+    val dreamGuardStats by vm.dreamGuardStats.collectAsStateWithLifecycle()
     val myCircleMember = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember null
         circleMembers.firstOrNull { it.userId == uid }
@@ -383,6 +386,8 @@ private fun SmilesleepMainApp(
     var showAiAssistant by remember { mutableStateOf(false) }
     var showSleepCircle by remember { mutableStateOf(false) }
     var showPrayerAdhan by remember { mutableStateOf(false) }
+    var showRightNavDrawer by remember { mutableStateOf(false) }
+    var showDreamGuard by remember { mutableStateOf(false) }
     val isDetectingPrayerLocation by vm.prayerDetectingLocation.collectAsStateWithLifecycle()
     val prayerPreviewReciterId by vm.prayerPreviewReciterId.collectAsStateWithLifecycle()
     val prayerCachingReciterId by vm.prayerCachingReciterId.collectAsStateWithLifecycle()
@@ -715,6 +720,7 @@ private fun SmilesleepMainApp(
                                         "arena" -> currentTab = AppDestination.ARENA
                                         "alarms" -> currentTab = AppDestination.ALARMS
                                         "prayer" -> showPrayerAdhan = true
+                                        "dream_guard" -> showDreamGuard = true
                                         "breathing" -> showBreathingSheet = true
                                         "nightly" -> {
                                             currentTab = AppDestination.EXPLORE
@@ -744,6 +750,7 @@ private fun SmilesleepMainApp(
                                 myCircleRank = myCircleRank,
                                 openNavMenuTrigger = openNavMenuTrigger,
                                 onNavButtonBoundsChanged = { navButtonBounds = it },
+                                onOpenNavDrawer = { showRightNavDrawer = true },
                                 onPlayTrack = { track ->
                                     vm.playTrack(track)
                                     showNowPlaying = true
@@ -1256,6 +1263,53 @@ private fun SmilesleepMainApp(
                 )
             }
 
+            // Dream Guard Sanctuary Defense Game Overlay
+            AnimatedVisibility(
+                visible = showDreamGuard,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                DreamGuardScreen(
+                    displayName = currentUser?.displayName ?: prefs.userDisplayName,
+                    myUid = currentUser?.uid,
+                    myProfile = arenaProfile,
+                    isProActive = entitlement.isProActive(),
+                    cosmetics = arenaCosmetics,
+                    arenaDirectory = arenaDirectory,
+                    stats = dreamGuardStats,
+                    onRecordSession = vm::recordDreamGuardSession,
+                    onUpgradeDefense = vm::upgradeDreamGuardDefense,
+                    onBuyPowerUp = vm::buyDreamGuardPowerUp,
+                    onConsumePowerUp = vm::consumeDreamGuardPowerUp,
+                    onLevelUpGuardian = vm::levelUpDreamGuardian,
+                    onDismiss = { showDreamGuard = false },
+                )
+            }
+
+            // Right-Side Navigation Drawer Overlay
+            SmilesleepRightDrawer(
+                visible = showRightNavDrawer,
+                displayName = currentUser?.displayName ?: prefs.userDisplayName,
+                arenaProfile = arenaProfile,
+                cosmetics = arenaCosmetics,
+                dreamGuardStats = dreamGuardStats,
+                isProActive = entitlement.isProActive(),
+                circleMemberCount = circleMembers.size,
+                myCircleRank = myCircleRank,
+                themeMode = prefs.themeMode,
+                onSelectTheme = vm::setThemeMode,
+                onOpenDreamGuard = { showDreamGuard = true },
+                onOpenAi = { showAiAssistant = true },
+                onOpenCommunity = { showSleepCircle = true },
+                onOpenNightlyReads = {
+                    currentTab = AppDestination.EXPLORE
+                    exploreSection = 1
+                },
+                onOpenPrayerAdhan = { showPrayerAdhan = true },
+                onOpenCredits = { showCredits = true },
+                onDismiss = { showRightNavDrawer = false },
+            )
+
             // Secret Admin Studio Overlay (10 taps on Version in Settings)
             AnimatedVisibility(
                 visible = showAdmin,
@@ -1332,6 +1386,8 @@ private fun SmilesleepMainApp(
                 !showNowPlaying &&
                 !showSleepCircle &&
                 !showPrayerAdhan &&
+                !showRightNavDrawer &&
+                !showDreamGuard &&
                 !showAiAssistant &&
                 !showAdmin &&
                 !showCredits &&
@@ -1352,7 +1408,7 @@ private fun SmilesleepMainApp(
                         targetBounds = bounds,
                         onOpenNav = {
                             vm.markNavGuideSeen()
-                            openNavMenuTrigger++
+                            showRightNavDrawer = true
                         },
                         onDismiss = {
                             vm.markNavGuideSeen()

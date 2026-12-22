@@ -2028,6 +2028,45 @@ private fun ArenaPeerProfileDialog(
                             )
                         }
 
+                        // Public Dream Guard Achievement Row (visible to everyone)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                Triple("PURE SLEEP", "${peer.pureSleepMinutes}m", primary),
+                                Triple("DREAM COINS", "${peer.dreamCoins}", smile.amberIcon),
+                                Triple("GUARDIAN", "Lv.${peer.guardianLevel}", smile.successIcon),
+                            ).forEach { (label, value, tint) ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = tint.copy(alpha = 0.11f),
+                                    border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = tint,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Rounded Tonal Member Details Card
                         Surface(
                             shape = RoundedCornerShape(18.dp),

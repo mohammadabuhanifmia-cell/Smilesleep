@@ -75,6 +75,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -161,6 +163,8 @@ fun ArenaConversationScreen(
     BackHandler { onBack() }
 
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     val wallpaper = remember(wallpaperId) { ArenaWallpaperStyle.byId(wallpaperId) }
@@ -703,6 +707,9 @@ fun ArenaConversationScreen(
                 onSendSticker = { sticker ->
                     onSendSticker(sticker, replyingTo)
                     replyingTo = null
+                    showEmojiTray = false
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
                 },
                 onDismiss = { showEmojiTray = false },
             )
@@ -745,7 +752,14 @@ fun ArenaConversationScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
-                                onClick = { showEmojiTray = !showEmojiTray },
+                                onClick = {
+                                    val opening = !showEmojiTray
+                                    showEmojiTray = opening
+                                    if (opening) {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                    }
+                                },
                                 modifier = Modifier.testTag("arena_emoji_toggle_button"),
                             ) {
                                 Icon(
@@ -803,6 +817,8 @@ fun ArenaConversationScreen(
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (granted) {
                                         showEmojiTray = false
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
                                         isRecordingVoice = true
                                     } else {
                                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)

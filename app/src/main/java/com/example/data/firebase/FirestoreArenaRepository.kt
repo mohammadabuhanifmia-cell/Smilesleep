@@ -16,6 +16,7 @@ import com.example.data.ArenaProAnimStyle
 import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaSafetyReport
 import com.example.data.ArenaUserProfile
+import com.example.data.DreamGuardStats
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
 import com.example.data.dmChatIdFor
@@ -66,6 +67,11 @@ data class ArenaProfileDoc(
     val avatarDecorationUrl: String? = null,
     val profileEffectId: String? = null,
     val profileEffectUrl: String? = null,
+    val pureSleepMinutes: Int = 0,
+    val dreamCoins: Int = 0,
+    val bestNightMinutes: Int = 0,
+    val guardianLevel: Int = 1,
+    val dreamGameUpgrades: Map<String, Int> = emptyMap(),
     val lastSeenMs: Long = 0L,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -92,6 +98,11 @@ data class ArenaProfileDoc(
         avatarDecorationUrl = avatarDecorationUrl?.takeIf { it.startsWith("https://") },
         profileEffectId = profileEffectId,
         profileEffectUrl = profileEffectUrl?.takeIf { it.startsWith("https://") },
+        pureSleepMinutes = pureSleepMinutes.coerceAtLeast(0),
+        dreamCoins = dreamCoins.coerceAtLeast(0),
+        bestNightMinutes = bestNightMinutes.coerceAtLeast(0),
+        guardianLevel = guardianLevel.coerceIn(1, 100),
+        dreamGameUpgrades = dreamGameUpgrades,
         lastSeenMs = lastSeenMs,
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
@@ -329,6 +340,13 @@ class FirestoreArenaRepository(context: Context) {
             if (ks != null && vl != null) ks to vl else null
         }?.toMap().orEmpty()
 
+    private fun DocumentSnapshot.intMap(key: String): Map<String, Int> =
+        (get(key) as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
+            val ks = k as? String
+            val vi = (v as? Number)?.toInt()
+            if (ks != null && vi != null) ks to vi else null
+        }?.toMap().orEmpty()
+
     private fun DocumentSnapshot.toArenaProfileOrNull(): ArenaUserProfile? {
         if (!exists()) return null
         val handleVal = getString("handle").orEmpty()
@@ -360,6 +378,11 @@ class FirestoreArenaRepository(context: Context) {
             statusEmoji = getString("statusEmoji").orEmpty(),
             statusExpiresAtMs = getLong("statusExpiresAtMs") ?: 0L,
             statusVisibility = getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone",
+            pureSleepMinutes = (getLong("pureSleepMinutes") ?: 0L).toInt().coerceAtLeast(0),
+            dreamCoins = (getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0),
+            bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
+            guardianLevel = (getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100),
+            dreamGameUpgrades = intMap("dreamGameUpgrades"),
             lastSeenMs = getLong("lastSeenMs") ?: now,
             createdAt = tsMillis("createdAt", now),
             updatedAt = tsMillis("updatedAt", now),
@@ -502,6 +525,10 @@ class FirestoreArenaRepository(context: Context) {
             statusEmoji = getString("statusEmoji").orEmpty(),
             statusExpiresAtMs = getLong("statusExpiresAtMs") ?: 0L,
             statusVisibility = getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone",
+            pureSleepMinutes = (getLong("pureSleepMinutes") ?: 0L).toInt().coerceAtLeast(0),
+            dreamCoins = (getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0),
+            bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
+            guardianLevel = (getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100),
             lastSeenMs = getLong("lastSeenMs") ?: System.currentTimeMillis(),
         )
     }
@@ -600,6 +627,10 @@ class FirestoreArenaRepository(context: Context) {
         payload["statusEmoji"] = profile.statusEmoji.trim().take(16)
         payload["statusExpiresAtMs"] = profile.statusExpiresAtMs.coerceAtLeast(0L)
         payload["statusVisibility"] = if (profile.statusVisibility == "contacts") "contacts" else "everyone"
+        payload["pureSleepMinutes"] = profile.pureSleepMinutes.coerceAtLeast(0)
+        payload["dreamCoins"] = profile.dreamCoins.coerceAtLeast(0)
+        payload["bestNightMinutes"] = profile.bestNightMinutes.coerceAtLeast(0)
+        payload["guardianLevel"] = profile.guardianLevel.coerceIn(1, 100)
 
         db.collection(COLLECTION_DIRECTORY).document(uid).set(payload).await()
         Result.success(Unit)
@@ -640,6 +671,39 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not update your status."))
+    }
+
+    suspend fun updateDreamGuardStats(stats: DreamGuardStats): Result<Unit> = try {
+        val uid = requireUid()
+        val cleanSleep = stats.pureSleepMinutes.coerceAtLeast(0)
+        val cleanCoins = stats.dreamCoins.coerceAtLeast(0)
+        val cleanBest = stats.bestNightMinutes.coerceAtLeast(0)
+        val cleanLevel = stats.guardianLevel.coerceIn(1, 100)
+        val cleanUpgrades = stats.toUpgradesMap()
+        val profileFields = mapOf<String, Any>(
+            "pureSleepMinutes" to cleanSleep,
+            "dreamCoins" to cleanCoins,
+            "bestNightMinutes" to cleanBest,
+            "guardianLevel" to cleanLevel,
+            "dreamGameUpgrades" to cleanUpgrades,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        val dirFields = mapOf<String, Any>(
+            "pureSleepMinutes" to cleanSleep,
+            "dreamCoins" to cleanCoins,
+            "bestNightMinutes" to cleanBest,
+            "guardianLevel" to cleanLevel,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        val batch = db.batch()
+        batch.set(db.collection(COLLECTION_PROFILES).document(uid), profileFields, SetOptions.merge())
+        batch.set(db.collection(COLLECTION_DIRECTORY).document(uid), dirFields, SetOptions.merge())
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not sync Dream Guard stats."))
     }
 
     suspend fun isHandleAvailableForMe(rawHandle: String, myUid: String): Boolean {
@@ -715,6 +779,11 @@ class FirestoreArenaRepository(context: Context) {
         val existingStatusEmoji = existingSnap.getString("statusEmoji").orEmpty()
         val existingStatusExpiresAtMs = existingSnap.getLong("statusExpiresAtMs") ?: 0L
         val existingStatusVisibility = existingSnap.getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone"
+        val existingPureSleep = (existingSnap.getLong("pureSleepMinutes") ?: 0L).toInt().coerceAtLeast(0)
+        val existingDreamCoins = (existingSnap.getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0)
+        val existingBestNight = (existingSnap.getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0)
+        val existingGuardianLevel = (existingSnap.getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100)
+        val existingUpgrades = existingSnap.intMap("dreamGameUpgrades")
 
         val nowMs = System.currentTimeMillis()
         val batch = db.batch()
@@ -759,6 +828,11 @@ class FirestoreArenaRepository(context: Context) {
             "statusEmoji" to existingStatusEmoji,
             "statusExpiresAtMs" to existingStatusExpiresAtMs,
             "statusVisibility" to existingStatusVisibility,
+            "pureSleepMinutes" to existingPureSleep,
+            "dreamCoins" to existingDreamCoins,
+            "bestNightMinutes" to existingBestNight,
+            "guardianLevel" to existingGuardianLevel,
+            "dreamGameUpgrades" to existingUpgrades,
             "lastSeenMs" to nowMs,
             "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -783,6 +857,10 @@ class FirestoreArenaRepository(context: Context) {
             "statusEmoji" to existingStatusEmoji,
             "statusExpiresAtMs" to existingStatusExpiresAtMs,
             "statusVisibility" to existingStatusVisibility,
+            "pureSleepMinutes" to existingPureSleep,
+            "dreamCoins" to existingDreamCoins,
+            "bestNightMinutes" to existingBestNight,
+            "guardianLevel" to existingGuardianLevel,
             "lastSeenMs" to nowMs,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -828,6 +906,11 @@ class FirestoreArenaRepository(context: Context) {
                 statusEmoji = existingStatusEmoji,
                 statusExpiresAtMs = existingStatusExpiresAtMs,
                 statusVisibility = existingStatusVisibility,
+                pureSleepMinutes = existingPureSleep,
+                dreamCoins = existingDreamCoins,
+                bestNightMinutes = existingBestNight,
+                guardianLevel = existingGuardianLevel,
+                dreamGameUpgrades = existingUpgrades,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,

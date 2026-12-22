@@ -69,6 +69,7 @@ data class UserPreferences(
     val selectedLoungeCountryCode: String = "",
     val xpHistoryJson: String = "[]",
     val joinedEventIds: Set<String> = emptySet(),
+    val dreamGuardJson: String = "",
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -137,6 +138,7 @@ class PreferencesStore(private val context: Context) {
         val SELECTED_LOUNGE_COUNTRY_CODE = stringPreferencesKey("arena_lounge_country_code")
         val XP_HISTORY_JSON = stringPreferencesKey("xp_history_json")
         val JOINED_EVENT_IDS = stringPreferencesKey("arena_joined_event_ids")
+        val DREAM_GUARD_JSON = stringPreferencesKey("dream_guard_stats_json")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -234,6 +236,7 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
+            dreamGuardJson = prefs[Keys.DREAM_GUARD_JSON] ?: "",
         )
     }
 
@@ -513,6 +516,22 @@ class PreferencesStore(private val context: Context) {
             current.add(eventId)
             prefs[Keys.JOINED_EVENT_IDS] = current.joinToString(",")
         }
+    }
+
+    suspend fun saveDreamGuardStats(stats: DreamGuardStats) {
+        val json = org.json.JSONObject().apply {
+            put("pureSleepMinutes", stats.pureSleepMinutes.coerceAtLeast(0))
+            put("dreamCoins", stats.dreamCoins.coerceAtLeast(0))
+            put("bestNightMinutes", stats.bestNightMinutes.coerceAtLeast(0))
+            put("guardianLevel", stats.guardianLevel.coerceIn(1, 100))
+            put("moonLanternLv", stats.moonLanternLv.coerceIn(1, 10))
+            put("rainShieldLv", stats.rainShieldLv.coerceIn(0, 10))
+            put("lullabyChimeLv", stats.lullabyChimeLv.coerceIn(0, 10))
+            put("warmBlanketLv", stats.warmBlanketLv.coerceIn(0, 10))
+            put("burstCharges", stats.burstCharges.coerceIn(0, 99))
+            put("freezeCharges", stats.freezeCharges.coerceIn(0, 99))
+        }.toString()
+        context.dataStore.edit { it[Keys.DREAM_GUARD_JSON] = json }
     }
 
     suspend fun clearEntitlementForLogout() {

@@ -527,6 +527,7 @@ service cloud.firestore {
           'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
+          'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
@@ -553,6 +554,11 @@ service cloud.firestore {
         && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
         && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
         && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
+        && (!('pureSleepMinutes' in d) || (d.pureSleepMinutes is number && d.pureSleepMinutes >= 0 && d.pureSleepMinutes <= 10000000))
+        && (!('dreamCoins' in d) || (d.dreamCoins is number && d.dreamCoins >= 0 && d.dreamCoins <= 100000000))
+        && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
+        && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
+        && (!('dreamGameUpgrades' in d) || (d.dreamGameUpgrades is map && d.dreamGameUpgrades.size() <= 20))
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -749,6 +755,7 @@ service cloud.firestore {
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'xp', 'level', 'streakDays',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
+          'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel',
           'lastSeenMs', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
@@ -772,6 +779,10 @@ service cloud.firestore {
         && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
         && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
         && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
+        && (!('pureSleepMinutes' in d) || (d.pureSleepMinutes is number && d.pureSleepMinutes >= 0 && d.pureSleepMinutes <= 10000000))
+        && (!('dreamCoins' in d) || (d.dreamCoins is number && d.dreamCoins >= 0 && d.dreamCoins <= 100000000))
+        && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
+        && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.updatedAt is timestamp;
     }

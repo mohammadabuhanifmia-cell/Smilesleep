@@ -211,6 +211,7 @@ fun SmilesleepTopBar(
     isProActive: Boolean = false,
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
+    onOpenNavDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -219,7 +220,7 @@ fun SmilesleepTopBar(
 
     LaunchedEffect(openNavMenuTrigger) {
         if (openNavMenuTrigger > 0) {
-            navMenuExpanded = true
+            if (onOpenNavDrawer != null) onOpenNavDrawer() else navMenuExpanded = true
         }
     }
 
@@ -381,41 +382,32 @@ fun SmilesleepTopBar(
             }
         }
 
-        val hasExtraPages = onAiClick != null || onCommunityClick != null || onNightlyClick != null || onPrayerClick != null
+        val hasExtraPages = onOpenNavDrawer != null || onAiClick != null || onCommunityClick != null || onNightlyClick != null || onPrayerClick != null
         if (hasExtraPages) {
             Box {
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = CircleShape,
                     color = smile.blueSoft,
                     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
                     shadowElevation = if (smile.isNight) 0.dp else 2.dp,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(50))
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .onGloballyPositioned { coords ->
                             onNavButtonBoundsChanged?.invoke(coords.boundsInRoot())
                         }
-                        .clickable { navMenuExpanded = true }
+                        .clickable {
+                            if (onOpenNavDrawer != null) onOpenNavDrawer() else navMenuExpanded = true
+                        }
                         .testTag("top_nav_menu_button"),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Apps,
-                            contentDescription = "Open navigation menu",
+                            contentDescription = "Open navigation drawer",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Nav",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 }

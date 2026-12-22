@@ -692,5 +692,19 @@ class SmilesleepRepository(
     suspend fun saveDreamQuizSet(title: String, questions: List<DreamQuizQuestion>) =
         cloudArena.saveDreamQuizSet(title, questions)
     suspend fun markQuizSetPlayed(setId: String, uid: String) = cloudArena.markQuizSetPlayed(setId, uid)
+
+    suspend fun createFriendMemoryDuel(
+        chatId: String,
+        hostName: String,
+        guestUid: String,
+        guestName: String,
+    ) = cloudArena.createFriendMemoryDuel(chatId, hostName, guestUid, guestName)
+
+    fun observeMyFriendDuels(uid: String) = cloudArena.observeMyFriendDuels(uid)
+    suspend fun acceptFriendMemoryDuel(duelId: String, startingUid: String) =
+        cloudArena.acceptFriendMemoryDuel(duelId, startingUid)
+    suspend fun declineFriendMemoryDuel(duelId: String) = cloudArena.declineFriendMemoryDuel(duelId)
+    suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int) = cloudArena.flipFriendDuelCard(duel, index)
+    suspend fun resolveFriendDuelPair(duel: FriendMemoryDuel) = cloudArena.resolveFriendDuelPair(duel)
 }
 

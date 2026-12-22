@@ -76,6 +76,9 @@ fun DreamQuizMode(
     var hp by remember { mutableIntStateOf(100) }
     var coinsEarned by remember { mutableIntStateOf(0) }
     var correctCount by remember { mutableIntStateOf(0) }
+    var streak by remember { mutableIntStateOf(0) }
+    var hintsRemaining by remember { mutableIntStateOf(2) }
+    var hiddenOptionIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var penaltyMinutes by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }
@@ -89,6 +92,9 @@ fun DreamQuizMode(
         hp = 100
         coinsEarned = 0
         correctCount = 0
+        streak = 0
+        hintsRemaining = 2
+        hiddenOptionIndices = emptySet()
         elapsedSeconds = 0
         penaltyMinutes = 0
         finished = false
@@ -96,7 +102,12 @@ fun DreamQuizMode(
         onLoadQuizSet(forceNew) { res ->
             isLoading = false
             res.onSuccess { set ->
-                quizSet = set
+                if (set.questions.isEmpty()) {
+                    loadError = "The AI returned an empty batch. Tap Try Again to generate 20 fresh questions."
+                    quizSet = null
+                } else {
+                    quizSet = set
+                }
             }.onFailure { err ->
                 loadError = err.message ?: "Unable to prepare questions right now."
             }
@@ -337,21 +348,63 @@ fun DreamQuizMode(
                         .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Progress & HP Bars
+                    // Progress & HP Bars + Streak / 50-50 Hint
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Question ${currentIndex + 1} / ${questions.size}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = "Sleep Shield: $hp%",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (hp > 40) Color(0xFF16A34A) else Color(0xFFDC2626),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Q ${currentIndex + 1}/${questions.size}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                            if (streak >= 2) {
+                                Surface(shape = RoundedCornerShape(50), color = smile.amberSoft) {
+                                    Text(
+                                        text = "${streak}x Streak",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = smile.amberIcon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Shield $hp%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (hp > 40) Color(0xFF16A34A) else Color(0xFFDC2626),
+                            )
+                            if (!answered && hintsRemaining > 0 && hiddenOptionIndices.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = smile.blueSoft,
+                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.4f)),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            val wrong = (0..3).filter { it != q.correctIndex }.shuffled().take(2)
+                                            hiddenOptionIndices = wrong.toSet()
+                                            hintsRemaining -= 1
+                                        }
+                                        .testTag("dream_quiz_hint_5050"),
+                                ) {
+                                    Text(
+                                        text = "50/50 ($hintsRemaining)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                     LinearProgressIndicator(
                         progress = { progress },
@@ -385,6 +438,7 @@ fun DreamQuizMode(
 
                     // 4 Answer Buttons
                     q.options.forEachIndexed { idx, option ->
+                        if (idx in hiddenOptionIndices) return@forEachIndexed
                         val isCorrect = idx == q.correctIndex
                         val isSelected = selectedOption == idx
                         val bgColor = when {
@@ -410,8 +464,10 @@ fun DreamQuizMode(
                                     selectedOption = idx
                                     if (idx == q.correctIndex) {
                                         correctCount += 1
-                                        coinsEarned += 12
+                                        streak += 1
+                                        coinsEarned += 12 + (streak.coerceAtMost(4) - 1) * 3
                                     } else {
+                                        streak = 0
                                         hp = (hp - 20).coerceAtLeast(0)
                                         penaltyMinutes += 1
                                     }
@@ -475,6 +531,7 @@ fun DreamQuizMode(
                                     } else {
                                         currentIndex += 1
                                         selectedOption = null
+                                        hiddenOptionIndices = emptySet()
                                     }
                                 },
                                 shape = RoundedCornerShape(50),

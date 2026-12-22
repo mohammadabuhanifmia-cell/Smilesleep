@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -51,7 +52,10 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +104,7 @@ import com.example.data.ArenaMessage
 import com.example.data.ArenaStickerItem
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
+import com.example.data.FriendMemoryDuel
 import com.example.data.arenaIsOnline
 import com.example.data.arenaPresenceLabel
 import com.example.data.isRegionalLoungeChatId
@@ -114,6 +119,7 @@ import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaVoiceNoteBubble
 import com.example.ui.components.ArenaWallpaperPickerDialog
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.FriendDuelInviteConfirmDialog
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.VoiceNoteRecorderBar
 import com.example.ui.theme.SmileTheme
@@ -163,6 +169,9 @@ fun ArenaConversationScreen(
     activeEventRoom: com.example.data.ArenaChatRoom? = null,
     isAdminUser: Boolean = false,
     onEndEvent: (String) -> Unit = {},
+    activeDuel: FriendMemoryDuel? = null,
+    onInviteFriendDuel: (peerUid: String, peerName: String) -> Unit = { _, _ -> },
+    onOpenFriendDuel: (String) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -188,6 +197,8 @@ fun ArenaConversationScreen(
     var showLoungeSheet by remember { mutableStateOf(false) }
     var showEventMembersSheet by remember { mutableStateOf(false) }
     var showEndEventConfirm by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var showDuelInviteConfirm by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -455,6 +466,66 @@ fun ArenaConversationScreen(
                         contentDescription = "Chat wallpaper",
                         tint = primary,
                     )
+                }
+            }
+        }
+
+        // Active Live Friend Duel Invite / Resume Banner
+        if (activeDuel != null && (activeDuel.status == "invited" || activeDuel.status == "playing")) {
+            val isHost = activeDuel.hostUid == myUid
+            val otherName = if (isHost) activeDuel.guestName else activeDuel.hostName
+            Surface(
+                color = smile.blueSoft,
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenFriendDuel(activeDuel.id) }
+                    .testTag("arena_active_duel_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SportsEsports,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (activeDuel.status == "playing") {
+                                "Live Memory Duel • ${if (activeDuel.turnUid == myUid) "Your Turn!" else "$otherName's Turn"}"
+                            } else if (isHost) {
+                                "Waiting for $otherName to join…"
+                            } else {
+                                "$otherName invited you to play!"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Tap to ${if (activeDuel.status == "invited" && !isHost) "confirm & play live" else "open board"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = primary,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = primary,
+                    ) {
+                        Text(
+                            text = if (activeDuel.status == "invited" && !isHost) "Play" else "Open",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
         }
@@ -863,9 +934,50 @@ fun ArenaConversationScreen(
                                     cursorBrush = SolidColor(primary),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(end = 10.dp)
+                                        .padding(end = 6.dp)
                                         .testTag("arena_message_input"),
                                 )
+                            }
+                            // WhatsApp-style + menu beside microphone/send for Play With Friend & Challenges
+                            Box {
+                                IconButton(
+                                    onClick = { showAttachMenu = true },
+                                    modifier = Modifier.testTag("arena_attach_options_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddCircleOutline,
+                                        contentDescription = "More chat options",
+                                        tint = primary,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showAttachMenu,
+                                    onDismissRequest = { showAttachMenu = false },
+                                ) {
+                                    if (!isGlobal && !isEventChat && peerProfile != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Play Memory Duel", fontWeight = FontWeight.SemiBold) },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = primary)
+                                            },
+                                            onClick = {
+                                                showAttachMenu = false
+                                                showDuelInviteConfirm = true
+                                            },
+                                            modifier = Modifier.testTag("arena_option_play_duel"),
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Send Sleep Challenge") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = smile.amberIcon)
+                                        },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            onSendChallenge("Lights Out Early", "+25 XP")
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -920,6 +1032,17 @@ fun ArenaConversationScreen(
                 }
             }
         }
+    }
+
+    if (showDuelInviteConfirm && peerProfile != null) {
+        FriendDuelInviteConfirmDialog(
+            friendName = peerProfile.displayName,
+            onConfirmSend = {
+                showDuelInviteConfirm = false
+                onInviteFriendDuel(peerProfile.userId, peerProfile.displayName)
+            },
+            onDismiss = { showDuelInviteConfirm = false },
+        )
     }
 
     actionTargetMsg?.let { target ->

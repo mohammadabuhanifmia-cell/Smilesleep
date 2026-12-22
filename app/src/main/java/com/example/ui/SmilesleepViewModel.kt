@@ -51,6 +51,7 @@ import com.example.data.CreditTopUpOrder
 import com.example.data.DownloadState
 import com.example.data.DreamGuardStats
 import com.example.data.DreamQuizSet
+import com.example.data.FriendMemoryDuel
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
@@ -336,6 +337,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var activePeerProfileJob: Job? = null
     private var followingListenerJob: Job? = null
     private var activeEventRoomJob: Job? = null
+    private var friendDuelsListenerJob: Job? = null
+    private val rewardedDuelIds = mutableSetOf<String>()
     private var lastPresenceTouchMs: Long = 0L
     private var lastTypingPingMs: Long = 0L
     private var activeCloudUid: String? = null
@@ -514,6 +517,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _followingUids = MutableStateFlow<Set<String>>(emptySet())
     val followingUids: StateFlow<Set<String>> = _followingUids.asStateFlow()
+
+    private val _friendDuels = MutableStateFlow<List<FriendMemoryDuel>>(emptyList())
+    val friendDuels: StateFlow<List<FriendMemoryDuel>> = _friendDuels.asStateFlow()
+
+    private val _activeFriendDuelId = MutableStateFlow<String?>(null)
+    val activeFriendDuelId: StateFlow<String?> = _activeFriendDuelId.asStateFlow()
 
     private val _cloudArenaMessages = MutableStateFlow<List<ArenaMessage>>(emptyList())
 
@@ -1293,6 +1302,47 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        friendDuelsListenerJob?.cancel()
+        friendDuelsListenerJob = viewModelScope.launch {
+            repo.observeMyFriendDuels(user.uid).collect { res ->
+                res.onSuccess { list ->
+                    _friendDuels.value = list
+                    list.forEach { duel ->
+                        if (duel.status == "invited" && duel.guestUid == user.uid) {
+                            val key = "duel_invite_${duel.id}"
+                            if (shouldNotifyItem(key, duel.createdAtMs)) {
+                                markNotifItemSeen(user.uid, key)
+                                repo.insertNotification(
+                                    AppNotificationEntity(
+                                        title = "Game Challenge from ${duel.hostName}",
+                                        body = "Invited you to a live turn-based Memory Duel! Open chat to confirm and play.",
+                                        type = "ARENA",
+                                        targetScreen = NotificationTarget.CHAT_ARENA.name,
+                                        isRead = false,
+                                    ),
+                                )
+                                ReminderScheduler.postSystemNotification(
+                                    context = app,
+                                    notificationId = duel.id.hashCode(),
+                                    title = "Game Challenge from ${duel.hostName}",
+                                    body = "Tap to open chat and play live Memory Duel!",
+                                    target = NotificationTarget.CHAT_ARENA,
+                                )
+                            }
+                        }
+                        if (duel.status == "finished" && duel.id !in rewardedDuelIds && _activeFriendDuelId.value == duel.id) {
+                            rewardedDuelIds += duel.id
+                            when {
+                                duel.winnerUid == user.uid -> recordDreamGuardSession(4, 45, true)
+                                duel.winnerUid == "draw" -> recordDreamGuardSession(1, 20, false)
+                                duel.winnerUid.isNotBlank() -> recordDreamGuardSession(-2, 0, false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         subscriptionListenerJob = viewModelScope.launch {
             repo.observeSubscription(user.uid).collect { res ->
                 res.onSuccess { cloudEnt ->
@@ -1713,12 +1763,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         activePeerProfileJob?.cancel()
         followingListenerJob?.cancel()
         activeEventRoomJob?.cancel()
+        friendDuelsListenerJob?.cancel()
         activePeerProfileJob = null
         followingListenerJob = null
         activeEventRoomJob = null
+        friendDuelsListenerJob = null
         notifSyncReady = false
         _followingUids.value = emptySet()
         _activeEventRoom.value = null
+        _friendDuels.value = emptyList()
+        _activeFriendDuelId.value = null
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -4278,26 +4332,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun recordDreamGuardSession(minutesSlept: Int, coinsEarned: Int, dawnVictory: Boolean) {
-        if (minutesSlept <= 0 && coinsEarned <= 0) return
+        if (minutesSlept == 0 && coinsEarned <= 0) return
         val cur = dreamGuardStats.value
-        val safeMin = minutesSlept.coerceAtLeast(0)
         val safeCoins = coinsEarned.coerceAtLeast(0)
+        val nextMinutes = (cur.pureSleepMinutes + minutesSlept).coerceAtLeast(0)
         val next = cur.copy(
-            pureSleepMinutes = cur.pureSleepMinutes + safeMin,
+            pureSleepMinutes = nextMinutes,
             dreamCoins = cur.dreamCoins + safeCoins,
-            bestNightMinutes = maxOf(cur.bestNightMinutes, safeMin),
+            bestNightMinutes = if (minutesSlept > 0) maxOf(cur.bestNightMinutes, minutesSlept) else cur.bestNightMinutes,
         )
-        val summary = if (dawnVictory) {
-            "Golden Dawn! +${safeMin}m Pure Sleep • +$safeCoins Coins"
-        } else {
-            "Saved +${safeMin}m Pure Sleep • +$safeCoins Coins"
+        val summary = when {
+            minutesSlept < 0 -> "Lost ${-minutesSlept}m Pure Sleep — rematch to win it back!"
+            dawnVictory -> "Victory! +${minutesSlept}m Pure Sleep • +$safeCoins Coins"
+            else -> "Saved +${minutesSlept}m Pure Sleep • +$safeCoins Coins"
         }
         commitDreamGuardStats(next, summary)
-        if (Firebase.auth.currentUser != null && safeMin > 0) {
-            val xp = (safeMin * 8 + if (dawnVictory) 40 else 0).coerceAtLeast(5)
+        if (Firebase.auth.currentUser != null && minutesSlept > 0) {
+            val xp = (minutesSlept * 8 + if (dawnVictory) 40 else 0).coerceAtLeast(5)
             awardSleepXp(
                 xpDelta = xp.toLong(),
-                minutesDelta = safeMin.toLong(),
+                minutesDelta = minutesSlept.toLong(),
                 countSession = dawnVictory,
                 reason = if (dawnVictory) "dream_guard_dawn" else "dream_guard",
             )
@@ -4415,6 +4469,66 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         if (setId.startsWith("local_")) return
         viewModelScope.launch {
             repo.markQuizSetPlayed(setId, uid)
+        }
+    }
+
+    // --- Live Friend Memory Duel Actions ---
+
+    fun inviteFriendToDuel(chatId: String, guestUid: String, guestName: String) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        if (guestUid.isBlank() || guestUid == myUid) return
+        val myName = _arenaProfile.value?.displayName ?: Firebase.auth.currentUser?.displayName ?: "Friend"
+        viewModelScope.launch {
+            repo.createFriendMemoryDuel(
+                chatId = chatId,
+                hostName = myName,
+                guestUid = guestUid,
+                guestName = guestName,
+            ).onSuccess { duel ->
+                _activeFriendDuelId.value = duel.id
+                sendArenaMessage(
+                    text = "I challenged you to a Live Memory Duel! Tap the banner above to confirm & play.",
+                    challengeTitle = "Live Memory Duel",
+                    challengeReward = "+45 Coins",
+                )
+                showMessage("Invite sent to $guestName! Waiting for them to join.")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not send game invite.")
+            }
+        }
+    }
+
+    fun openFriendDuel(duelId: String) {
+        _activeFriendDuelId.value = duelId
+    }
+
+    fun closeFriendDuel() {
+        _activeFriendDuelId.value = null
+    }
+
+    fun acceptFriendDuel(duel: FriendMemoryDuel) {
+        viewModelScope.launch {
+            repo.acceptFriendMemoryDuel(duel.id, duel.hostUid).onFailure { err ->
+                showMessage(err.message ?: "Unable to start duel.")
+            }
+        }
+    }
+
+    fun declineFriendDuel(duel: FriendMemoryDuel) {
+        viewModelScope.launch {
+            repo.declineFriendMemoryDuel(duel.id)
+        }
+    }
+
+    fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int) {
+        viewModelScope.launch {
+            repo.flipFriendDuelCard(duel, index)
+        }
+    }
+
+    fun resolveFriendDuelPair(duel: FriendMemoryDuel) {
+        viewModelScope.launch {
+            repo.resolveFriendDuelPair(duel)
         }
     }
 

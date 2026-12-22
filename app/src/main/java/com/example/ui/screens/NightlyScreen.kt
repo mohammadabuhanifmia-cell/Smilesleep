@@ -180,7 +180,7 @@ fun NightlyFeedContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(152.dp),
+                    .height(132.dp),
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
@@ -233,37 +233,6 @@ fun NightlyFeedContent(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.88f),
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            onClick = {
-                                if (isSignedIn) {
-                                    showComposerDialog = true
-                                } else {
-                                    onSignInClick()
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.95f),
-                            modifier = Modifier.testTag("write_story_banner_button"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EditNote,
-                                    contentDescription = null,
-                                    tint = primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Write a Sleep Story",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF0F172A),
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -405,9 +374,9 @@ fun NightlyFeedContent(
             }
         }
 
-        // Always-visible Write Story button above bottom navigation & mini-player
+        // Compact floating Write Story button lower down above bottom navigation
         if (onSubmitStory != null) {
-            ExtendedFloatingActionButton(
+            Surface(
                 onClick = {
                     if (isSignedIn) {
                         showComposerDialog = true
@@ -415,20 +384,24 @@ fun NightlyFeedContent(
                         onSignInClick()
                     }
                 },
-                icon = {
-                    Icon(Icons.Rounded.EditNote, contentDescription = "Write story")
-                },
-                text = {
-                    Text("Write Story", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                },
-                containerColor = primary,
+                shape = CircleShape,
+                color = primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
+                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 104.dp)
+                    .padding(end = 16.dp, bottom = 78.dp)
+                    .size(48.dp)
                     .testTag("write_story_fab"),
-            )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = "Write story",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
     }
 

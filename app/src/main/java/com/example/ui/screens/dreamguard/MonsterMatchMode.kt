@@ -4,17 +4,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,23 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.Diamond
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Hexagon
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -47,104 +37,145 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.ArenaAvatar
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.ui.theme.SmileTheme
 import kotlinx.coroutines.delay
 
 private data class MatchMonster(
     val name: String,
     val level: Int,
-    val maxHp: Int,
-    val strikeDamage: Int,
     val rewardCoins: Int,
+    val portraitRes: Int,
     val decorationUrl: String,
+    val aiMemoryChance: Float,
 )
 
 private val MATCH_MONSTERS = listOf(
     MatchMonster(
         name = "Shadow Blinker",
         level = 1,
-        maxHp = 80,
-        strikeDamage = 14,
-        rewardCoins = 45,
+        rewardCoins = 50,
+        portraitRes = R.drawable.img_monster_shadow,
         decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_387e5d2f596a3e7f47260893728dc172.png",
+        aiMemoryChance = 0.35f,
     ),
     MatchMonster(
         name = "Static Imp",
         level = 2,
-        maxHp = 100,
-        strikeDamage = 16,
-        rewardCoins = 60,
+        rewardCoins = 65,
+        portraitRes = R.drawable.img_monster_static,
         decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_537eb6f8ed8d9ca4eb2fbe602aced10f.png",
+        aiMemoryChance = 0.48f,
     ),
     MatchMonster(
         name = "Nightmare Caller",
         level = 3,
-        maxHp = 120,
-        strikeDamage = 18,
-        rewardCoins = 75,
+        rewardCoins = 85,
+        portraitRes = R.drawable.img_monster_nightmare,
         decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_7ece3175e455ad5a40406557a8c88d6d.png",
+        aiMemoryChance = 0.62f,
     ),
     MatchMonster(
         name = "Worry Phantom",
         level = 4,
-        maxHp = 140,
-        strikeDamage = 20,
-        rewardCoins = 95,
+        rewardCoins = 105,
+        portraitRes = R.drawable.img_monster_worry,
         decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_1970eaeb65b05a09248e69105945cb19.png",
+        aiMemoryChance = 0.74f,
     ),
     MatchMonster(
         name = "Eclipse Stalker",
         level = 5,
-        maxHp = 160,
-        strikeDamage = 24,
-        rewardCoins = 120,
+        rewardCoins = 130,
+        portraitRes = R.drawable.img_monster_eclipse,
         decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_4902a8c9c56b973c2bfaea1d9bec94f4.png",
+        aiMemoryChance = 0.85f,
     ),
 )
 
-private data class ShapeCard(
+private data class DuelCard(
     val id: Int,
     val shapeId: Int,
-    val icon: ImageVector,
-    val tint: Color,
     val isFlipped: Boolean = false,
     val isMatched: Boolean = false,
+    val matchedByPlayer: Boolean? = null,
 )
 
-private enum class MatchPhase { SPINNING_INTRO, SPINNING, PLAYING, VICTORY, DEFEAT }
+private enum class MatchPhase { SPINNING_INTRO, SPINNING, PLAYING, VICTORY, DRAW, DEFEAT }
+private enum class DuelTurn { PLAYER, MONSTER }
 
-private fun buildShuffledDeck(): List<ShapeCard> {
-    val shapes = listOf(
-        Icons.Rounded.Star to Color(0xFFF59E0B),
-        Icons.Rounded.Bedtime to Color(0xFF6366F1),
-        Icons.Rounded.Bolt to Color(0xFF0EA5E9),
-        Icons.Rounded.Shield to Color(0xFF10B981),
-        Icons.Rounded.Diamond to Color(0xFFEC4899),
-        Icons.Rounded.Hexagon to Color(0xFF8B5CF6),
-        Icons.Rounded.AcUnit to Color(0xFF06B6D4),
-        Icons.Rounded.WaterDrop to Color(0xFF3B82F6),
+private fun buildShuffledDeck(): List<DuelCard> {
+    val shapes = (0 until 8).flatMap { shapeId ->
+        listOf(shapeId, shapeId)
+    }.shuffled()
+    return shapes.mapIndexed { idx, shape -> DuelCard(id = idx, shapeId = shape) }
+}
+
+@Composable
+private fun DecoratedMonsterPortrait(
+    portraitRes: Int,
+    decorationUrl: String,
+    sizeDp: Int,
+    highlighted: Boolean = false,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (highlighted) 1.07f else 1f,
+        animationSpec = tween(220),
+        label = "monster_scale",
     )
-    val paired = shapes.flatMapIndexed { shapeId, (icon, tint) ->
-        listOf(
-            ShapeCard(id = shapeId * 2, shapeId = shapeId, icon = icon, tint = tint),
-            ShapeCard(id = shapeId * 2 + 1, shapeId = shapeId, icon = icon, tint = tint),
+    Box(
+        modifier = Modifier
+            .size((sizeDp + 18).dp)
+            .offset(y = 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (highlighted) {
+            Box(
+                modifier = Modifier
+                    .size((sizeDp + 12).dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Color(0xFFEF4444).copy(alpha = 0.45f), Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+        Image(
+            painter = painterResource(id = portraitRes),
+            contentDescription = "Monster portrait",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size((sizeDp * scale).dp)
+                .clip(CircleShape),
+        )
+        AsyncImage(
+            model = decorationUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(((sizeDp + 16) * scale).dp),
         )
     }
-    return paired.shuffled()
 }
 
 @Composable
@@ -154,43 +185,53 @@ fun MonsterMatchMode(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
+    val haptics = LocalHapticFeedback.current
 
     var phase by remember { mutableStateOf(MatchPhase.SPINNING_INTRO) }
     var wheelIndex by remember { mutableIntStateOf(0) }
     var monster by remember { mutableStateOf(MATCH_MONSTERS.first()) }
-    var monsterHp by remember { mutableIntStateOf(MATCH_MONSTERS.first().maxHp) }
-    var playerHp by remember { mutableIntStateOf(100) }
+    var turn by remember { mutableStateOf(DuelTurn.PLAYER) }
+    var playerScore by remember { mutableIntStateOf(0) }
+    var monsterScore by remember { mutableIntStateOf(0) }
+    var comboStreak by remember { mutableIntStateOf(0) }
     var coinsEarned by remember { mutableIntStateOf(0) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var cards by remember { mutableStateOf(buildShuffledDeck()) }
     var firstPickIdx by remember { mutableStateOf<Int?>(null) }
     var secondPickIdx by remember { mutableStateOf<Int?>(null) }
-    var statusBanner by remember { mutableStateOf("Match identical pairs to strike!") }
+    var statusBanner by remember { mutableStateOf("Your Turn • Flip two matching emblems") }
     var rewardsSaved by remember { mutableStateOf(false) }
+    val aiMemory = remember { mutableStateMapOf<Int, Int>() } // cardIndex -> shapeId
 
-    // Animated Spin-to-Match Reel
-    LaunchedEffect(phase) {
-        if (phase != MatchPhase.SPINNING) return@LaunchedEffect
-        val totalTicks = 18 + (0..7).random()
-        repeat(totalTicks) { tick ->
-            wheelIndex = (wheelIndex + 1) % MATCH_MONSTERS.size
-            delay(55L + tick * 12L)
-        }
-        val chosen = MATCH_MONSTERS[wheelIndex]
+    fun resetRound(chosen: MatchMonster) {
         monster = chosen
-        monsterHp = chosen.maxHp
-        playerHp = 100
+        turn = DuelTurn.PLAYER
+        playerScore = 0
+        monsterScore = 0
+        comboStreak = 0
         coinsEarned = 0
         elapsedSeconds = 0
         cards = buildShuffledDeck()
         firstPickIdx = null
         secondPickIdx = null
+        aiMemory.clear()
         rewardsSaved = false
-        statusBanner = "Facing ${chosen.name} (Lv.${chosen.level})!"
+        statusBanner = "Your Turn • Strike first!"
         phase = MatchPhase.PLAYING
     }
 
-    // Track sleeping time while playing
+    // Animated Spin-to-Match roulette
+    LaunchedEffect(phase) {
+        if (phase != MatchPhase.SPINNING) return@LaunchedEffect
+        val totalTicks = 18 + (0..7).random()
+        repeat(totalTicks) { tick ->
+            wheelIndex = (wheelIndex + 1) % MATCH_MONSTERS.size
+            delay(50L + tick * 13L)
+        }
+        resetRound(MATCH_MONSTERS[wheelIndex])
+    }
+
+    // Track play duration in real time
     LaunchedEffect(phase) {
         if (phase != MatchPhase.PLAYING) return@LaunchedEffect
         while (phase == MatchPhase.PLAYING) {
@@ -199,43 +240,131 @@ fun MonsterMatchMode(
         }
     }
 
-    // Resolve picked pair
-    LaunchedEffect(firstPickIdx, secondPickIdx) {
+    // Check game finish
+    fun finishIfBoardCleared() {
+        if (cards.all { it.isMatched }) {
+            phase = when {
+                playerScore > monsterScore -> {
+                    coinsEarned += monster.rewardCoins
+                    MatchPhase.VICTORY
+                }
+                playerScore == monsterScore -> {
+                    coinsEarned += monster.rewardCoins / 2
+                    MatchPhase.DRAW
+                }
+                else -> MatchPhase.DEFEAT
+            }
+        }
+    }
+
+    // Resolve pair flipped by PLAYER
+    LaunchedEffect(firstPickIdx, secondPickIdx, turn) {
+        if (turn != DuelTurn.PLAYER) return@LaunchedEffect
         val i1 = firstPickIdx ?: return@LaunchedEffect
         val i2 = secondPickIdx ?: return@LaunchedEffect
         val c1 = cards[i1]
         val c2 = cards[i2]
-        delay(550L)
+        aiMemory[i1] = c1.shapeId
+        aiMemory[i2] = c2.shapeId
+        delay(620L)
         if (c1.shapeId == c2.shapeId) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            comboStreak += 1
+            val bonus = 12 + (comboStreak - 1) * 6
+            coinsEarned += bonus
+            playerScore += 1
             cards = cards.mapIndexed { idx, c ->
-                if (idx == i1 || idx == i2) c.copy(isMatched = true, isFlipped = true) else c
+                if (idx == i1 || idx == i2) c.copy(isMatched = true, isFlipped = true, matchedByPlayer = true) else c
             }
-            val dmg = (monster.maxHp / 8).coerceAtLeast(15)
-            monsterHp = (monsterHp - dmg).coerceAtLeast(0)
-            coinsEarned += 10
-            statusBanner = "Match! -$dmg HP to ${monster.name}"
-            if (cards.all { it.isMatched } || monsterHp <= 0) {
-                coinsEarned += monster.rewardCoins
-                phase = MatchPhase.VICTORY
-            }
+            statusBanner = if (comboStreak >= 2) "Combo x$comboStreak! +$bonus Coins • Go again!" else "Match! +$bonus Coins • Your turn again!"
+            firstPickIdx = null
+            secondPickIdx = null
+            finishIfBoardCleared()
         } else {
+            comboStreak = 0
             cards = cards.mapIndexed { idx, c ->
                 if (idx == i1 || idx == i2) c.copy(isFlipped = false) else c
             }
-            playerHp = (playerHp - monster.strikeDamage).coerceAtLeast(0)
-            statusBanner = "${monster.name} struck back! -${monster.strikeDamage} HP"
-            if (playerHp <= 0) {
-                phase = MatchPhase.DEFEAT
-            }
+            firstPickIdx = null
+            secondPickIdx = null
+            statusBanner = "${monster.name}'s turn…"
+            turn = DuelTurn.MONSTER
         }
-        firstPickIdx = null
-        secondPickIdx = null
     }
 
+    // Smart Monster Robot Turn (keeps playing while it scores matches!)
+    LaunchedEffect(turn, phase) {
+        if (phase != MatchPhase.PLAYING || turn != DuelTurn.MONSTER) return@LaunchedEffect
+        while (phase == MatchPhase.PLAYING && turn == DuelTurn.MONSTER) {
+            delay(720L)
+            val unmatched = cards.indices.filter { !cards[it].isMatched }
+            if (unmatched.size < 2) {
+                finishIfBoardCleared()
+                break
+            }
+
+            // Try to find a known matching pair from robot memory based on difficulty
+            var pick1 = -1
+            var pick2 = -1
+            val rememberThisTurn = Math.random() < monster.aiMemoryChance
+            if (rememberThisTurn) {
+                val grouped = unmatched.mapNotNull { idx ->
+                    aiMemory[idx]?.let { shape -> idx to shape }
+                }.groupBy({ it.second }, { it.first })
+                val knownPair = grouped.values.firstOrNull { it.size >= 2 }
+                if (knownPair != null) {
+                    pick1 = knownPair[0]
+                    pick2 = knownPair[1]
+                }
+            }
+            if (pick1 < 0) {
+                val shuffled = unmatched.shuffled()
+                pick1 = shuffled[0]
+                // Check if robot remembers the twin of pick1
+                val knownShape = if (rememberThisTurn) aiMemory[pick1] else null
+                pick2 = if (knownShape != null) {
+                    unmatched.firstOrNull { it != pick1 && aiMemory[it] == knownShape } ?: shuffled[1]
+                } else {
+                    shuffled[1]
+                }
+            }
+
+            // Flip first card
+            cards = cards.mapIndexed { idx, c -> if (idx == pick1) c.copy(isFlipped = true) else c }
+            aiMemory[pick1] = cards[pick1].shapeId
+            delay(540L)
+            // Flip second card
+            cards = cards.mapIndexed { idx, c -> if (idx == pick2) c.copy(isFlipped = true) else c }
+            aiMemory[pick2] = cards[pick2].shapeId
+            delay(680L)
+
+            if (cards[pick1].shapeId == cards[pick2].shapeId) {
+                monsterScore += 1
+                cards = cards.mapIndexed { idx, c ->
+                    if (idx == pick1 || idx == pick2) c.copy(isMatched = true, isFlipped = true, matchedByPlayer = false) else c
+                }
+                statusBanner = "${monster.name} matched a pair! Goes again…"
+                finishIfBoardCleared()
+                if (phase != MatchPhase.PLAYING) break
+            } else {
+                cards = cards.mapIndexed { idx, c ->
+                    if (idx == pick1 || idx == pick2) c.copy(isFlipped = false) else c
+                }
+                statusBanner = "Your Turn • Find a pair!"
+                turn = DuelTurn.PLAYER
+            }
+        }
+    }
+
+    // Save result (including sleep penalty on loss!)
     LaunchedEffect(phase, rewardsSaved) {
-        if (!rewardsSaved && (phase == MatchPhase.VICTORY || phase == MatchPhase.DEFEAT)) {
+        if (!rewardsSaved && (phase == MatchPhase.VICTORY || phase == MatchPhase.DRAW || phase == MatchPhase.DEFEAT)) {
             rewardsSaved = true
-            val mins = ((elapsedSeconds / 60) + if (phase == MatchPhase.VICTORY) 3 else 0).coerceAtLeast(0)
+            val mins = when (phase) {
+                MatchPhase.VICTORY -> ((elapsedSeconds / 60) + 4).coerceAtLeast(3)
+                MatchPhase.DRAW -> ((elapsedSeconds / 60) + 1).coerceAtLeast(1)
+                else -> -2 // Defeat decreases pure sleep minutes slightly (clamped safely in ViewModel)
+            }
             onCompleteSession(mins, coinsEarned, phase == MatchPhase.VICTORY)
         }
     }
@@ -308,32 +437,31 @@ fun MonsterMatchMode(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Text(
-                                text = if (phase == MatchPhase.SPINNING) "Matching Opponent…" else "Spin to Match a Monster",
+                                text = if (phase == MatchPhase.SPINNING) "Summoning Opponent…" else "Turn-Based Memory Duel",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.Center,
                             )
-                            ArenaAvatar(
-                                displayName = preview.name,
-                                avatarBase64 = null,
-                                isPro = true,
-                                ringStyleId = "aurora",
-                                animStyleId = "pulse",
+                            DecoratedMonsterPortrait(
+                                portraitRes = preview.portraitRes,
                                 decorationUrl = preview.decorationUrl,
-                                size = 104.dp,
+                                sizeDp = 112,
+                                highlighted = phase == MatchPhase.SPINNING,
                             )
                             Text(
                                 text = "${preview.name} • Lv.${preview.level}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             )
                             Text(
-                                text = "Reward: +${preview.rewardCoins} Coins  •  HP: ${preview.maxHp}",
+                                text = "Win Reward: +${preview.rewardCoins} Coins & +4m Sleep  •  Defeat: -2m Sleep",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
                             Button(
                                 onClick = { phase = MatchPhase.SPINNING },
                                 enabled = phase != MatchPhase.SPINNING,
                                 shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -351,8 +479,12 @@ fun MonsterMatchMode(
                 }
             }
 
-            MatchPhase.VICTORY, MatchPhase.DEFEAT -> {
-                val isWin = phase == MatchPhase.VICTORY
+            MatchPhase.VICTORY, MatchPhase.DRAW, MatchPhase.DEFEAT -> {
+                val accent = when (phase) {
+                    MatchPhase.VICTORY -> Color(0xFF16A34A)
+                    MatchPhase.DRAW -> Color(0xFFD97706)
+                    else -> Color(0xFFDC2626)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -362,7 +494,7 @@ fun MonsterMatchMode(
                     Surface(
                         shape = RoundedCornerShape(26.dp),
                         color = smile.cardSurface,
-                        border = BorderStroke(1.5.dp, if (isWin) Color(0xFF16A34A) else Color(0xFFDC2626)),
+                        border = BorderStroke(1.5.dp, accent),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -370,25 +502,32 @@ fun MonsterMatchMode(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            ArenaAvatar(
-                                displayName = monster.name,
-                                avatarBase64 = null,
-                                isPro = true,
+                            DecoratedMonsterPortrait(
+                                portraitRes = monster.portraitRes,
                                 decorationUrl = monster.decorationUrl,
-                                size = 84.dp,
+                                sizeDp = 88,
                             )
                             Text(
-                                text = if (isWin) "${monster.name} Defeated!" else "Outmatched by ${monster.name}",
+                                text = when (phase) {
+                                    MatchPhase.VICTORY -> "Victory vs ${monster.name}!"
+                                    MatchPhase.DRAW -> "Deadlock Draw!"
+                                    else -> "${monster.name} Won!"
+                                },
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.Center,
                             )
                             Text(
-                                text = if (isWin) {
-                                    "Earned +$coinsEarned Dream Coins & protected your sleep!"
-                                } else {
-                                    "Try matching pairs carefully to shield your sleep time."
+                                text = "Final Score: You $playerScore  –  $monsterScore ${monster.name}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accent,
+                            )
+                            Text(
+                                text = when (phase) {
+                                    MatchPhase.VICTORY -> "Earned +$coinsEarned Coins & protected +4m Pure Sleep!"
+                                    MatchPhase.DRAW -> "Earned +$coinsEarned Coins & +1m Pure Sleep."
+                                    else -> "The monster stole 2 minutes of Pure Sleep. Spin to rematch!"
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
@@ -397,16 +536,12 @@ fun MonsterMatchMode(
                                     onClick = onExit,
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.weight(1f).height(48.dp),
-                                ) {
-                                    Text("Back")
-                                }
+                                ) { Text("Back") }
                                 Button(
                                     onClick = { phase = MatchPhase.SPINNING },
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.weight(1.3f).height(48.dp),
-                                ) {
-                                    Text("Spin Again", fontWeight = FontWeight.Bold)
-                                }
+                                ) { Text("Spin Again", fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -414,48 +549,83 @@ fun MonsterMatchMode(
             }
 
             MatchPhase.PLAYING -> {
-                // Monster Opponent Banner
+                // Scoreboard Duel Header (You vs Monster Portrait)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (turn == DuelTurn.PLAYER) Color(0xFF16A34A).copy(alpha = 0.7f) else Color(0xFFDC2626).copy(alpha = 0.7f),
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        ArenaAvatar(
-                            displayName = monster.name,
-                            avatarBase64 = null,
-                            isPro = true,
-                            decorationUrl = monster.decorationUrl,
-                            size = 54.dp,
-                        )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${monster.name} • Lv.${monster.level}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                                Text("$monsterHp/${monster.maxHp}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFDC2626))
-                            }
-                            LinearProgressIndicator(
-                                progress = { (monsterHp.toFloat() / monster.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                color = Color(0xFFDC2626),
-                                trackColor = smile.mutedPill,
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(13.dp))
-                                    Text("Your Sleep: $playerHp%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFF16A34A))
+                        Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (turn == DuelTurn.PLAYER) Color(0xFF16A34A).copy(alpha = 0.16f) else smile.mutedPill,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(12.dp))
+                                    Text("YOU", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF16A34A))
                                 }
-                                Text(statusBanner, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
+                            Text(
+                                text = "$playerScore",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color(0xFF16A34A),
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1.4f)) {
+                            Text(
+                                text = if (turn == DuelTurn.PLAYER) "YOUR TURN" else "ENEMY TURN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = if (turn == DuelTurn.PLAYER) Color(0xFF16A34A) else Color(0xFFDC2626),
+                            )
+                            Text(
+                                text = statusBanner,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "$monsterScore",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color(0xFFDC2626),
+                            )
+                            DecoratedMonsterPortrait(
+                                portraitRes = monster.portraitRes,
+                                decorationUrl = monster.decorationUrl,
+                                sizeDp = 42,
+                                highlighted = turn == DuelTurn.MONSTER,
+                            )
                         }
                     }
                 }
 
-                // 4x4 Shuffled Shape Card Grid
+                // 4x4 3D Flip Illustrated Emblem Grid
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -470,54 +640,22 @@ fun MonsterMatchMode(
                             for (col in 0 until 4) {
                                 val index = row * 4 + col
                                 val card = cards[index]
-                                val alpha by animateFloatAsState(
-                                    targetValue = if (card.isMatched) 0.45f else 1f,
-                                    animationSpec = tween(250),
-                                    label = "card_alpha_$index",
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (card.isFlipped || card.isMatched) {
-                                        card.tint.copy(alpha = 0.16f * alpha)
-                                    } else {
-                                        smile.blueSoft
+                                FlipMatchTile(
+                                    shapeId = card.shapeId,
+                                    isFlipped = card.isFlipped,
+                                    isMatched = card.isMatched,
+                                    matchedByMe = card.matchedByPlayer,
+                                    enabled = turn == DuelTurn.PLAYER && secondPickIdx == null,
+                                    testTag = "match_card_$index",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        cards = cards.mapIndexed { idx, c ->
+                                            if (idx == index) c.copy(isFlipped = true) else c
+                                        }
+                                        if (firstPickIdx == null) firstPickIdx = index else secondPickIdx = index
                                     },
-                                    border = BorderStroke(
-                                        1.5.dp,
-                                        if (card.isFlipped || card.isMatched) card.tint.copy(alpha = alpha) else primary.copy(alpha = 0.25f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable(
-                                            enabled = !card.isMatched && !card.isFlipped && secondPickIdx == null,
-                                        ) {
-                                            cards = cards.mapIndexed { idx, c ->
-                                                if (idx == index) c.copy(isFlipped = true) else c
-                                            }
-                                            if (firstPickIdx == null) firstPickIdx = index else secondPickIdx = index
-                                        }
-                                        .testTag("match_card_$index"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (card.isFlipped || card.isMatched) {
-                                            Icon(
-                                                imageVector = card.icon,
-                                                contentDescription = "Shape ${card.shapeId}",
-                                                tint = card.tint.copy(alpha = alpha),
-                                                modifier = Modifier.size(34.dp),
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = "Hidden card",
-                                                tint = primary.copy(alpha = 0.45f),
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                )
                             }
                         }
                     }

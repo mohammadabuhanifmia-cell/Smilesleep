@@ -263,7 +263,12 @@ class GroqAiAgentService {
                 ),
         )
 
-    private suspend fun callJsonCompletion(systemPrompt: String, userPrompt: String): Result<JSONObject> =
+    private suspend fun callJsonCompletion(
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int = 1200,
+        forceJsonObject: Boolean = false,
+    ): Result<JSONObject> =
         withContext(Dispatchers.IO) {
             val apiKey = BuildConfig.GROQ_API_KEY.trim()
             if (apiKey.isBlank()) {
@@ -281,7 +286,10 @@ class GroqAiAgentService {
                             .put(JSONObject().put("role", "user").put("content", userPrompt)),
                     )
                     put("temperature", 0.65)
-                    put("max_tokens", 1200)
+                    put("max_tokens", maxTokens)
+                    if (forceJsonObject) {
+                        put("response_format", JSONObject().put("type", "json_object"))
+                    }
                 }
                 val request = Request.Builder()
                     .url(ENDPOINT_URL)
@@ -411,29 +419,35 @@ class GroqAiAgentService {
         val sys = """
             You are a creative quiz master for a calm sleep & wellness mobile game called Dream Guard.
             Generate EXACTLY 20 completely unique, varied, engaging multiple-choice trivia questions covering sleep science, astronomy, nature, world geography, history, literature, mindfulness, and fun general knowledge.
-            Every question must have EXACTLY 4 distinct concise options and a valid correctIndex (0, 1, 2, or 3).
+            Every question must have EXACTLY 4 distinct short options (1-5 words each), a valid correctIndex (0, 1, 2, or 3), and a brief explanation (under 14 words).
             Reply ONLY with a single raw JSON object (no markdown fences) matching:
-            {"questions":[{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Short 1-sentence fact"}]}
+            {"questions":[{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Short fact"}]}
         """.trimIndent()
         val nonce = System.currentTimeMillis() % 100000
         val prompt = "Create a fresh set of 20 completely different quiz questions (batch #$nonce ${seedHint.trim()})."
-        return callJsonCompletion(sys, prompt).mapCatching { obj ->
+        return callJsonCompletion(
+            systemPrompt = sys,
+            userPrompt = prompt,
+            maxTokens = 4096,
+            forceJsonObject = true,
+        ).mapCatching { obj ->
             val arr = obj.optJSONArray("questions") ?: throw IllegalStateException("AI did not return quiz questions.")
             val list = mutableListOf<DreamQuizQuestion>()
             for (i in 0 until arr.length()) {
                 val q = arr.optJSONObject(i) ?: continue
                 val text = q.optString("question").trim()
                 val optsArr = q.optJSONArray("options") ?: continue
-                val opts = mutableListOf<String>()
-                for (j in 0 until optsArr.length()) {
-                    val o = optsArr.optString(j).trim()
-                    if (o.isNotEmpty()) opts += o
+                val opts = buildList {
+                    for (j in 0 until optsArr.length()) {
+                        val o = optsArr.optString(j).trim()
+                        if (o.isNotEmpty()) add(o)
+                    }
                 }
-                if (text.isNotEmpty() && opts.size == 4) {
+                if (text.isNotEmpty() && opts.size >= 4) {
                     val idx = q.optInt("correctIndex", 0).coerceIn(0, 3)
                     list += DreamQuizQuestion(
                         question = text,
-                        options = opts,
+                        options = opts.take(4),
                         correctIndex = idx,
                         explanation = q.optString("explanation").trim(),
                     )

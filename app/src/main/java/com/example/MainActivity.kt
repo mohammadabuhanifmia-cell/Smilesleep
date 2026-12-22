@@ -103,6 +103,7 @@ import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.components.CelebrationPopupDialog
+import com.example.ui.components.FriendMemoryDuelOverlay
 import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
@@ -362,6 +363,8 @@ private fun SmilesleepMainApp(
     val dreamGuardStats by vm.dreamGuardStats.collectAsStateWithLifecycle()
     val followingUids by vm.followingUids.collectAsStateWithLifecycle()
     val activeEventRoom by vm.activeEventRoom.collectAsStateWithLifecycle()
+    val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
+    val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
     val myCircleMember = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember null
         circleMembers.firstOrNull { it.userId == uid }
@@ -828,6 +831,9 @@ private fun SmilesleepMainApp(
                                 activeEventRoom = activeEventRoom,
                                 isAdminUser = isAdminUser,
                                 onEndEvent = vm::endArenaEventChat,
+                                friendDuels = friendDuels,
+                                onInviteFriendDuel = vm::inviteFriendToDuel,
+                                onOpenFriendDuel = vm::openFriendDuel,
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                                 onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
@@ -1310,6 +1316,21 @@ private fun SmilesleepMainApp(
                     onLoadQuizSet = vm::loadOrGenerateDreamQuizSet,
                     onMarkQuizSetPlayed = vm::markDreamQuizSetPlayed,
                     onDismiss = { showDreamGuard = false },
+                )
+            }
+
+            // Live Turn-Based Multiplayer Friend Memory Duel Overlay
+            val activeDuelObj = activeFriendDuelId?.let { id -> friendDuels.firstOrNull { it.id == id } }
+            val myUidForDuel = currentUser?.uid
+            if (activeDuelObj != null && !myUidForDuel.isNullOrBlank()) {
+                FriendMemoryDuelOverlay(
+                    duel = activeDuelObj,
+                    myUid = myUidForDuel,
+                    onAcceptInvite = { vm.acceptFriendDuel(activeDuelObj) },
+                    onDeclineInvite = { vm.declineFriendDuel(activeDuelObj) },
+                    onFlipCard = { idx -> vm.flipFriendDuelCard(activeDuelObj, idx) },
+                    onResolvePair = { vm.resolveFriendDuelPair(activeDuelObj) },
+                    onDismiss = { vm.closeFriendDuel() },
                 )
             }
 

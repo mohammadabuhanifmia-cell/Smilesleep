@@ -205,6 +205,9 @@ fun ChatArenaScreen(
     isAdminUser: Boolean = false,
     activeEventRoom: ArenaChatRoom? = null,
     onEndEvent: (String) -> Unit = {},
+    friendDuels: List<com.example.data.FriendMemoryDuel> = emptyList(),
+    onInviteFriendDuel: (chatId: String, guestUid: String, guestName: String) -> Unit = { _, _, _ -> },
+    onOpenFriendDuel: (String) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -289,6 +292,13 @@ fun ChatArenaScreen(
             activeEventRoom = currentEventRoom,
             isAdminUser = isAdminUser,
             onEndEvent = onEndEvent,
+            activeDuel = friendDuels.firstOrNull {
+                it.chatId == activeChatId && (it.status == "invited" || it.status == "playing")
+            },
+            onInviteFriendDuel = { peerUid, peerName ->
+                onInviteFriendDuel(activeChatId, peerUid, peerName)
+            },
+            onOpenFriendDuel = onOpenFriendDuel,
             onOpenSwitchRegion = { showRegionPickerDialog = true },
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->

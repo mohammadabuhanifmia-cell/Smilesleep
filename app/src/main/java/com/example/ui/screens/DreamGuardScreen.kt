@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,13 +75,11 @@ import com.example.ui.screens.dreamguard.DreamGuardLeaderboardTab
 import com.example.ui.screens.dreamguard.DreamGuardUpgradesTab
 import com.example.ui.screens.dreamguard.DreamQuizMode
 import com.example.ui.screens.dreamguard.MonsterMatchMode
-import com.example.ui.screens.dreamguard.TacticalRadarMode
 import com.example.ui.theme.SmileTheme
 
 private enum class DreamGameMode {
     HUB,
     QUIZ,
-    RADAR,
     MATCH,
 }
 
@@ -141,13 +138,6 @@ fun DreamGuardScreen(
                 )
             }
 
-            DreamGameMode.RADAR -> {
-                TacticalRadarMode(
-                    onCompleteSession = onRecordSession,
-                    onExit = { activeMode = DreamGameMode.HUB },
-                )
-            }
-
             DreamGameMode.MATCH -> {
                 MonsterMatchMode(
                     onCompleteSession = onRecordSession,
@@ -186,7 +176,7 @@ fun DreamGuardScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = "3 Modes • Sleep Survival Hub",
+                                text = "Quiz & Turn-Based Monster Duels",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -276,7 +266,7 @@ fun DreamGuardScreen(
                                         title = "Mind Quiz",
                                         subtitle = "20 unique AI questions saved & shared once per player",
                                         badgeText = "KNOWLEDGE",
-                                        detailText = "Calm trivia • Check the right answer • +Coins",
+                                        detailText = "50/50 hints • Streak bonuses • +Coins",
                                         icon = Icons.Rounded.Psychology,
                                         gradientColors = listOf(Color(0xFF1E3A8A), Color(0xFF4F46E5)),
                                         accentColor = Color(0xFF93C5FD),
@@ -288,25 +278,10 @@ fun DreamGuardScreen(
 
                                 item {
                                     GameModeCard(
-                                        title = "Tactical Base Defense",
-                                        subtitle = "Command radar defense against incoming vectors",
-                                        badgeText = "RADAR OPS",
-                                        detailText = "Hex core • Auto turrets • Wave upgrades",
-                                        icon = Icons.Rounded.Radar,
-                                        gradientColors = listOf(Color(0xFF070D19), Color(0xFF0F253E)),
-                                        accentColor = Color(0xFF38BDF8),
-                                        monospace = true,
-                                        testTag = "dg_mode_radar",
-                                        onClick = { activeMode = DreamGameMode.RADAR },
-                                    )
-                                }
-
-                                item {
-                                    GameModeCard(
                                         title = "Challenge Monsters",
-                                        subtitle = "Spin the reel to face 5 decorated Dream Monsters",
-                                        badgeText = "MEMORY DUEL",
-                                        detailText = "4x4 shape pairs • Match to strike & defeat",
+                                        subtitle = "Spin to battle 5 illustrated Dream Monsters turn by turn",
+                                        badgeText = "TURN-BASED DUEL",
+                                        detailText = "3D flip emblems • Smart AI • Win coins or lose sleep",
                                         icon = Icons.Rounded.GridView,
                                         gradientColors = listOf(Color(0xFF3B0764), Color(0xFF7E22CE)),
                                         accentColor = Color(0xFFE9D5FF),
@@ -341,7 +316,7 @@ fun DreamGuardScreen(
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )
                                                 Text(
-                                                    text = "Earn Pure Sleep minutes and Dream Coins across all 3 games to climb the global leaderboard.",
+                                                    text = "Earn Pure Sleep minutes and Dream Coins across Quiz and Monster Duels to climb the global leaderboard.",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )

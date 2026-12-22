@@ -984,5 +984,34 @@ service cloud.firestore {
         && incoming().createdAtMs is number;
       allow update, delete: if isAdmin();
     }
+
+    // Live turn-based multiplayer Memory Duels between two Chat Arena friends
+    match /friend_duels/{duelId} {
+      allow get: if isSignedIn() && (
+        request.auth.uid in resource.data.memberUids
+        || resource.data.hostUid == request.auth.uid
+        || resource.data.guestUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn()
+        && isValidId(duelId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().memberUids is list
+        && incoming().memberUids.size() == 2
+        && request.auth.uid in incoming().memberUids
+        && incoming().guestUid in incoming().memberUids
+        && incoming().shapes is list && incoming().shapes.size() == 16
+        && incoming().matchedByUid is list && incoming().matchedByUid.size() == 16
+        && incoming().status == 'invited';
+      allow update: if isSignedIn()
+        && isValidId(duelId)
+        && request.auth.uid in existing().memberUids
+        && incoming().hostUid == existing().hostUid
+        && incoming().guestUid == existing().guestUid
+        && incoming().memberUids == existing().memberUids
+        && incoming().shapes == existing().shapes
+        && incoming().status in ['invited', 'playing', 'finished', 'declined'];
+      allow delete: if isAdmin() || (isSignedIn() && existing().hostUid == request.auth.uid);
+    }
   }
 }

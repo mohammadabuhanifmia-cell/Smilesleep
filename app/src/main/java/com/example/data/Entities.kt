@@ -904,6 +904,26 @@ data class DreamQuizSet(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+data class FriendMemoryDuel(
+    val id: String,
+    val chatId: String,
+    val hostUid: String,
+    val hostName: String,
+    val guestUid: String,
+    val guestName: String,
+    val memberUids: List<String> = emptyList(),
+    val status: String = "invited", // invited, playing, finished, declined
+    val turnUid: String = "",
+    val shapes: List<Int> = emptyList(), // 16 ints (0..7 pairs)
+    val matchedByUid: List<String> = emptyList(), // 16 strings ("" or uid)
+    val flippedIndices: List<Int> = emptyList(), // 0..2 currently flipped indices
+    val hostScore: Int = 0,
+    val guestScore: Int = 0,
+    val winnerUid: String = "",
+    val updatedAtMs: Long = 0L,
+    val createdAtMs: Long = 0L,
+)
+
 enum class ArenaMessageDeliveryState {
     PENDING_OFFLINE, // clock icon
     SENT,            // single grey tick ✓

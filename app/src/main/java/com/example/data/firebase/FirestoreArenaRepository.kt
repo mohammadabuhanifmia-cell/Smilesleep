@@ -19,6 +19,7 @@ import com.example.data.ArenaUserProfile
 import com.example.data.DreamGuardStats
 import com.example.data.DreamQuizQuestion
 import com.example.data.DreamQuizSet
+import com.example.data.FriendMemoryDuel
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
 import com.example.data.dmChatIdFor
@@ -325,6 +326,7 @@ class FirestoreArenaRepository(context: Context) {
         const val COLLECTION_ANNOUNCEMENTS = "arena_announcements"
         const val COLLECTION_REPORTS = "arena_reports"
         const val COLLECTION_DREAM_QUIZ_SETS = "dream_quiz_sets"
+        const val COLLECTION_FRIEND_DUELS = "friend_duels"
     }
 
     private fun DocumentSnapshot.boolAny(vararg keys: String): Boolean {
@@ -2187,4 +2189,210 @@ class FirestoreArenaRepository(context: Context) {
             }
         }
     }.getOrDefault(emptyList())
+
+    // --- Live Multiplayer Friend Memory Duels ---
+
+    suspend fun createFriendMemoryDuel(
+        chatId: String,
+        hostName: String,
+        guestUid: String,
+        guestName: String,
+    ): Result<FriendMemoryDuel> = try {
+        val uid = requireUid()
+        val duelId = "duel_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
+        val shuffledShapes = (0 until 8).flatMap { listOf(it, it) }.shuffled()
+        val emptyMatched = List(16) { "" }
+        val nowMs = System.currentTimeMillis()
+        val payload = mapOf(
+            "id" to duelId,
+            "chatId" to chatId.take(128),
+            "hostUid" to uid,
+            "hostName" to hostName.trim().take(60).ifBlank { "Player" },
+            "guestUid" to guestUid.take(128),
+            "guestName" to guestName.trim().take(60).ifBlank { "Friend" },
+            "memberUids" to listOf(uid, guestUid),
+            "status" to "invited",
+            "turnUid" to uid,
+            "shapes" to shuffledShapes,
+            "matchedByUid" to emptyMatched,
+            "flippedIndices" to emptyList<Int>(),
+            "hostScore" to 0,
+            "guestScore" to 0,
+            "winnerUid" to "",
+            "updatedAtMs" to nowMs,
+            "createdAtMs" to nowMs,
+        )
+        db.collection(COLLECTION_FRIEND_DUELS).document(duelId).set(payload).await()
+        Result.success(
+            FriendMemoryDuel(
+                id = duelId,
+                chatId = chatId,
+                hostUid = uid,
+                hostName = hostName.trim().take(60).ifBlank { "Player" },
+                guestUid = guestUid,
+                guestName = guestName.trim().take(60).ifBlank { "Friend" },
+                memberUids = listOf(uid, guestUid),
+                status = "invited",
+                turnUid = uid,
+                shapes = shuffledShapes,
+                matchedByUid = emptyMatched,
+                flippedIndices = emptyList(),
+                hostScore = 0,
+                guestScore = 0,
+                winnerUid = "",
+                updatedAtMs = nowMs,
+                createdAtMs = nowMs,
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to create duel invite."))
+    }
+
+    fun observeMyFriendDuels(uid: String): Flow<Result<List<FriendMemoryDuel>>> =
+        db.collection(COLLECTION_FRIEND_DUELS)
+            .whereArrayContains("memberUids", uid)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc -> doc.toFriendMemoryDuelOrNull() }
+                    .sortedByDescending { it.updatedAtMs }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync friend duels.")))
+            }
+
+    suspend fun acceptFriendMemoryDuel(duelId: String, startingUid: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_FRIEND_DUELS).document(duelId).update(
+            mapOf(
+                "status" to "playing",
+                "turnUid" to startingUid,
+                "updatedAtMs" to System.currentTimeMillis(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to start duel."))
+    }
+
+    suspend fun declineFriendMemoryDuel(duelId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_FRIEND_DUELS).document(duelId).update(
+            mapOf(
+                "status" to "declined",
+                "updatedAtMs" to System.currentTimeMillis(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to decline duel."))
+    }
+
+    suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int): Result<Unit> = try {
+        val uid = requireUid()
+        if (duel.status != "playing" || duel.turnUid != uid) return Result.success(Unit)
+        if (index !in 0..15) return Result.success(Unit)
+        if (duel.matchedByUid.getOrElse(index) { "" }.isNotBlank()) return Result.success(Unit)
+        if (index in duel.flippedIndices || duel.flippedIndices.size >= 2) return Result.success(Unit)
+        val nextFlipped = duel.flippedIndices + index
+        db.collection(COLLECTION_FRIEND_DUELS).document(duel.id).update(
+            mapOf(
+                "flippedIndices" to nextFlipped,
+                "updatedAtMs" to System.currentTimeMillis(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not flip card."))
+    }
+
+    suspend fun resolveFriendDuelPair(duel: FriendMemoryDuel): Result<String?> = try {
+        val uid = requireUid()
+        if (duel.status != "playing" || duel.turnUid != uid || duel.flippedIndices.size != 2) {
+            return Result.success(null)
+        }
+        val i1 = duel.flippedIndices[0]
+        val i2 = duel.flippedIndices[1]
+        val isMatch = duel.shapes.getOrNull(i1) == duel.shapes.getOrNull(i2)
+        val otherUid = duel.memberUids.firstOrNull { it != uid } ?: uid
+        val nextMatched = duel.matchedByUid.toMutableList().apply {
+            while (size < 16) add("")
+        }
+        var hostScore = duel.hostScore
+        var guestScore = duel.guestScore
+        val nextTurnUid: String
+        if (isMatch) {
+            nextMatched[i1] = uid
+            nextMatched[i2] = uid
+            if (uid == duel.hostUid) hostScore += 1 else guestScore += 1
+            nextTurnUid = uid // Keep turn on match!
+        } else {
+            nextTurnUid = otherUid
+        }
+        val allMatched = nextMatched.all { it.isNotBlank() }
+        val nextStatus = if (allMatched) "finished" else "playing"
+        val winnerUid = if (!allMatched) "" else when {
+            hostScore > guestScore -> duel.hostUid
+            guestScore > hostScore -> duel.guestUid
+            else -> "draw"
+        }
+        db.collection(COLLECTION_FRIEND_DUELS).document(duel.id).update(
+            mapOf(
+                "matchedByUid" to nextMatched,
+                "flippedIndices" to emptyList<Int>(),
+                "hostScore" to hostScore,
+                "guestScore" to guestScore,
+                "turnUid" to nextTurnUid,
+                "status" to nextStatus,
+                "winnerUid" to winnerUid,
+                "updatedAtMs" to System.currentTimeMillis(),
+            ),
+        ).await()
+        Result.success(if (allMatched) winnerUid else null)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not sync duel turn."))
+    }
+
+    private fun DocumentSnapshot.toFriendMemoryDuelOrNull(): FriendMemoryDuel? {
+        if (!exists()) return null
+        val hostUid = getString("hostUid").orEmpty()
+        val guestUid = getString("guestUid").orEmpty()
+        if (hostUid.isBlank() || guestUid.isBlank()) return null
+        val shapes = (get("shapes") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty()
+        if (shapes.size != 16) return null
+        val matched = (get("matchedByUid") as? List<*>)?.map { it?.toString().orEmpty() }.orEmpty()
+            .let { if (it.size == 16) it else List(16) { "" } }
+        val flipped = (get("flippedIndices") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty()
+        val members = (get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        return FriendMemoryDuel(
+            id = id,
+            chatId = getString("chatId").orEmpty(),
+            hostUid = hostUid,
+            hostName = getString("hostName").orEmpty().ifBlank { "Player" },
+            guestUid = guestUid,
+            guestName = getString("guestName").orEmpty().ifBlank { "Friend" },
+            memberUids = members,
+            status = getString("status").orEmpty().ifBlank { "invited" },
+            turnUid = getString("turnUid").orEmpty().ifBlank { hostUid },
+            shapes = shapes,
+            matchedByUid = matched,
+            flippedIndices = flipped,
+            hostScore = (getLong("hostScore") ?: 0L).toInt(),
+            guestScore = (getLong("guestScore") ?: 0L).toInt(),
+            winnerUid = getString("winnerUid").orEmpty(),
+            updatedAtMs = getLong("updatedAtMs") ?: 0L,
+            createdAtMs = getLong("createdAtMs") ?: 0L,
+        )
+    }
 }

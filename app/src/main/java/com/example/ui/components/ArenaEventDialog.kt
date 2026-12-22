@@ -108,9 +108,9 @@ fun ArenaEventInteractiveDialog(
 
     LaunchedEffect(phase) {
         if (phase == 1) {
-            delay(1350L)
+            delay(850L)
             onConfirmJoin(event)
-            phase = 2
+            onDismiss()
         }
     }
 
@@ -338,14 +338,14 @@ fun ArenaEventInteractiveDialog(
                                     Button(
                                         onClick = {
                                             onDismiss()
-                                            onOpenLounge()
+                                            onConfirmJoin(event)
                                         },
                                         shape = RoundedCornerShape(50),
                                         modifier = Modifier
                                             .weight(0.58f)
                                             .height(48.dp),
                                     ) {
-                                        Text("Open Lounge", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        Text("Open Event Chat", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }

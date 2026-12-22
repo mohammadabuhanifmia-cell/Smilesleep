@@ -72,7 +72,7 @@ service cloud.firestore {
         && d.keys().hasOnly([
           'title', 'subtitle', 'body', 'category', 'authorName', 'authorUid',
           'coverImageUrl', 'coverImageBase64', 'tags', 'readMinutes',
-          'moderationStatus', 'moderationReason', 'likedByUids',
+          'moderationStatus', 'moderationReason', 'likedByUids', 'dislikedByUids',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
@@ -88,6 +88,7 @@ service cloud.firestore {
         && (!('moderationStatus' in d) || d.moderationStatus in ['pending', 'approved', 'rejected'])
         && (!('moderationReason' in d) || (d.moderationReason is string && d.moderationReason.size() <= 300))
         && (!('likedByUids' in d) || (d.likedByUids is list && d.likedByUids.size() <= 2000))
+        && (!('dislikedByUids' in d) || (d.dislikedByUids is list && d.dislikedByUids.size() <= 2000))
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -294,7 +295,7 @@ service cloud.firestore {
         && (
           isAdmin() || (
             isSignedIn()
-            && incoming().moderationStatus == 'pending'
+            && incoming().moderationStatus in ['pending', 'approved']
             && incoming().authorUid == request.auth.uid
           )
         );
@@ -309,7 +310,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'subtitle', 'body', 'category', 'authorName', 'authorUid',
               'coverImageUrl', 'coverImageBase64', 'tags', 'readMinutes',
-              'moderationStatus', 'moderationReason', 'likedByUids', 'updatedAt'
+              'moderationStatus', 'moderationReason', 'likedByUids', 'dislikedByUids', 'updatedAt'
             ])
           ) || (
             isSignedIn()
@@ -322,7 +323,7 @@ service cloud.firestore {
             ])
           ) || (
             isSignedIn()
-            && incoming().diff(existing()).affectedKeys().hasOnly(['likedByUids'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likedByUids', 'dislikedByUids'])
           )
         );
       allow delete: if isAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid);
@@ -471,6 +472,23 @@ service cloud.firestore {
           && incoming().blockedAt is number;
         allow delete: if isOwner(userId);
       }
+
+      match /following/{targetUid} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(targetUid)
+          && incoming().keys().hasAll(['followedAt'])
+          && incoming().keys().hasOnly(['followedAt', 'targetName']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /meta/{docId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && docId == 'notifications'
+          && incoming().keys().hasOnly(['baselineMs', 'seenKeys', 'updatedAt']);
+        allow delete: if isOwner(userId);
+      }
     }
 
     // --- Chat Arena Validators ---
@@ -492,6 +510,10 @@ service cloud.firestore {
 
     function isLoungeChat(chatId) {
       return chatId == 'global_sleep_arena' || chatId.matches('^lounge_[a-z]{2}$');
+    }
+
+    function isEventChat(chatId) {
+      return chatId.matches('^event_[a-zA-Z0-9_\\-]+$');
     }
 
     function isValidArenaCosmeticCategory(cat) {
@@ -602,16 +624,25 @@ service cloud.firestore {
 
     function isValidArenaChatRoom(d) {
       return d.keys().hasAll(['isGlobal', 'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName', 'lastMessageId', 'lastMessageAtMs', 'updatedAt'])
-        && d.keys().hasOnly(['isGlobal', 'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName', 'lastMessageId', 'lastMessageAtMs', 'typingByUid', 'updatedAt'])
+        && d.keys().hasOnly([
+          'isGlobal', 'isEvent', 'eventId', 'eventImageUrl', 'eventAdminUid', 'eventEnded',
+          'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName',
+          'lastMessageId', 'lastMessageAtMs', 'typingByUid', 'updatedAt'
+        ])
         && d.isGlobal is bool
+        && (!('isEvent' in d) || d.isEvent is bool)
+        && (!('eventId' in d) || (d.eventId is string && d.eventId.size() <= 128))
+        && (!('eventImageUrl' in d) || isHttpsUrl(d.eventImageUrl))
+        && (!('eventAdminUid' in d) || (d.eventAdminUid is string && d.eventAdminUid.size() <= 128))
+        && (!('eventEnded' in d) || d.eventEnded is bool)
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 100
-        && d.memberUids is list && d.memberUids.size() <= 10
+        && d.memberUids is list && d.memberUids.size() <= 200
         && d.lastMessageText is string && d.lastMessageText.size() <= 400
         && d.lastMessageSenderUid is string && d.lastMessageSenderUid.size() <= 128
         && d.lastMessageSenderName is string && d.lastMessageSenderName.size() <= 80
         && d.lastMessageId is string && d.lastMessageId.size() <= 128
         && d.lastMessageAtMs is number && d.lastMessageAtMs >= 0
-        && (!('typingByUid' in d) || (d.typingByUid is map && d.typingByUid.size() <= 10))
+        && (!('typingByUid' in d) || (d.typingByUid is map && d.typingByUid.size() <= 20))
         && d.updatedAt is timestamp;
     }
 
@@ -626,7 +657,7 @@ service cloud.firestore {
           'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'createdAt', 'updatedAt'
         ])
         && d.chatId is string && isValidId(d.chatId)
-        && d.memberUids is list && d.memberUids.size() <= 10
+        && d.memberUids is list && d.memberUids.size() <= 200
         && d.senderUid is string && d.senderUid.size() >= 1 && d.senderUid.size() <= 128
         && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 80
         && d.senderHandle is string && isValidArenaHandle(d.senderHandle)
@@ -835,6 +866,7 @@ service cloud.firestore {
     match /arena_chats/{chatId} {
       allow get: if isSignedIn() && (
         isLoungeChat(chatId) ||
+        isEventChat(chatId) ||
         resource == null ||
         request.auth.uid in resource.data.memberUids
       );
@@ -845,13 +877,18 @@ service cloud.firestore {
       allow create, update: if isSignedIn()
         && isValidId(chatId)
         && isValidArenaChatRoom(incoming())
-        && (isLoungeChat(chatId) || (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2))
+        && (
+          isLoungeChat(chatId) ||
+          isEventChat(chatId) ||
+          (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2)
+        )
         && incoming().updatedAt <= request.time;
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
         allow get, list: if isSignedIn() && (
           isLoungeChat(chatId) ||
+          isEventChat(chatId) ||
           request.auth.uid in resource.data.memberUids
         );
         allow create: if isSignedIn()
@@ -859,7 +896,11 @@ service cloud.firestore {
           && isValidArenaMessage(incoming())
           && incoming().chatId == chatId
           && incoming().senderUid == request.auth.uid
-          && (isLoungeChat(chatId) || (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2))
+          && (
+            isLoungeChat(chatId) ||
+            isEventChat(chatId) ||
+            (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2)
+          )
           && incoming().isEdited == false
           && incoming().deletedForEveryone == false
           && incoming().createdAt <= request.time
@@ -879,7 +920,7 @@ service cloud.firestore {
                 'text', 'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'challengeStatus', 'updatedAt'
               ])
             ) || (
-              (isLoungeChat(chatId) || request.auth.uid in existing().memberUids)
+              (isLoungeChat(chatId) || isEventChat(chatId) || request.auth.uid in existing().memberUids)
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'challengeStatus', 'updatedAt'
               ])
@@ -887,6 +928,23 @@ service cloud.firestore {
           );
         allow delete: if isAdmin();
       }
+    }
+
+    // Shared AI-generated 20-question Dream Quiz batches (shared once for all players)
+    match /dream_quiz_sets/{setId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(setId)
+        && incoming().keys().hasAll(['questionsJson', 'createdBy', 'createdAt', 'playedByUids'])
+        && incoming().keys().hasOnly(['questionsJson', 'title', 'createdBy', 'createdAt', 'playedByUids'])
+        && incoming().questionsJson is string && incoming().questionsJson.size() <= 40000
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt is timestamp;
+      allow update: if isSignedIn()
+        && isValidId(setId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['playedByUids'])
+        && incoming().playedByUids is list && incoming().playedByUids.size() <= 5000;
+      allow delete: if isAdmin();
     }
 
     // Admin-pinned Lounge announcements per regional lounge chatId

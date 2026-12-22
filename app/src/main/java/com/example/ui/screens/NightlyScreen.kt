@@ -38,14 +38,21 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -55,11 +62,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.data.ArenaUserProfile
+import com.example.ui.components.ArenaAvatar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,8 +147,8 @@ fun NightlyFeedContent(
     var selectedCategory by remember { mutableStateOf("All") }
     var showComposerDialog by remember { mutableStateOf(false) }
 
-    val visibleStories = remember(stories, currentUid) {
-        stories.filter { it.isApproved || (currentUid != null && it.authorUid == currentUid) }
+    val visibleStories = remember(stories) {
+        stories.filter { it.isApproved }
     }
 
     val filtered = remember(visibleStories, selectedCategory, bookmarkedIds) {
@@ -150,13 +161,15 @@ fun NightlyFeedContent(
 
     val categories = remember { listOf("All", "Saved") + NIGHTLY_CATEGORIES.filter { it != "All" } }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 600.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 600.dp)
+                .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         // Serene Editorial Banner
         item {
             Surface(
@@ -389,6 +402,33 @@ fun NightlyFeedContent(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
+            }
+        }
+
+        // Always-visible Write Story button above bottom navigation & mini-player
+        if (onSubmitStory != null) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    if (isSignedIn) {
+                        showComposerDialog = true
+                    } else {
+                        onSignInClick()
+                    }
+                },
+                icon = {
+                    Icon(Icons.Rounded.EditNote, contentDescription = "Write story")
+                },
+                text = {
+                    Text("Write Story", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                },
+                containerColor = primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 104.dp)
+                    .testTag("write_story_fab"),
+            )
         }
     }
 
@@ -610,6 +650,15 @@ fun NightlyReaderScreen(
     onStartBreathing: () -> Unit,
     onPlaySleepSounds: () -> Unit,
     onDismiss: () -> Unit,
+    currentUid: String? = null,
+    isAdmin: Boolean = false,
+    authorProfile: ArenaUserProfile? = null,
+    onLoadAuthorProfile: ((String) -> Unit)? = null,
+    isFollowingAuthor: Boolean = false,
+    onToggleFollow: (() -> Unit)? = null,
+    onToggleLike: (() -> Unit)? = null,
+    onToggleDislike: (() -> Unit)? = null,
+    onDeleteStory: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val smile = SmileTheme.colors
@@ -617,6 +666,25 @@ fun NightlyReaderScreen(
     val fallbackRes = remember(story.category) { fallbackDrawableForStory(story) }
     val dateText = remember(story.createdAt) {
         SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(story.createdAt))
+    }
+    val decodedBitmap = remember(story.coverImageBase64) {
+        story.coverImageBase64?.let { b64 ->
+            runCatching {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    val isOwner = !currentUid.isNullOrBlank() && story.authorUid == currentUid
+    val canDelete = !story.isBundledStarter && (isOwner || isAdmin) && onDeleteStory != null
+    val isLiked = story.isLikedBy(currentUid)
+    val isDisliked = story.isDislikedBy(currentUid)
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(story.authorUid) {
+        if (story.authorUid.isNotBlank()) {
+            onLoadAuthorProfile?.invoke(story.authorUid)
+        }
     }
 
     BackHandler { onDismiss() }
@@ -653,6 +721,20 @@ fun NightlyReaderScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (canDelete) {
+                    IconButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("story_reader_delete_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete story",
+                            tint = Color(0xFFDC2626),
+                        )
+                    }
+                }
                 IconButton(onClick = { shareSleepStory(context, story) }) {
                     Icon(Icons.Rounded.Share, contentDescription = "Share guide", tint = primary)
                 }
@@ -678,8 +760,14 @@ fun NightlyReaderScreen(
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f),
                 ) {
-                    if (!story.coverImageUrl.isNullOrBlank()) {
-                        AsyncImage(
+                    when {
+                        decodedBitmap != null -> Image(
+                            bitmap = decodedBitmap.asImageBitmap(),
+                            contentDescription = story.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        !story.coverImageUrl.isNullOrBlank() -> AsyncImage(
                             model = story.coverImageUrl,
                             contentDescription = story.title,
                             contentScale = ContentScale.Crop,
@@ -687,8 +775,7 @@ fun NightlyReaderScreen(
                             error = painterResource(id = fallbackRes),
                             modifier = Modifier.fillMaxSize(),
                         )
-                    } else {
-                        Image(
+                        else -> Image(
                             painter = painterResource(id = fallbackRes),
                             contentDescription = story.title,
                             contentScale = ContentScale.Crop,
@@ -697,7 +784,85 @@ fun NightlyReaderScreen(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
+
+                // Customized Author Profile Bar + Red Follow Button
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val displayName = authorProfile?.displayName?.takeIf { it.isNotBlank() } ?: story.authorName
+                        ArenaAvatar(
+                            displayName = displayName,
+                            avatarBase64 = authorProfile?.avatarBase64,
+                            size = 44.dp,
+                            isPro = authorProfile?.isPro == true,
+                            ringStyleId = authorProfile?.proRingStyle ?: "classic",
+                            animStyleId = authorProfile?.proAnimStyle ?: "none",
+                            decorationUrl = authorProfile?.avatarDecorationUrl,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = buildString {
+                                    if (!authorProfile?.handle.isNullOrBlank()) {
+                                        append("@${authorProfile!!.handle} • ")
+                                    }
+                                    append(dateText)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!isOwner && story.authorUid.isNotBlank() && onToggleFollow != null) {
+                            Button(
+                                onClick = onToggleFollow,
+                                shape = RoundedCornerShape(50),
+                                colors = if (isFollowingAuthor) {
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = smile.mutedPill,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                } else {
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFDC2626),
+                                        contentColor = Color.White,
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("story_follow_author_button"),
+                            ) {
+                                Text(
+                                    text = if (isFollowingAuthor) "Following" else "Follow",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
 
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -711,7 +876,7 @@ fun NightlyReaderScreen(
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Text(
                     text = story.title,
@@ -730,15 +895,7 @@ fun NightlyReaderScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    text = "By ${story.authorName} • $dateText",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 18.dp))
+                HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 16.dp))
 
                 Text(
                     text = story.body,
@@ -749,9 +906,86 @@ fun NightlyReaderScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
-                // Interactive Sleep Companion Action Card (makes users LOVE & share!)
+                // Like & Dislike reaction bar (Dislike COUNT visible ONLY to owner!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = { onToggleLike?.invoke() },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isLiked) primary else smile.divider,
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isLiked) smile.blueSoft else Color.Transparent,
+                            contentColor = if (isLiked) primary else MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("story_reader_like_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                            contentDescription = "Like story",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "${story.likedByUids.size}",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { onToggleDislike?.invoke() },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDisliked) Color(0xFFDC2626) else smile.divider,
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isDisliked) Color(0xFFDC2626).copy(alpha = 0.12f) else Color.Transparent,
+                            contentColor = if (isDisliked) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("story_reader_dislike_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
+                            contentDescription = "Dislike story",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        if (isOwner) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "${story.dislikedByUids.size}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    OutlinedButton(
+                        onClick = { shareSleepStory(context, story) },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Share", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                // Interactive Sleep Companion Action Card
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = smile.blueSoft,
@@ -776,7 +1010,7 @@ fun NightlyReaderScreen(
                                 onClick = onPlaySleepSounds,
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(containerColor = primary),
-                                modifier = Modifier.weight(1f).height(46.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -785,22 +1019,12 @@ fun NightlyReaderScreen(
                             OutlinedButton(
                                 onClick = onStartBreathing,
                                 shape = RoundedCornerShape(50),
-                                modifier = Modifier.weight(1f).height(46.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Icon(Icons.Rounded.Air, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Breathe", fontWeight = FontWeight.Bold)
                             }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { shareSleepStory(context, story) },
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Share With a Friend", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -808,5 +1032,31 @@ fun NightlyReaderScreen(
                 Spacer(Modifier.height(40.dp))
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Story?") },
+            text = {
+                Text("Remove \"${story.title}\" from Nightly Reads permanently? This cannot be undone.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteStory?.invoke()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }

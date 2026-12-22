@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
@@ -200,6 +201,10 @@ fun ChatArenaScreen(
     onCompleteChallenge: (ArenaMessage) -> Unit,
     onSelectWallpaper: (ArenaWallpaperStyle) -> Unit,
     onShowMessage: (String) -> Unit,
+    onOpenNavDrawer: (() -> Unit)? = null,
+    isAdminUser: Boolean = false,
+    activeEventRoom: ArenaChatRoom? = null,
+    onEndEvent: (String) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -219,7 +224,8 @@ fun ChatArenaScreen(
     LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
         val peerUid = activeMemberUids.firstOrNull { it != myUid }
             ?: activeChatId?.takeIf { it.startsWith("dm_") }?.removePrefix("dm_")?.split("_")?.firstOrNull { it != myUid }
-        if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && peerUid != null) {
+        val isEventChat = com.example.data.isEventChatId(activeChatId ?: "")
+        if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && !isEventChat && peerUid != null) {
             val immediate = peerProfilesCache[peerUid]
                 ?: arenaDirectory.firstOrNull { it.userId == peerUid }?.toArenaProfile()
             if (activeChatPeerProfile?.userId != peerUid) {
@@ -256,9 +262,15 @@ fun ChatArenaScreen(
         val activeRoomTyping = remember(activeChatId, dmRooms) {
             dmRooms.firstOrNull { it.id == activeChatId }?.typingByUid.orEmpty()
         }
+        val currentEventRoom = if (com.example.data.isEventChatId(activeChatId)) {
+            activeEventRoom?.takeIf { it.id == activeChatId }
+                ?: dmRooms.firstOrNull { it.id == activeChatId }
+        } else {
+            null
+        }
         ArenaConversationScreen(
             chatId = activeChatId,
-            roomTitle = resolvedTitle,
+            roomTitle = currentEventRoom?.title?.ifBlank { resolvedTitle } ?: resolvedTitle,
             peerProfile = activeChatPeerProfile,
             myUid = myUid,
             messages = activeMessages,
@@ -274,6 +286,9 @@ fun ChatArenaScreen(
             activeRoomTypingByUid = activeRoomTyping,
             loungeAnnouncement = arenaAnnouncements[activeChatId],
             activeLoungeCountryCode = activeLoungeCountryCode,
+            activeEventRoom = currentEventRoom,
+            isAdminUser = isAdminUser,
+            onEndEvent = onEndEvent,
             onOpenSwitchRegion = { showRegionPickerDialog = true },
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
@@ -429,8 +444,13 @@ fun ChatArenaScreen(
                                         directUrl = myProfile?.avatarDecorationUrl,
                                         cosmetics = cosmetics,
                                     ),
-                                    size = 42.dp,
+                                    size = 40.dp,
                                 )
+                            }
+
+                            if (onOpenNavDrawer != null) {
+                                Spacer(Modifier.width(4.dp))
+                                com.example.ui.components.SmilesleepNavButton(onClick = onOpenNavDrawer)
                             }
                         }
                     }
@@ -697,9 +717,117 @@ fun ChatArenaScreen(
                                 }
                             }
 
-                            // 1-on-1 Direct Message Rooms (NEVER use lastMessageSenderName as title!)
-                            val privateRooms = dmRooms.filter { !it.isGlobal && !isRegionalLoungeChatId(it.id) }
-                            if (privateRooms.isEmpty()) {
+                            // Event Group Chats + 1-on-1 Direct Message Rooms
+                            val eventRooms = dmRooms.filter {
+                                it.isEvent || com.example.data.isEventChatId(it.id)
+                            }
+                            if (eventRooms.isNotEmpty()) {
+                                items(eventRooms, key = { "evt_${it.id}" }) { room ->
+                                    val timeStr = remember(room.lastMessageAtMs) {
+                                        if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = smile.cardSurface,
+                                        border = BorderStroke(1.dp, if (room.eventEnded) smile.divider else primary.copy(alpha = 0.28f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                if (myProfile == null) showProfileDialog = true
+                                                else onOpenChat(room.id, room.title, room.memberUids)
+                                            }
+                                            .testTag("arena_event_room_${room.id}"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(smile.blueSoft),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (room.eventImageUrl?.startsWith("https://") == true) {
+                                                    AsyncImage(
+                                                        model = room.eventImageUrl,
+                                                        contentDescription = room.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        Icons.Rounded.Groups,
+                                                        contentDescription = null,
+                                                        tint = primary,
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = room.title,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (room.eventEnded) Color(0xFFDC2626).copy(alpha = 0.14f) else primary.copy(alpha = 0.14f),
+                                                    ) {
+                                                        Text(
+                                                            text = if (room.eventEnded) "ENDED" else "EVENT",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (room.eventEnded) Color(0xFFDC2626) else primary,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = if (room.eventEnded) {
+                                                        "This event has ended • ${room.memberUids.size} members"
+                                                    } else {
+                                                        room.lastMessageText.ifBlank { "${room.memberUids.size} members • Tap to chat" }
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                if (timeStr.isNotEmpty()) {
+                                                    Text(
+                                                        text = timeStr,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "${room.memberUids.size}👥",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val privateRooms = dmRooms.filter {
+                                !it.isGlobal && !isRegionalLoungeChatId(it.id) &&
+                                    !it.isEvent && !com.example.data.isEventChatId(it.id)
+                            }
+                            if (privateRooms.isEmpty() && eventRooms.isEmpty()) {
                                 item(key = "empty_dms_hint") {
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
@@ -731,7 +859,7 @@ fun ChatArenaScreen(
                                         }
                                     }
                                 }
-                            } else {
+                            } else if (privateRooms.isNotEmpty()) {
                                 items(privateRooms, key = { it.id }) { room ->
                                     val peerUid = room.memberUids.firstOrNull { it != myUid }
                                         ?: room.id.removePrefix("dm_").split("_").firstOrNull { it != myUid }

@@ -147,6 +147,7 @@ data class SleepStory(
     val moderationStatus: String = "approved", // pending, approved, rejected (missing defaults approved)
     val moderationReason: String = "",
     val likedByUids: List<String> = emptyList(),
+    val dislikedByUids: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val isBundledStarter: Boolean = false,
 ) {
@@ -154,6 +155,7 @@ data class SleepStory(
         get() = moderationStatus.isBlank() || moderationStatus.equals("approved", ignoreCase = true)
 
     fun isLikedBy(uid: String?): Boolean = !uid.isNullOrBlank() && uid in likedByUids
+    fun isDislikedBy(uid: String?): Boolean = !uid.isNullOrBlank() && uid in dislikedByUids
 }
 
 data class StoryModerationResult(
@@ -859,6 +861,11 @@ data class ArenaEventBanner(
 data class ArenaChatRoom(
     val id: String,
     val isGlobal: Boolean = false,
+    val isEvent: Boolean = false,
+    val eventId: String = "",
+    val eventImageUrl: String? = null,
+    val eventAdminUid: String = "",
+    val eventEnded: Boolean = false,
     val title: String = "Sleep Arena Lounge",
     val memberUids: List<String> = emptyList(),
     val lastMessageText: String = "",
@@ -875,6 +882,27 @@ data class ArenaChatRoom(
         return ts > 0L && (nowMs - ts) in -5_000L..6_000L
     }
 }
+
+fun isEventChatId(chatId: String): Boolean = chatId.startsWith("event_")
+
+fun eventChatIdFor(eventId: String): String =
+    "event_${eventId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(100)}"
+
+data class DreamQuizQuestion(
+    val question: String,
+    val options: List<String>,
+    val correctIndex: Int,
+    val explanation: String = "",
+)
+
+data class DreamQuizSet(
+    val id: String,
+    val title: String = "Midnight Mind Challenge",
+    val questions: List<DreamQuizQuestion> = emptyList(),
+    val createdBy: String = "",
+    val playedByUids: List<String> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis(),
+)
 
 enum class ArenaMessageDeliveryState {
     PENDING_OFFLINE, // clock icon

@@ -100,6 +100,7 @@ data class SleepStoryDoc(
     val moderationStatus: String = "approved",
     val moderationReason: String = "",
     val likedByUids: List<String> = emptyList(),
+    val dislikedByUids: List<String> = emptyList(),
     val createdBy: String = "",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -119,6 +120,7 @@ data class SleepStoryDoc(
         moderationStatus = moderationStatus.ifBlank { "approved" },
         moderationReason = moderationReason,
         likedByUids = likedByUids.filter { it.isNotBlank() },
+        dislikedByUids = dislikedByUids.filter { it.isNotBlank() },
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         isBundledStarter = false,
     )
@@ -152,6 +154,9 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_FAVORITES = "favorites"
         const val SUBCOLLECTION_SUBSCRIPTION = "subscription"
+        const val SUBCOLLECTION_FOLLOWING = "following"
+        const val SUBCOLLECTION_META = "meta"
+        const val DOC_NOTIFICATIONS_META = "notifications"
         const val DOC_ENTITLEMENT = "entitlement"
 
         val ALLOWED_REC_KINDS = listOf(
@@ -541,6 +546,8 @@ class FirestoreExploreRepository(context: Context) {
         tags: List<String>,
         coverImageUrl: String?,
         coverImageBase64: String?,
+        moderationStatus: String = "approved",
+        moderationReason: String = "",
     ): Result<SleepStory> = try {
         val uid = requireUid()
         val cleanTitle = title.trim()
@@ -551,6 +558,8 @@ class FirestoreExploreRepository(context: Context) {
         val cleanTags = tags.map { it.trim().removePrefix("#").take(24) }.filter { it.isNotEmpty() }.distinct().take(10)
         val cleanCoverUrl = coverImageUrl?.trim()?.takeIf { it.isNotBlank() && isValidHttpsUrl(it) }
         val cleanCoverB64 = coverImageBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
+        val safeStatus = if (moderationStatus == "pending") "pending" else "approved"
+        val cleanReason = moderationReason.trim().take(280)
         val wordCount = cleanBody.split(Regex("\\s+")).count { it.isNotBlank() }
         val readMinutes = ((wordCount / 180.0).toInt() + 1).coerceIn(1, 30)
 
@@ -573,9 +582,10 @@ class FirestoreExploreRepository(context: Context) {
             "coverImageBase64" to cleanCoverB64,
             "tags" to cleanTags,
             "readMinutes" to readMinutes,
-            "moderationStatus" to "pending",
-            "moderationReason" to "",
+            "moderationStatus" to safeStatus,
+            "moderationReason" to cleanReason,
             "likedByUids" to emptyList<String>(),
+            "dislikedByUids" to emptyList<String>(),
             "createdBy" to uid,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -596,9 +606,10 @@ class FirestoreExploreRepository(context: Context) {
                 coverImageBase64 = cleanCoverB64,
                 tags = cleanTags,
                 readMinutes = readMinutes,
-                moderationStatus = "pending",
-                moderationReason = "",
+                moderationStatus = safeStatus,
+                moderationReason = cleanReason,
                 likedByUids = emptyList(),
+                dislikedByUids = emptyList(),
                 createdAt = System.currentTimeMillis(),
             ),
         )
@@ -638,16 +649,136 @@ class FirestoreExploreRepository(context: Context) {
         currentlyLiked: Boolean,
     ): Result<Unit> = try {
         requireUid()
-        val op = if (currentlyLiked) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid)
-        db.collection(COLLECTION_STORIES).document(storyId).update(
-            mapOf("likedByUids" to op),
-        ).await()
+        val updates = mutableMapOf<String, Any>(
+            "likedByUids" to if (currentlyLiked) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid),
+        )
+        if (!currentlyLiked) {
+            updates["dislikedByUids"] = FieldValue.arrayRemove(uid)
+        }
+        db.collection(COLLECTION_STORIES).document(storyId).update(updates).await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_STORIES/$storyId")
         Result.failure(Exception(msg, e))
+    }
+
+    suspend fun toggleStoryDislike(
+        storyId: String,
+        uid: String,
+        currentlyDisliked: Boolean,
+    ): Result<Unit> = try {
+        requireUid()
+        val updates = mutableMapOf<String, Any>(
+            "dislikedByUids" to if (currentlyDisliked) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid),
+        )
+        if (!currentlyDisliked) {
+            updates["likedByUids"] = FieldValue.arrayRemove(uid)
+        }
+        db.collection(COLLECTION_STORIES).document(storyId).update(updates).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_STORIES/$storyId")
+        Result.failure(Exception(msg, e))
+    }
+
+    fun observeFollowingUids(userId: String): Flow<Result<Set<String>>> =
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_FOLLOWING)
+            .snapshots()
+            .map { snap ->
+                Result.success(snap.documents.map { it.id }.toSet())
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(err))
+            }
+
+    suspend fun toggleFollowAuthor(
+        targetUid: String,
+        targetName: String,
+        currentlyFollowing: Boolean,
+    ): Result<Boolean> = try {
+        val uid = requireUid()
+        require(targetUid.isNotBlank() && targetUid != uid) { "Cannot follow yourself." }
+        val ref = db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_FOLLOWING)
+            .document(targetUid)
+        if (currentlyFollowing) {
+            ref.delete().await()
+            Result.success(false)
+        } else {
+            ref.set(
+                mapOf(
+                    "targetUid" to targetUid,
+                    "targetName" to targetName.trim().take(80).ifBlank { "Author" },
+                    "followedAtMs" to System.currentTimeMillis(),
+                ),
+            ).await()
+            Result.success(true)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    data class NotificationMeta(
+        val baselineMs: Long = 0L,
+        val seenKeys: Set<String> = emptySet(),
+    )
+
+    suspend fun fetchNotificationMeta(userId: String): Result<NotificationMeta?> = try {
+        val snap = db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_META)
+            .document(DOC_NOTIFICATIONS_META)
+            .get()
+            .await()
+        if (!snap.exists()) {
+            Result.success(null)
+        } else {
+            val baseline = snap.getLong("baselineMs") ?: 0L
+            val seen = (snap.get("seenKeys") as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.toSet()
+                .orEmpty()
+            Result.success(NotificationMeta(baselineMs = baseline, seenKeys = seen))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun saveNotificationMeta(
+        userId: String,
+        baselineMs: Long,
+        seenKeys: Set<String>,
+    ): Result<Unit> = try {
+        val bounded = seenKeys.toList().takeLast(300)
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_META)
+            .document(DOC_NOTIFICATIONS_META)
+            .set(
+                mapOf(
+                    "baselineMs" to baselineMs.coerceAtLeast(0L),
+                    "seenKeys" to bounded,
+                    "updatedAtMs" to System.currentTimeMillis(),
+                ),
+            )
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /**

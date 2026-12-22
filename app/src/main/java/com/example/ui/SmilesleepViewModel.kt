@@ -50,6 +50,7 @@ import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
 import com.example.data.DownloadState
 import com.example.data.DreamGuardStats
+import com.example.data.DreamQuizSet
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
@@ -75,6 +76,7 @@ import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
 import com.example.data.arenaLoungeChatIdFor
 import com.example.data.dmChatIdFor
+import com.example.data.isEventChatId
 import com.example.data.isRegionalLoungeChatId
 import com.example.data.normalizeLoungeCountryCode
 import com.example.data.sleepLevelForXp
@@ -332,11 +334,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaReportsListenerJob: Job? = null
     private var arenaTypingClearJob: Job? = null
     private var activePeerProfileJob: Job? = null
+    private var followingListenerJob: Job? = null
+    private var activeEventRoomJob: Job? = null
     private var lastPresenceTouchMs: Long = 0L
     private var lastTypingPingMs: Long = 0L
     private var activeCloudUid: String? = null
     private var lastManualDowngradeMs: Long = 0L
     private var lastLocalCreditConsumeMs: Long = 0L
+    private var notifSyncReady = false
+    private var notifBaselineMs: Long = 0L
+    private val notifSeenKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var notifSeedCompleted = false
 
     private val arenaOutboxMutex = Mutex()
     private val connectivityManager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -500,6 +508,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _activeArenaMemberUids = MutableStateFlow<List<String>>(emptyList())
     val activeArenaMemberUids: StateFlow<List<String>> = _activeArenaMemberUids.asStateFlow()
+
+    private val _activeEventRoom = MutableStateFlow<ArenaChatRoom?>(null)
+    val activeEventRoom: StateFlow<ArenaChatRoom?> = _activeEventRoom.asStateFlow()
+
+    private val _followingUids = MutableStateFlow<Set<String>>(emptySet())
+    val followingUids: StateFlow<Set<String>> = _followingUids.asStateFlow()
 
     private val _cloudArenaMessages = MutableStateFlow<List<ArenaMessage>>(emptyList())
 
@@ -1242,6 +1256,43 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        // Load cloud-synced notification baseline & seen keys FIRST so reinstalls never flood old alerts
+        notifSyncReady = false
+        notifSeedCompleted = false
+        viewModelScope.launch {
+            val localPrefs = repo.preferencesFlow.first()
+            val cloudMeta = repo.fetchNotificationMeta(user.uid).getOrNull()
+            val resolvedBaseline = when {
+                cloudMeta != null && cloudMeta.baselineMs > 0L -> cloudMeta.baselineMs
+                localPrefs.notificationsBaselineMs > 0L -> localPrefs.notificationsBaselineMs
+                else -> System.currentTimeMillis()
+            }
+            val mergedSeen = mutableSetOf<String>().apply {
+                addAll(localPrefs.seenNotifKeys)
+                addAll(localPrefs.notifiedApprovedCreditOrderIds.map { "cred_$it" })
+                addAll(localPrefs.notifiedApprovedBugIds.map { "bug_$it" })
+                addAll(localPrefs.notifiedApprovedRecIds.map { "rec_$it" })
+                addAll(localPrefs.notifiedCheerIds.map { "cheer_$it" })
+                addAll(localPrefs.notifiedArenaMsgIds.map { "amsg_$it" })
+                cloudMeta?.seenKeys?.let { addAll(it) }
+            }
+            notifBaselineMs = resolvedBaseline
+            notifSeenKeys.clear()
+            notifSeenKeys.addAll(mergedSeen)
+            notifSeedCompleted = cloudMeta != null || localPrefs.notificationsBaselineMs > 0L
+            notifSyncReady = true
+            repo.saveNotificationSyncState(resolvedBaseline, mergedSeen)
+            if (cloudMeta == null) {
+                repo.saveNotificationMeta(user.uid, resolvedBaseline, mergedSeen)
+            }
+        }
+
+        followingListenerJob = viewModelScope.launch {
+            repo.observeFollowingUids(user.uid).collect { res ->
+                res.onSuccess { _followingUids.value = it }
+            }
+        }
+
         subscriptionListenerJob = viewModelScope.launch {
             repo.observeSubscription(user.uid).collect { res ->
                 res.onSuccess { cloudEnt ->
@@ -1278,10 +1329,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeMyCreditOrders(user.uid).collect { res ->
                 res.onSuccess { orders ->
                     _myCreditOrders.value = orders
-                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedCreditOrderIds
-                    val newlyApproved = orders.filter { it.status == "approved" && it.id !in notifiedIds }
+                    val approved = orders.filter { it.status == "approved" }
+                    val newlyApproved = approved.filter { ord ->
+                        shouldNotifyItem("cred_${ord.id}", ord.updatedAt)
+                    }
+                    // Silently mark all historical approved orders seen
+                    approved.forEach { ord -> markNotifItemSeen(user.uid, "cred_${ord.id}") }
                     if (newlyApproved.isNotEmpty()) {
-                        // Force-pull authoritative cloud entitlement immediately so DataStore & UI match (+100 credits)
                         val freshCloud = repo.fetchSubscriptionOnce(user.uid).getOrNull()
                         val localNow = repo.preferencesFlow.first().toEntitlement()
                         val resolvedEnt = if (freshCloud != null) {
@@ -1332,27 +1386,32 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeMyBugReports(user.uid).collect { res ->
                 res.onSuccess { list ->
                     _myBugReports.value = list
-                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedBugIds
-                    list.filter { (it.status == "approved" || it.status == "fixed") && it.id !in notifiedIds }.forEach { bug ->
-                        repo.markBugReportNotified(bug.id)
-                        val title = if (bug.status == "fixed") "Bug Fixed: ${bug.title}" else "Bug Report Approved!"
-                        val body = bug.adminMessage?.takeIf { it.isNotBlank() }
-                            ?: "Thank you for reporting \"${bug.title}\"! Your feedback helps make Smilesleep better."
-                        repo.insertNotification(
-                            AppNotificationEntity(
+                    val relevant = list.filter { it.status == "approved" || it.status == "fixed" }
+                    relevant.forEach { bug ->
+                        val key = "bug_${bug.id}_${bug.status}"
+                        val notifyNow = shouldNotifyItem(key, bug.updatedAt)
+                        markNotifItemSeen(user.uid, key)
+                        if (notifyNow) {
+                            repo.markBugReportNotified(bug.id)
+                            val title = if (bug.status == "fixed") "Bug Fixed: ${bug.title}" else "Bug Report Approved!"
+                            val body = bug.adminMessage?.takeIf { it.isNotBlank() }
+                                ?: "Thank you for reporting \"${bug.title}\"! Your feedback helps make Smilesleep better."
+                            repo.insertNotification(
+                                AppNotificationEntity(
+                                    title = title,
+                                    body = body,
+                                    type = "BUG_APPROVED",
+                                    targetScreen = NotificationTarget.BUG_REPORT.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8750 + (bug.id.hashCode() and 0xFF),
                                 title = title,
                                 body = body,
-                                type = "BUG_APPROVED",
-                                targetScreen = NotificationTarget.BUG_REPORT.name,
-                            ),
-                        )
-                        ReminderScheduler.postSystemNotification(
-                            context = app,
-                            notificationId = 8750 + (bug.id.hashCode() and 0xFF),
-                            title = title,
-                            body = body,
-                            target = NotificationTarget.BUG_REPORT,
-                        )
+                                target = NotificationTarget.BUG_REPORT,
+                            )
+                        }
                     }
                 }
             }
@@ -1362,27 +1421,32 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeMyRecommendations(user.uid).collect { res ->
                 res.onSuccess { list ->
                     _myRecommendations.value = list
-                    val notifiedIds = repo.preferencesFlow.first().notifiedApprovedRecIds
-                    list.filter { it.status == "approved" && it.id !in notifiedIds }.forEach { rec ->
-                        repo.markRecommendationNotified(rec.id)
-                        val title = "Recommendation Approved! 🎉"
-                        val body = rec.adminMessage?.takeIf { it.isNotBlank() }
-                            ?: "Thank you for suggesting \"${rec.title}\"! We loved it and plan to add it soon."
-                        repo.insertNotification(
-                            AppNotificationEntity(
+                    val approved = list.filter { it.status == "approved" }
+                    approved.forEach { rec ->
+                        val key = "rec_${rec.id}"
+                        val notifyNow = shouldNotifyItem(key, rec.updatedAt)
+                        markNotifItemSeen(user.uid, key)
+                        if (notifyNow) {
+                            repo.markRecommendationNotified(rec.id)
+                            val title = "Recommendation Approved! 🎉"
+                            val body = rec.adminMessage?.takeIf { it.isNotBlank() }
+                                ?: "Thank you for suggesting \"${rec.title}\"! We loved it and plan to add it soon."
+                            repo.insertNotification(
+                                AppNotificationEntity(
+                                    title = title,
+                                    body = body,
+                                    type = "REC_APPROVED",
+                                    targetScreen = NotificationTarget.RECOMMENDATIONS.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8700 + (rec.id.hashCode() and 0xFF),
                                 title = title,
                                 body = body,
-                                type = "REC_APPROVED",
-                                targetScreen = NotificationTarget.RECOMMENDATIONS.name,
-                            ),
-                        )
-                        ReminderScheduler.postSystemNotification(
-                            context = app,
-                            notificationId = 8700 + (rec.id.hashCode() and 0xFF),
-                            title = title,
-                            body = body,
-                            target = NotificationTarget.RECOMMENDATIONS,
-                        )
+                                target = NotificationTarget.RECOMMENDATIONS,
+                            )
+                        }
                     }
                 }
             }
@@ -1434,14 +1498,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     _exploreState.value = _exploreState.value.copy(
                         stats = _exploreState.value.stats.copy(storyCount = remoteList.size),
                     )
-                    // Notify listeners automatically whenever a brand new approved Nightly post arrives
-                    val latest = remoteList.filter { it.isApproved }.maxByOrNull { it.createdAt }
+                    // Notify listeners ONLY for brand-new approved Nightly stories after notification baseline
+                    val approvedList = remoteList.filter { it.isApproved }
+                    val latest = approvedList.maxByOrNull { it.createdAt }
                     if (latest != null) {
+                        val key = "story_${latest.id}"
+                        val notifyNow = shouldNotifyItem(key, latest.createdAt)
+                        approvedList.forEach { markNotifItemSeen(user.uid, "story_${it.id}") }
                         val lastSeen = repo.preferencesFlow.first().lastSeenStoryMs
-                        if (lastSeen == 0L) {
+                        if (latest.createdAt > lastSeen) {
                             repo.setLastSeenStoryMs(latest.createdAt)
-                        } else if (latest.createdAt > lastSeen) {
-                            repo.setLastSeenStoryMs(latest.createdAt)
+                        }
+                        if (notifyNow && latest.authorUid != user.uid) {
                             val nTitle = "New Nightly Read: ${latest.title}"
                             val nBody = latest.subtitle.ifBlank { "${latest.category} • Tap to read now." }
                             repo.insertNotification(
@@ -1482,32 +1550,30 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             repo.observeMyCheers(user.uid).collect { result ->
                 result.onSuccess { cheers ->
                     _myCheers.value = cheers
-                    val seenKeys = repo.preferencesFlow.first().notifiedCheerIds
-                    val isInitialSeed = seenKeys.isEmpty() && cheers.size > 3
                     cheers.forEach { cheer ->
-                        val cheerKey = "${cheer.senderUid}_${cheer.createdAt / 60_000L}"
-                        if (cheerKey !in seenKeys) {
+                        val cheerKey = "cheer_${cheer.senderUid}_${cheer.createdAt / 60_000L}"
+                        val notifyNow = shouldNotifyItem(cheerKey, cheer.createdAt)
+                        markNotifItemSeen(user.uid, cheerKey)
+                        if (notifyNow) {
                             repo.markCheerNotified(cheerKey)
-                            if (!isInitialSeed) {
-                                val title = "${cheer.senderName} sent you Sweet Dreams!"
-                                val body = cheer.message
-                                repo.insertNotification(
-                                    AppNotificationEntity(
-                                        title = title,
-                                        body = body,
-                                        type = "CIRCLE_CHEER",
-                                        targetScreen = NotificationTarget.COMMUNITY.name,
-                                    ),
-                                )
-                                ReminderScheduler.postSystemNotification(
-                                    context = app,
-                                    notificationId = 8900 + (cheer.senderUid.hashCode() and 0x7F),
+                            val title = "${cheer.senderName} sent you Sweet Dreams!"
+                            val body = cheer.message
+                            repo.insertNotification(
+                                AppNotificationEntity(
                                     title = title,
                                     body = body,
-                                    target = NotificationTarget.COMMUNITY,
-                                    imageRes = R.drawable.img_sleep_circle_hero,
-                                )
-                            }
+                                    type = "CIRCLE_CHEER",
+                                    targetScreen = NotificationTarget.COMMUNITY.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8900 + (cheer.senderUid.hashCode() and 0x7F),
+                                title = title,
+                                body = body,
+                                target = NotificationTarget.COMMUNITY,
+                                imageRes = R.drawable.img_sleep_circle_hero,
+                            )
                         }
                     }
                 }
@@ -1645,7 +1711,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaReportsListenerJob?.cancel()
         arenaTypingClearJob?.cancel()
         activePeerProfileJob?.cancel()
+        followingListenerJob?.cancel()
+        activeEventRoomJob?.cancel()
         activePeerProfileJob = null
+        followingListenerJob = null
+        activeEventRoomJob = null
+        notifSyncReady = false
+        _followingUids.value = emptySet()
+        _activeEventRoom.value = null
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -1962,13 +2035,57 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun joinArenaEvent(event: ArenaEventBanner) {
+    private fun shouldNotifyItem(key: String, itemTimestampMs: Long): Boolean {
+        if (!notifSyncReady || !notifSeedCompleted) return false
+        if (key in notifSeenKeys) return false
+        if (notifBaselineMs <= 0L) return false
+        return itemTimestampMs > notifBaselineMs
+    }
+
+    private fun markNotifItemSeen(userId: String, key: String) {
+        if (key.isBlank() || !notifSeenKeys.add(key)) return
+        val snapshot = notifSeenKeys.toSet()
+        val baseline = notifBaselineMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        viewModelScope.launch {
+            repo.saveNotificationSyncState(baseline, snapshot)
+            repo.saveNotificationMeta(userId, baseline, snapshot)
+        }
+    }
+
+    fun joinArenaEvent(event: ArenaEventBanner, onOpenedRoom: ((ArenaChatRoom) -> Unit)? = null) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            showMessage("Sign in with Google to join events.")
+            return
+        }
         viewModelScope.launch {
             val alreadyJoined = event.id in joinedEventIds.value
             repo.markEventJoined(event.id)
             if (!alreadyJoined) {
                 val rewardNum = Regex("\\d+").find(event.rewardLabel)?.value?.toLongOrNull() ?: 25L
                 awardSleepXp(xpDelta = rewardNum.coerceIn(10L, 150L), minutesDelta = 0L, countSession = false, reason = "event_join")
+            }
+            repo.joinOrCreateEventChatRoom(event).onSuccess { room ->
+                _activeEventRoom.value = room
+                openArenaChat(
+                    chatId = room.id,
+                    title = room.title,
+                    memberUids = room.memberUids,
+                )
+                onOpenedRoom?.invoke(room)
+            }.onFailure { err ->
+                showMessage(err.message ?: "Joined event, but room could not open yet.")
+            }
+        }
+    }
+
+    fun endArenaEventChat(chatId: String) {
+        viewModelScope.launch {
+            repo.endEventChatRoom(chatId).onSuccess {
+                _activeEventRoom.value = _activeEventRoom.value?.copy(eventEnded = true)
+                showMessage("Event marked as ended.")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not end event.")
             }
         }
     }
@@ -2064,6 +2181,30 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             ?: "Smilesleep Member"
 
         viewModelScope.launch {
+            // Review FIRST — unapproved stories are NEVER saved to Firestore or shown live
+            val review = groqAgent.reviewUserStory(
+                title = title,
+                subtitle = subtitle,
+                body = body,
+                category = category,
+                tags = tags,
+            )
+            review.onFailure { err ->
+                onDone(false, "Could not review story right now: ${err.message ?: "please try again."}")
+                return@launch
+            }
+            val verdict = review.getOrNull() ?: run {
+                onDone(false, "Could not review story right now. Please try again.")
+                return@launch
+            }
+            if (!verdict.approved) {
+                val reason = verdict.reason.ifBlank { "Please keep stories calm, safe, and respectful." }
+                onDone(false, "Not published: $reason")
+                showMessage("Story not published: $reason")
+                return@launch
+            }
+
+            // Only APPROVED stories are saved directly to live Nightly Reads
             val res = repo.submitUserSleepStory(
                 title = title,
                 subtitle = subtitle,
@@ -2073,59 +2214,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 tags = tags,
                 coverImageUrl = coverImageUrl,
                 coverImageBase64 = coverImageBase64,
+                moderationStatus = "approved",
+                moderationReason = verdict.reason,
             )
             res.onSuccess { savedStory ->
-                // Quiet submission message — do NOT mention automated review to the user
-                onDone(true, "Submitted! We'll notify you as soon as it's published.")
-                showMessage("Story submitted")
-
-                // Silent background review via GroqAiAgentService
-                viewModelScope.launch {
-                    val review = groqAgent.reviewUserStory(
-                        title = savedStory.title,
-                        subtitle = savedStory.subtitle,
-                        body = savedStory.body,
-                        category = savedStory.category,
-                        tags = savedStory.tags,
-                    )
-                    review.onSuccess { verdict ->
-                        repo.updateStoryModeration(
-                            storyId = savedStory.id,
-                            approved = verdict.approved,
-                            reason = verdict.reason,
-                        )
-                        val notifTitle = if (verdict.approved) {
-                            "Your story is live!"
-                        } else {
-                            "Story not published"
-                        }
-                        val notifBody = if (verdict.approved) {
-                            "\"${savedStory.title}\" is now live in Nightly Reads for everyone to enjoy."
-                        } else {
-                            "\"${savedStory.title}\" could not be published: ${verdict.reason}"
-                        }
-                        repo.insertNotification(
-                            AppNotificationEntity(
-                                title = notifTitle,
-                                body = notifBody,
-                                type = "NIGHTLY_STORY",
-                                targetScreen = NotificationTarget.NIGHTLY.name,
-                                isRead = false,
-                            ),
-                        )
-                        ReminderScheduler.postSystemNotification(
-                            context = app,
-                            notificationId = (savedStory.id.hashCode() and 0x7FFF) + 41000,
-                            title = notifTitle,
-                            body = notifBody,
-                            target = NotificationTarget.NIGHTLY,
-                        )
-                    }.onFailure {
-                        // Leave as pending silently so admin can still publish/manage it
-                    }
-                }
+                markNotifItemSeen(user.uid, "story_${savedStory.id}")
+                onDone(true, "Approved & published live to Nightly Reads!")
+                showMessage("Your story is live!")
             }.onFailure { err ->
-                onDone(false, err.message ?: "Could not submit your story.")
+                onDone(false, err.message ?: "Could not publish your story.")
             }
         }
     }
@@ -2140,6 +2237,51 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repo.toggleStoryLike(story.id, uid, currentlyLiked)
                 .onFailure { err -> showMessage(err.message ?: "Could not update like.") }
+        }
+    }
+
+    fun toggleStoryDislike(story: SleepStory) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            showMessage("Sign in with Google to react to stories.")
+            return
+        }
+        val currentlyDisliked = story.isDislikedBy(uid)
+        viewModelScope.launch {
+            repo.toggleStoryDislike(story.id, uid, currentlyDisliked)
+                .onFailure { err -> showMessage(err.message ?: "Could not update reaction.") }
+        }
+    }
+
+    fun toggleFollowAuthor(targetUid: String, targetName: String) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            showMessage("Sign in with Google to follow authors.")
+            return
+        }
+        if (targetUid.isBlank() || targetUid == uid) return
+        val currentlyFollowing = targetUid in _followingUids.value
+        viewModelScope.launch {
+            repo.toggleFollowAuthor(targetUid, targetName, currentlyFollowing)
+                .onSuccess { nowFollowing ->
+                    showMessage(if (nowFollowing) "Following $targetName" else "Unfollowed $targetName")
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not update follow.") }
+        }
+    }
+
+    fun deleteStoryByOwner(story: SleepStory, onDeleted: (() -> Unit)? = null) {
+        if (story.isBundledStarter) {
+            showMessage("Starter guides are built into the app.")
+            return
+        }
+        viewModelScope.launch {
+            repo.deleteSleepStory(story.id)
+                .onSuccess {
+                    showMessage("Story deleted")
+                    onDeleted?.invoke()
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete story.") }
         }
     }
 
@@ -3261,6 +3403,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         // Ignore stale pre-install messages older than 24h on initial load
         if (System.currentTimeMillis() - room.lastMessageAtMs > 86_400_000L) return
 
+        val msgKey = "amsg_${room.lastMessageId}"
+        if (!shouldNotifyItem(msgKey, room.lastMessageAtMs)) {
+            markNotifItemSeen(myUid, msgKey)
+            return
+        }
+        markNotifItemSeen(myUid, msgKey)
         val notified = repo.preferencesFlow.first().notifiedArenaMsgIds
         if (room.lastMessageId in notified) return
         repo.markArenaMsgNotified(room.lastMessageId)
@@ -3494,7 +3642,24 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         ArenaNotificationHelper.cancelForChat(app, chatId)
         touchArenaPresence(force = true)
         activePeerProfileJob?.cancel()
-        if (!isRegionalLoungeChatId(chatId)) {
+        activeEventRoomJob?.cancel()
+        if (isEventChatId(chatId)) {
+            _activeEventRoom.value = _arenaDmRooms.value.firstOrNull { it.id == chatId }
+            activeEventRoomJob = viewModelScope.launch {
+                repo.observeEventChatRoom(chatId).collect { res ->
+                    res.onSuccess { liveRoom ->
+                        if (liveRoom != null) {
+                            _activeEventRoom.value = liveRoom
+                            _activeArenaMemberUids.value = liveRoom.memberUids
+                            _activeArenaRoomTitle.value = liveRoom.title
+                            ensurePeerProfilesLoaded(liveRoom.memberUids.filter { it != uid })
+                        }
+                    }
+                }
+            }
+            ensurePeerProfilesLoaded(memberUids.filter { it != uid })
+        } else if (!isRegionalLoungeChatId(chatId)) {
+            _activeEventRoom.value = null
             val peerUid = memberUids.firstOrNull { it != uid }
             if (peerUid != null) {
                 activePeerProfileJob = viewModelScope.launch {
@@ -3508,6 +3673,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             ensurePeerProfilesLoaded(memberUids.filter { it != uid })
+        } else {
+            _activeEventRoom.value = null
         }
 
         arenaMessagesListenerJob?.cancel()
@@ -3579,7 +3746,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         arenaTypingClearJob?.cancel()
         activePeerProfileJob?.cancel()
+        activeEventRoomJob?.cancel()
         activePeerProfileJob = null
+        activeEventRoomJob = null
+        _activeEventRoom.value = null
         _activeArenaChatId.value = null
         arenaMessagesListenerJob?.cancel()
         arenaMessagesListenerJob = null
@@ -3620,7 +3790,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun resolveActiveDmMembers(chatId: String, myUid: String): List<String> {
-        if (isRegionalLoungeChatId(chatId)) return emptyList()
+        if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) return emptyList()
         val existing = _activeArenaMemberUids.value.filter { it.isNotBlank() }.distinct()
         if (myUid in existing && existing.size == 2) return existing.sorted()
         if (chatId.startsWith("dm_")) {
@@ -3641,6 +3811,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
         if (myProfile == null || chatId.isNullOrBlank() || myUid.isNullOrBlank()) {
             showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        if (isEventChatId(chatId) && _activeEventRoom.value?.eventEnded == true) {
+            showMessage("This event has ended.")
             return
         }
         val msgId = "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
@@ -3680,6 +3854,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
         if (myProfile == null || chatId.isNullOrBlank() || myUid.isNullOrBlank()) {
             showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        if (isEventChatId(chatId) && _activeEventRoom.value?.eventEnded == true) {
+            showMessage("This event has ended.")
             return
         }
         val msgId = "stk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
@@ -3788,6 +3966,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val chatId = _activeArenaChatId.value
         if (myProfile == null || chatId.isNullOrBlank()) {
             showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        if (isEventChatId(chatId) && _activeEventRoom.value?.eventEnded == true) {
+            showMessage("This event has ended.")
             return
         }
         val isChallenge = !challengeTitle.isNullOrBlank()
@@ -4178,6 +4360,62 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         )
         commitDreamGuardStats(next, "Guardian Level ${next.guardianLevel} reached!")
         return true
+    }
+
+    fun loadOrGenerateDreamQuizSet(
+        forceNew: Boolean = false,
+        onResult: (Result<DreamQuizSet>) -> Unit,
+    ) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid.orEmpty()
+        viewModelScope.launch {
+            if (!forceNew && uid.isNotBlank()) {
+                val cached = repo.fetchLatestUnplayedQuizSet(uid).getOrNull()
+                if (cached != null && cached.questions.size >= 5) {
+                    onResult(Result.success(cached))
+                    return@launch
+                }
+            }
+            val seed = "batch_${System.currentTimeMillis() % 100_000}"
+            val generated = groqAgent.generateDreamQuizSet(seedHint = seed)
+            generated.onSuccess { questions ->
+                val title = "Calm Mind Quiz #${(System.currentTimeMillis() / 60_000L) % 999}"
+                if (uid.isNotBlank()) {
+                    repo.saveDreamQuizSet(title, questions)
+                        .onSuccess { saved -> onResult(Result.success(saved)) }
+                        .onFailure {
+                            onResult(
+                                Result.success(
+                                    DreamQuizSet(
+                                        id = "local_$seed",
+                                        title = title,
+                                        questions = questions,
+                                    ),
+                                ),
+                            )
+                        }
+                } else {
+                    onResult(
+                        Result.success(
+                            DreamQuizSet(
+                                id = "local_$seed",
+                                title = title,
+                                questions = questions,
+                            ),
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                onResult(Result.failure(err))
+            }
+        }
+    }
+
+    fun markDreamQuizSetPlayed(setId: String) {
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
+        if (setId.startsWith("local_")) return
+        viewModelScope.launch {
+            repo.markQuizSetPlayed(setId, uid)
+        }
     }
 
     override fun onCleared() {

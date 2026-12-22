@@ -294,6 +294,8 @@ class SmilesleepRepository(
         tags: List<String>,
         coverImageUrl: String?,
         coverImageBase64: String?,
+        moderationStatus: String = "approved",
+        moderationReason: String = "",
     ): Result<SleepStory> = cloudExplore.submitUserSleepStory(
         title = title,
         subtitle = subtitle,
@@ -303,6 +305,8 @@ class SmilesleepRepository(
         tags = tags,
         coverImageUrl = coverImageUrl,
         coverImageBase64 = coverImageBase64,
+        moderationStatus = moderationStatus,
+        moderationReason = moderationReason,
     )
 
     suspend fun updateStoryModeration(
@@ -316,6 +320,30 @@ class SmilesleepRepository(
         uid: String,
         currentlyLiked: Boolean,
     ): Result<Unit> = cloudExplore.toggleStoryLike(storyId, uid, currentlyLiked)
+
+    suspend fun toggleStoryDislike(
+        storyId: String,
+        uid: String,
+        currentlyDisliked: Boolean,
+    ): Result<Unit> = cloudExplore.toggleStoryDislike(storyId, uid, currentlyDisliked)
+
+    fun observeFollowingUids(userId: String) = cloudExplore.observeFollowingUids(userId)
+
+    suspend fun toggleFollowAuthor(
+        targetUid: String,
+        targetName: String,
+        currentlyFollowing: Boolean,
+    ) = cloudExplore.toggleFollowAuthor(targetUid, targetName, currentlyFollowing)
+
+    suspend fun fetchNotificationMeta(userId: String) = cloudExplore.fetchNotificationMeta(userId)
+    suspend fun saveNotificationMeta(userId: String, baselineMs: Long, seenKeys: Set<String>) =
+        cloudExplore.saveNotificationMeta(userId, baselineMs, seenKeys)
+
+    suspend fun saveNotificationSyncState(baselineMs: Long, seenKeys: Set<String>) =
+        preferencesStore.saveNotificationSyncState(baselineMs, seenKeys)
+
+    suspend fun markNotifKeysSeen(keys: Collection<String>) =
+        preferencesStore.markNotifKeysSeen(keys)
 
     suspend fun setLastSeenStoryMs(ms: Long) = preferencesStore.setLastSeenStoryMs(ms)
     suspend fun toggleBookmarkedStoryId(id: String) = preferencesStore.toggleBookmarkedStoryId(id)
@@ -654,5 +682,15 @@ class SmilesleepRepository(
 
     fun observeArenaSafetyReports() = cloudArena.observeSafetyReports()
     suspend fun deleteArenaSafetyReport(reportId: String) = cloudArena.deleteSafetyReport(reportId)
+
+    // --- Event Group Chats & Shared Dream Quiz Sets ---
+    suspend fun joinOrCreateEventChatRoom(event: ArenaEventBanner) = cloudArena.joinOrCreateEventChatRoom(event)
+    suspend fun endEventChatRoom(chatId: String) = cloudArena.endEventChatRoom(chatId)
+    fun observeEventChatRoom(chatId: String) = cloudArena.observeEventChatRoom(chatId)
+
+    suspend fun fetchLatestUnplayedQuizSet(uid: String) = cloudArena.fetchLatestUnplayedQuizSet(uid)
+    suspend fun saveDreamQuizSet(title: String, questions: List<DreamQuizQuestion>) =
+        cloudArena.saveDreamQuizSet(title, questions)
+    suspend fun markQuizSetPlayed(setId: String, uid: String) = cloudArena.markQuizSetPlayed(setId, uid)
 }
 

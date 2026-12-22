@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -159,6 +160,9 @@ fun ArenaConversationScreen(
     onCompleteChallenge: (ArenaMessage) -> Unit,
     onSelectWallpaper: (ArenaWallpaperStyle) -> Unit,
     onCopyFeedback: (String) -> Unit,
+    activeEventRoom: com.example.data.ArenaChatRoom? = null,
+    isAdminUser: Boolean = false,
+    onEndEvent: (String) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -182,6 +186,8 @@ fun ArenaConversationScreen(
     var announcementExpanded by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showLoungeSheet by remember { mutableStateOf(false) }
+    var showEventMembersSheet by remember { mutableStateOf(false) }
+    var showEndEventConfirm by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -195,6 +201,9 @@ fun ArenaConversationScreen(
     }
 
     val isGlobal = isRegionalLoungeChatId(chatId)
+    val isEventChat = activeEventRoom != null || com.example.data.isEventChatId(chatId)
+    val isEventEnded = isEventChat && activeEventRoom?.eventEnded == true
+    val canEndEvent = isEventChat && !isEventEnded && (isAdminUser || activeEventRoom?.eventAdminUid == myUid)
     val loungeCountryInfo = remember(activeLoungeCountryCode) {
         SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
     }
@@ -269,8 +278,11 @@ fun ArenaConversationScreen(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            if (isGlobal) showLoungeSheet = true
-                            else peerProfile?.userId?.let(onOpenPeerProfile)
+                            when {
+                                isGlobal -> showLoungeSheet = true
+                                isEventChat -> showEventMembersSheet = true
+                                else -> peerProfile?.userId?.let(onOpenPeerProfile)
+                            }
                         }
                         .padding(horizontal = 4.dp, vertical = 4.dp)
                         .testTag("arena_conversation_header"),
@@ -285,6 +297,26 @@ fun ArenaConversationScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(text = loungeCountryInfo.flagEmoji, fontSize = 20.sp)
+                        }
+                    } else if (isEventChat) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(smile.blueSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val coverUrl = activeEventRoom?.eventImageUrl.orEmpty()
+                            if (coverUrl.startsWith("https://")) {
+                                coil.compose.AsyncImage(
+                                    model = coverUrl,
+                                    contentDescription = roomTitle,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Groups, contentDescription = null, tint = primary)
+                            }
                         }
                     } else if (isPeerProfileLoading && peerProfile == null) {
                         ShimmerSkeletonBox(
@@ -325,7 +357,7 @@ fun ArenaConversationScreen(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        if (!isGlobal && isPeerProfileLoading && peerProfile == null) {
+                        if (!isGlobal && !isEventChat && isPeerProfileLoading && peerProfile == null) {
                             ShimmerSkeletonBox(
                                 modifier = Modifier
                                     .width(132.dp)
@@ -349,8 +381,9 @@ fun ArenaConversationScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (peerProfile?.isPro == true) {
+                                if (!isEventChat && peerProfile?.isPro == true) {
                                     ArenaProBadgePill(compact = true)
                                 }
                             }
@@ -358,9 +391,12 @@ fun ArenaConversationScreen(
                                 ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
                                 ?: 0L
                             val presenceText = arenaPresenceLabel(peerLastSeen)
+                            val evtCount = activeEventRoom?.memberUids?.size ?: 0
                             Text(
                                 text = when {
                                     isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info"
+                                    isEventChat && isEventEnded -> "This event has ended • $evtCount members"
+                                    isEventChat -> "$evtCount member${if (evtCount == 1) "" else "s"} • Tap for members"
                                     isPeerTyping -> "typing…"
                                     presenceText.isNotEmpty() -> presenceText
                                     peerProfile != null -> "@${peerProfile.handle}"
@@ -368,15 +404,31 @@ fun ArenaConversationScreen(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = when {
-                                    !isGlobal && isPeerTyping -> primary
-                                    !isGlobal && arenaIsOnline(peerLastSeen) -> Color(0xFF16A34A)
+                                    isEventChat && isEventEnded -> Color(0xFFDC2626)
+                                    !isGlobal && !isEventChat && isPeerTyping -> primary
+                                    !isGlobal && !isEventChat && arenaIsOnline(peerLastSeen) -> Color(0xFF16A34A)
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                fontWeight = if (!isGlobal && isPeerTyping) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (!isGlobal && !isEventChat && isPeerTyping) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                }
+
+                if (canEndEvent) {
+                    TextButton(
+                        onClick = { showEndEventConfirm = true },
+                        modifier = Modifier.testTag("arena_end_event_button"),
+                    ) {
+                        Text(
+                            text = "End",
+                            color = Color(0xFFDC2626),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
 
@@ -701,7 +753,7 @@ fun ArenaConversationScreen(
         }
 
         // Tabbed Animated Noto Emoji, Classic Emoji & Calm Sticker Grid
-        if (showEmojiTray && !isRecordingVoice) {
+        if (!isEventEnded && showEmojiTray && !isRecordingVoice) {
             ArenaEmojiStickerPicker(
                 onInsertEmoji = { emoji -> inputText += emoji },
                 onSendSticker = { sticker ->
@@ -715,8 +767,25 @@ fun ArenaConversationScreen(
             )
         }
 
-        // Composer Pill OR Live Voice Recorder Bar
-        if (isRecordingVoice) {
+        // Composer Pill OR Live Voice Recorder Bar OR Locked Event Ended Banner
+        if (isEventEnded) {
+            Surface(
+                color = Color(0xFFDC2626).copy(alpha = 0.1f),
+                border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.28f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = "This event has ended. Messaging is closed.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFDC2626),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+        } else if (isRecordingVoice) {
             VoiceNoteRecorderBar(
                 onSendVoice = { b64, durSec ->
                     isRecordingVoice = false
@@ -898,6 +967,46 @@ fun ArenaConversationScreen(
             isProActive = isProActive,
             onSelectWallpaper = onSelectWallpaper,
             onDismiss = { showWallpaperDialog = false },
+        )
+    }
+
+    if (showEventMembersSheet && activeEventRoom != null) {
+        EventMembersDialog(
+            roomTitle = activeEventRoom.title.ifBlank { roomTitle },
+            memberUids = activeEventRoom.memberUids,
+            adminUid = activeEventRoom.eventAdminUid,
+            peerProfilesCache = peerProfilesCache,
+            arenaDirectory = arenaDirectory,
+            cosmetics = cosmetics,
+            onMemberClick = { uid ->
+                showEventMembersSheet = false
+                onOpenPeerProfile(uid)
+            },
+            onDismiss = { showEventMembersSheet = false },
+        )
+    }
+
+    if (showEndEventConfirm && activeEventRoom != null) {
+        AlertDialog(
+            onDismissRequest = { showEndEventConfirm = false },
+            title = { Text("End Event?") },
+            text = {
+                Text("Mark \"${activeEventRoom.title}\" as ended? Everyone will see \"This event has ended\" and new messages will be closed.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showEndEventConfirm = false
+                        onEndEvent(activeEventRoom.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) {
+                    Text("End Event", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndEventConfirm = false }) { Text("Cancel") }
+            },
         )
     }
 
@@ -1427,6 +1536,101 @@ internal fun ArenaReportDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun EventMembersDialog(
+    roomTitle: String,
+    memberUids: List<String>,
+    adminUid: String,
+    peerProfilesCache: Map<String, ArenaUserProfile>,
+    arenaDirectory: List<ArenaDirectoryMember>,
+    cosmetics: List<ArenaCosmeticItem>,
+    onMemberClick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "$roomTitle • ${memberUids.size} Members",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(memberUids.distinct(), key = { it }) { uid ->
+                    val cached = peerProfilesCache[uid]
+                    val dir = arenaDirectory.firstOrNull { it.userId == uid }
+                    val name = cached?.displayName ?: dir?.displayName ?: "Member"
+                    val handle = cached?.handle ?: dir?.handle.orEmpty()
+                    val isHost = uid == adminUid
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.mutedPill.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onMemberClick(uid) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ArenaAvatar(
+                                displayName = name,
+                                avatarBase64 = cached?.avatarBase64 ?: dir?.avatarBase64,
+                                isPro = cached?.isPro ?: dir?.isPro ?: false,
+                                decorationUrl = CosmeticMediaSupport.resolveCosmeticSource(
+                                    id = cached?.avatarDecorationId ?: dir?.avatarDecorationId,
+                                    directUrl = cached?.avatarDecorationUrl ?: dir?.avatarDecorationUrl,
+                                    cosmetics = cosmetics,
+                                ),
+                                size = 38.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (handle.isNotBlank()) {
+                                    Text(
+                                        text = "@$handle",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isHost) primary else smile.cardSurface,
+                            ) {
+                                Text(
+                                    text = if (isHost) "ADMIN" else "MEMBER",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isHost) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
         },
     )
 }

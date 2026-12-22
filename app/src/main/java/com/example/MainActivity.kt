@@ -103,6 +103,7 @@ import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.components.CelebrationPopupDialog
+import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AuthScreen
@@ -359,6 +360,8 @@ private fun SmilesleepMainApp(
     val isDeviceOnline by vm.isDeviceOnline.collectAsStateWithLifecycle()
     val arenaBusy by vm.arenaBusy.collectAsStateWithLifecycle()
     val dreamGuardStats by vm.dreamGuardStats.collectAsStateWithLifecycle()
+    val followingUids by vm.followingUids.collectAsStateWithLifecycle()
+    val activeEventRoom by vm.activeEventRoom.collectAsStateWithLifecycle()
     val myCircleMember = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember null
         circleMembers.firstOrNull { it.userId == uid }
@@ -784,6 +787,7 @@ private fun SmilesleepMainApp(
                                 currentUid = currentUser?.uid,
                                 onSubmitUserStory = vm::submitUserStoryWithSilentReview,
                                 onToggleStoryLike = vm::toggleStoryLike,
+                                onOpenNavDrawer = { showRightNavDrawer = true },
                             )
 
                             AppDestination.ARENA -> ChatArenaScreen(
@@ -821,6 +825,10 @@ private fun SmilesleepMainApp(
                                 activeLoungeTitle = activeLoungeTitle,
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onJoinEvent = vm::joinArenaEvent,
+                                activeEventRoom = activeEventRoom,
+                                isAdminUser = isAdminUser,
+                                onEndEvent = vm::endArenaEventChat,
+                                onOpenNavDrawer = { showRightNavDrawer = true },
                                 onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
@@ -909,6 +917,9 @@ private fun SmilesleepMainApp(
                                             }
                                         }
                                     }
+                                    SmilesleepNavButton(
+                                        onClick = { showRightNavDrawer = true },
+                                    )
                                 }
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (librarySubTab == 0) {
@@ -968,6 +979,7 @@ private fun SmilesleepMainApp(
                                 onDeleteAlarm = vm::deleteAlarm,
                                 onTestAlarm = vm::testAlarmRingNow,
                                 onOpenSleepTimerSheet = { showTimerSheet = true },
+                                onOpenNavDrawer = { showRightNavDrawer = true },
                             )
 
                             AppDestination.SETTINGS -> SettingsScreen(
@@ -1007,6 +1019,7 @@ private fun SmilesleepMainApp(
                                 onOpenCredits = { showCredits = true },
                                 onOpenAdmin = { showAdmin = true },
                                 onVersionTapHint = vm::showMessage,
+                                onOpenNavDrawer = { showRightNavDrawer = true },
                             )
                         }
                         }
@@ -1161,7 +1174,8 @@ private fun SmilesleepMainApp(
                 enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
             ) {
-                activeReaderStory?.let { story ->
+                activeReaderStory?.let { rawStory ->
+                    val story = allStories.firstOrNull { it.id == rawStory.id } ?: rawStory
                     NightlyReaderScreen(
                         story = story,
                         isBookmarked = story.id in prefs.bookmarkedStoryIds,
@@ -1179,6 +1193,17 @@ private fun SmilesleepMainApp(
                             }
                         },
                         onDismiss = { activeReaderStory = null },
+                        currentUid = currentUser?.uid,
+                        isAdmin = isAdminUser,
+                        authorProfile = peerProfilesCache[story.authorUid],
+                        onLoadAuthorProfile = { uid -> vm.loadPeerArenaProfile(uid) {} },
+                        isFollowingAuthor = story.authorUid in followingUids,
+                        onToggleFollow = { vm.toggleFollowAuthor(story.authorUid, story.authorName) },
+                        onToggleLike = { vm.toggleStoryLike(story) },
+                        onToggleDislike = { vm.toggleStoryDislike(story) },
+                        onDeleteStory = {
+                            vm.deleteStoryByOwner(story) { activeReaderStory = null }
+                        },
                     )
                 }
             }
@@ -1282,6 +1307,8 @@ private fun SmilesleepMainApp(
                     onBuyPowerUp = vm::buyDreamGuardPowerUp,
                     onConsumePowerUp = vm::consumeDreamGuardPowerUp,
                     onLevelUpGuardian = vm::levelUpDreamGuardian,
+                    onLoadQuizSet = vm::loadOrGenerateDreamQuizSet,
+                    onMarkQuizSetPlayed = vm::markDreamQuizSetPlayed,
                     onDismiss = { showDreamGuard = false },
                 )
             }

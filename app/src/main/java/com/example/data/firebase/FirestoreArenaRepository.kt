@@ -17,9 +17,13 @@ import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaSafetyReport
 import com.example.data.ArenaUserProfile
 import com.example.data.DreamGuardStats
+import com.example.data.DreamQuizQuestion
+import com.example.data.DreamQuizSet
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
 import com.example.data.dmChatIdFor
+import com.example.data.eventChatIdFor
+import com.example.data.isEventChatId
 import com.example.data.isRegionalLoungeChatId
 import com.example.data.normalizeArenaHandle
 import com.example.data.normalizeArenaPhone
@@ -202,6 +206,11 @@ data class ArenaChatRoomDoc(
     val lastMessageId: String = "",
     val lastMessageAtMs: Long = 0L,
     val typingByUid: Map<String, Long> = emptyMap(),
+    val isEvent: Boolean = false,
+    val eventId: String = "",
+    val eventImageUrl: String = "",
+    val eventAdminUid: String = "",
+    val eventEnded: Boolean = false,
     val updatedAt: Timestamp? = null,
 ) {
     fun toDomain(): ArenaChatRoom = ArenaChatRoom(
@@ -215,6 +224,11 @@ data class ArenaChatRoomDoc(
         lastMessageId = lastMessageId,
         lastMessageAtMs = lastMessageAtMs,
         typingByUid = typingByUid,
+        isEvent = isEvent || isEventChatId(id),
+        eventId = eventId,
+        eventImageUrl = eventImageUrl,
+        eventAdminUid = eventAdminUid,
+        eventEnded = eventEnded,
         updatedAt = updatedAt?.toDate()?.time ?: lastMessageAtMs,
     )
 }
@@ -310,6 +324,7 @@ class FirestoreArenaRepository(context: Context) {
         const val SUBCOLLECTION_BLOCKED = "arena_blocked"
         const val COLLECTION_ANNOUNCEMENTS = "arena_announcements"
         const val COLLECTION_REPORTS = "arena_reports"
+        const val COLLECTION_DREAM_QUIZ_SETS = "dream_quiz_sets"
     }
 
     private fun DocumentSnapshot.boolAny(vararg keys: String): Boolean {
@@ -437,6 +452,11 @@ class FirestoreArenaRepository(context: Context) {
             lastMessageId = getString("lastMessageId").orEmpty(),
             lastMessageAtMs = lastAt,
             typingByUid = longMap("typingByUid"),
+            isEvent = boolAny("isEvent") || isEventChatId(id),
+            eventId = getString("eventId").orEmpty(),
+            eventImageUrl = getString("eventImageUrl").orEmpty(),
+            eventAdminUid = getString("eventAdminUid").orEmpty(),
+            eventEnded = boolAny("eventEnded"),
             updatedAt = tsMillis("updatedAt", lastAt),
         )
     }
@@ -1369,7 +1389,7 @@ class FirestoreArenaRepository(context: Context) {
         val baseRef = db.collection(COLLECTION_CHATS)
             .document(chatId)
             .collection(SUBCOLLECTION_MESSAGES)
-        val query = if (isRegionalLoungeChatId(chatId)) {
+        val query = if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) {
             baseRef.orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
         } else {
             // Single whereArrayContains aligns 100% with security rule without requiring composite index
@@ -1408,8 +1428,9 @@ class FirestoreArenaRepository(context: Context) {
     ): Result<Unit> = try {
         val uid = requireUid()
         val isGlobal = isRegionalLoungeChatId(chatId)
-        val finalMembers = if (isGlobal) emptyList() else memberUids.distinct().take(2)
-        if (!isGlobal) {
+        val isEvent = isEventChatId(chatId)
+        val finalMembers = if (isGlobal || isEvent) emptyList() else memberUids.distinct().take(2)
+        if (!isGlobal && !isEvent) {
             require(uid in finalMembers && finalMembers.size == 2) {
                 "Direct chats require both members."
             }
@@ -1484,23 +1505,42 @@ class FirestoreArenaRepository(context: Context) {
             "STICKER" -> "${cleanText.ifBlank { "✨" }} Sticker".take(400)
             else -> cleanText.take(400)
         }
-        val roomPayload = mapOf(
-            "isGlobal" to isGlobal,
-            "title" to roomTitle.trim().take(100).ifBlank { "Sleep Arena" },
-            "memberUids" to finalMembers,
-            "lastMessageText" to roomPreview,
-            "lastMessageSenderUid" to uid,
-            "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
-            "lastMessageId" to messageId.take(128),
-            "lastMessageAtMs" to nowMs,
-            "typingByUid" to emptyMap<String, Long>(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-        )
+        val roomPayload: Map<String, Any> = if (isEvent) {
+            mapOf(
+                "isGlobal" to false,
+                "isEvent" to true,
+                "title" to roomTitle.trim().take(100).ifBlank { "Event Room" },
+                "lastMessageText" to roomPreview,
+                "lastMessageSenderUid" to uid,
+                "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
+                "lastMessageId" to messageId.take(128),
+                "lastMessageAtMs" to nowMs,
+                "typingByUid" to emptyMap<String, Long>(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        } else {
+            mapOf(
+                "isGlobal" to isGlobal,
+                "title" to roomTitle.trim().take(100).ifBlank { "Sleep Arena" },
+                "memberUids" to finalMembers,
+                "lastMessageText" to roomPreview,
+                "lastMessageSenderUid" to uid,
+                "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
+                "lastMessageId" to messageId.take(128),
+                "lastMessageAtMs" to nowMs,
+                "typingByUid" to emptyMap<String, Long>(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        }
 
         val batch = db.batch()
         val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
         val msgRef = roomRef.collection(SUBCOLLECTION_MESSAGES).document(messageId)
-        batch.set(roomRef, roomPayload)
+        if (isEvent) {
+            batch.set(roomRef, roomPayload, SetOptions.merge())
+        } else {
+            batch.set(roomRef, roomPayload)
+        }
         batch.set(msgRef, msgPayload)
         batch.commit().await()
         Result.success(Unit)
@@ -1552,7 +1592,7 @@ class FirestoreArenaRepository(context: Context) {
 
     suspend fun markAllUnreadInChatAsRead(chatId: String, uid: String): Result<Unit> = try {
         val baseRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
-        val snap = if (isRegionalLoungeChatId(chatId)) {
+        val snap = if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) {
             baseRef.orderBy("createdAt", Query.Direction.DESCENDING).limit(40).get().await()
         } else {
             baseRef.whereArrayContains("memberUids", uid).get().await()
@@ -1943,4 +1983,208 @@ class FirestoreArenaRepository(context: Context) {
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to dismiss report."))
     }
+
+    // --- Event Group Chats ---
+
+    suspend fun joinOrCreateEventChatRoom(event: ArenaEventBanner): Result<ArenaChatRoom> = try {
+        val uid = requireUid()
+        val chatId = eventChatIdFor(event.id)
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val snap = roomRef.get().await()
+        val nowMs = System.currentTimeMillis()
+        val safeImageUrl = event.coverImageUrl.orEmpty().trim().takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }.orEmpty()
+        val safeTitle = event.title.trim().take(100).ifBlank { "Event Room" }
+
+        val updatedRoom = if (!snap.exists()) {
+            val adminUid = event.createdBy.ifBlank { uid }
+            val initialMembers = listOf(adminUid, uid).distinct()
+            val payload = mutableMapOf<String, Any>(
+                "isGlobal" to false,
+                "isEvent" to true,
+                "eventId" to event.id.take(100),
+                "eventImageUrl" to safeImageUrl,
+                "eventAdminUid" to adminUid,
+                "eventEnded" to false,
+                "title" to safeTitle,
+                "memberUids" to initialMembers,
+                "lastMessageText" to "Event room created — say hello and prepare together!",
+                "lastMessageSenderUid" to adminUid,
+                "lastMessageSenderName" to "Event Host",
+                "lastMessageId" to "init_${event.id.take(12)}",
+                "lastMessageAtMs" to nowMs,
+                "typingByUid" to emptyMap<String, Long>(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            roomRef.set(payload).await()
+            ArenaChatRoom(
+                id = chatId,
+                isGlobal = false,
+                isEvent = true,
+                eventId = event.id,
+                eventImageUrl = safeImageUrl,
+                eventAdminUid = adminUid,
+                eventEnded = false,
+                title = safeTitle,
+                memberUids = initialMembers,
+                lastMessageText = "Event room created — say hello and prepare together!",
+                lastMessageSenderUid = adminUid,
+                lastMessageSenderName = "Event Host",
+                lastMessageAtMs = nowMs,
+                updatedAt = nowMs,
+            )
+        } else {
+            val existing = snap.toArenaChatRoomOrNull() ?: ArenaChatRoom(id = chatId, isEvent = true, title = safeTitle)
+            val updates = mutableMapOf<String, Any>(
+                "memberUids" to FieldValue.arrayUnion(uid),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (safeImageUrl.isNotBlank() && existing.eventImageUrl.orEmpty().isBlank()) {
+                updates["eventImageUrl"] = safeImageUrl
+            }
+            if (existing.eventAdminUid.isBlank()) {
+                updates["eventAdminUid"] = event.createdBy.ifBlank { uid }
+            }
+            roomRef.update(updates).await()
+            existing.copy(
+                isEvent = true,
+                eventId = existing.eventId.ifBlank { event.id },
+                eventImageUrl = existing.eventImageUrl.orEmpty().ifBlank { safeImageUrl },
+                memberUids = (existing.memberUids + uid).distinct(),
+            )
+        }
+        Result.success(updatedRoom)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to join event room."))
+    }
+
+    suspend fun endEventChatRoom(chatId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_CHATS).document(chatId).update(
+            mapOf(
+                "eventEnded" to true,
+                "lastMessageText" to "This event has ended.",
+                "lastMessageAtMs" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to end event."))
+    }
+
+    fun observeEventChatRoom(chatId: String): Flow<Result<ArenaChatRoom?>> =
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .snapshots()
+            .map { snap -> Result.success(snap.toArenaChatRoomOrNull()) }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync event room.")))
+            }
+
+    // --- Shared AI-Generated Dream Quiz Sets (20 unique questions per batch) ---
+
+    suspend fun fetchLatestUnplayedQuizSet(uid: String): Result<DreamQuizSet?> = try {
+        val snap = db.collection(COLLECTION_DREAM_QUIZ_SETS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(10)
+            .get()
+            .await()
+        val candidate = snap.documents.firstNotNullOfOrNull { doc ->
+            val played = (doc.get("playedByUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            if (uid in played) return@firstNotNullOfOrNull null
+            val rawJson = doc.getString("questionsJson").orEmpty()
+            val questions = parseQuizQuestionsJson(rawJson)
+            if (questions.size < 5) return@firstNotNullOfOrNull null
+            DreamQuizSet(
+                id = doc.id,
+                title = doc.getString("title").orEmpty().ifBlank { "Calm Mind Quiz" },
+                questions = questions,
+                playedByUids = played,
+                createdAt = doc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis(),
+            )
+        }
+        Result.success(candidate)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not load quiz questions."))
+    }
+
+    suspend fun saveDreamQuizSet(
+        title: String,
+        questions: List<DreamQuizQuestion>,
+    ): Result<DreamQuizSet> = try {
+        val uid = requireUid()
+        val setId = "quiz_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
+        val arr = org.json.JSONArray()
+        questions.take(20).forEach { q ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("q", q.question)
+                    put("o", org.json.JSONArray(q.options))
+                    put("a", q.correctIndex)
+                    put("e", q.explanation)
+                },
+            )
+        }
+        val payload = mapOf(
+            "title" to title.trim().take(80).ifBlank { "Calm Mind Quiz" },
+            "questionsJson" to arr.toString(),
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "playedByUids" to emptyList<String>(),
+        )
+        db.collection(COLLECTION_DREAM_QUIZ_SETS).document(setId).set(payload).await()
+        Result.success(
+            DreamQuizSet(
+                id = setId,
+                title = title.ifBlank { "Calm Mind Quiz" },
+                questions = questions.take(20),
+                playedByUids = emptyList(),
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not save quiz batch."))
+    }
+
+    suspend fun markQuizSetPlayed(setId: String, uid: String): Result<Unit> = try {
+        db.collection(COLLECTION_DREAM_QUIZ_SETS).document(setId).update(
+            mapOf("playedByUids" to FieldValue.arrayUnion(uid)),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not mark quiz completed."))
+    }
+
+    private fun parseQuizQuestionsJson(raw: String): List<DreamQuizQuestion> = runCatching {
+        val arr = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val q = obj.optString("q").trim()
+                val optsArr = obj.optJSONArray("o") ?: continue
+                val opts = buildList {
+                    for (j in 0 until optsArr.length()) {
+                        val s = optsArr.optString(j).trim()
+                        if (s.isNotEmpty()) add(s)
+                    }
+                }
+                val ans = obj.optInt("a", 0).coerceIn(0, (opts.size - 1).coerceAtLeast(0))
+                val exp = obj.optString("e").trim()
+                if (q.isNotEmpty() && opts.size >= 4) {
+                    add(DreamQuizQuestion(question = q, options = opts.take(4), correctIndex = ans, explanation = exp))
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
 }

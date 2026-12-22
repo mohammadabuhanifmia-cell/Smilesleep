@@ -4,6 +4,7 @@ import com.example.BuildConfig
 import com.example.data.ARENA_EVENT_CATEGORIES
 import com.example.data.AiEventDraft
 import com.example.data.AiStoryDraft
+import com.example.data.DreamQuizQuestion
 import com.example.data.NIGHTLY_CATEGORIES
 import com.example.data.StoryModerationResult
 import kotlinx.coroutines.Dispatchers
@@ -403,6 +404,43 @@ class GroqAiAgentService {
                 else "Please add more calm, meaningful detail and try submitting again."
             }
             StoryModerationResult(approved = approved, reason = reason)
+        }
+    }
+
+    suspend fun generateDreamQuizSet(seedHint: String = ""): Result<List<DreamQuizQuestion>> {
+        val sys = """
+            You are a creative quiz master for a calm sleep & wellness mobile game called Dream Guard.
+            Generate EXACTLY 20 completely unique, varied, engaging multiple-choice trivia questions covering sleep science, astronomy, nature, world geography, history, literature, mindfulness, and fun general knowledge.
+            Every question must have EXACTLY 4 distinct concise options and a valid correctIndex (0, 1, 2, or 3).
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"questions":[{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Short 1-sentence fact"}]}
+        """.trimIndent()
+        val nonce = System.currentTimeMillis() % 100000
+        val prompt = "Create a fresh set of 20 completely different quiz questions (batch #$nonce ${seedHint.trim()})."
+        return callJsonCompletion(sys, prompt).mapCatching { obj ->
+            val arr = obj.optJSONArray("questions") ?: throw IllegalStateException("AI did not return quiz questions.")
+            val list = mutableListOf<DreamQuizQuestion>()
+            for (i in 0 until arr.length()) {
+                val q = arr.optJSONObject(i) ?: continue
+                val text = q.optString("question").trim()
+                val optsArr = q.optJSONArray("options") ?: continue
+                val opts = mutableListOf<String>()
+                for (j in 0 until optsArr.length()) {
+                    val o = optsArr.optString(j).trim()
+                    if (o.isNotEmpty()) opts += o
+                }
+                if (text.isNotEmpty() && opts.size == 4) {
+                    val idx = q.optInt("correctIndex", 0).coerceIn(0, 3)
+                    list += DreamQuizQuestion(
+                        question = text,
+                        options = opts,
+                        correctIndex = idx,
+                        explanation = q.optString("explanation").trim(),
+                    )
+                }
+            }
+            if (list.size < 5) throw IllegalStateException("Not enough quiz questions generated.")
+            list.take(20)
         }
     }
 }

@@ -127,6 +127,7 @@ fun SettingsScreen(
     onOpenCredits: () -> Unit,
     onOpenAdmin: () -> Unit,
     onVersionTapHint: (String) -> Unit,
+    onOpenNavDrawer: (() -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
     val context = LocalContext.current
@@ -148,17 +149,28 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "Appearance, sleep timer defaults & permissions",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "Appearance, sleep timer defaults & permissions",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (onOpenNavDrawer != null) {
+                        com.example.ui.components.SmilesleepNavButton(onClick = onOpenNavDrawer)
+                    }
                 }
             }
 

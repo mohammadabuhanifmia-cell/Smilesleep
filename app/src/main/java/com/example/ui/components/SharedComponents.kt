@@ -194,6 +194,43 @@ fun ShimmerSkeletonBox(
 }
 
 @Composable
+fun SmilesleepNavButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBoundsChanged: ((Rect) -> Unit)? = null,
+) {
+    val smile = SmileTheme.colors
+    Surface(
+        shape = CircleShape,
+        color = smile.blueSoft,
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+        shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(44.dp)
+            .clip(CircleShape)
+            .then(
+                if (onBoundsChanged != null) {
+                    Modifier.onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
+                } else {
+                    Modifier
+                },
+            )
+            .clickable { onClick() }
+            .testTag("top_nav_menu_button"),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.Apps,
+                contentDescription = "Open navigation drawer",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+    }
+}
+
+@Composable
 fun SmilesleepTopBar(
     displayTitle: String,
     subtitle: String,
@@ -385,32 +422,12 @@ fun SmilesleepTopBar(
         val hasExtraPages = onOpenNavDrawer != null || onAiClick != null || onCommunityClick != null || onNightlyClick != null || onPrayerClick != null
         if (hasExtraPages) {
             Box {
-                Surface(
-                    shape = CircleShape,
-                    color = smile.blueSoft,
-                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
-                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .onGloballyPositioned { coords ->
-                            onNavButtonBoundsChanged?.invoke(coords.boundsInRoot())
-                        }
-                        .clickable {
-                            if (onOpenNavDrawer != null) onOpenNavDrawer() else navMenuExpanded = true
-                        }
-                        .testTag("top_nav_menu_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = "Open navigation drawer",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
-                }
+                SmilesleepNavButton(
+                    onClick = {
+                        if (onOpenNavDrawer != null) onOpenNavDrawer() else navMenuExpanded = true
+                    },
+                    onBoundsChanged = onNavButtonBoundsChanged,
+                )
 
                 DropdownMenu(
                     expanded = navMenuExpanded,

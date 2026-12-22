@@ -117,6 +117,7 @@ fun ExploreScreen(
     currentUid: String? = null,
     onSubmitUserStory: ((title: String, subtitle: String, body: String, category: String, tags: List<String>, coverImageUrl: String?, coverImageBase64: String?, onDone: (Boolean, String) -> Unit) -> Unit)? = null,
     onToggleStoryLike: ((SleepStory) -> Unit)? = null,
+    onOpenNavDrawer: (() -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -162,12 +163,13 @@ fun ExploreScreen(
                 .fillMaxSize()
                 .widthIn(max = 600.dp),
         ) {
-            // Segmented Switch: Audio Tracks | Nightly Reads
+            // Segmented Switch: Audio Tracks | Nightly Reads + Nav Drawer Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf("Audio Tracks", "Nightly Reads").forEachIndexed { idx, label ->
                     val selected = activeSection == idx
@@ -186,9 +188,14 @@ fun ExploreScreen(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
+                }
+                if (onOpenNavDrawer != null) {
+                    com.example.ui.components.SmilesleepNavButton(onClick = onOpenNavDrawer)
                 }
             }
 

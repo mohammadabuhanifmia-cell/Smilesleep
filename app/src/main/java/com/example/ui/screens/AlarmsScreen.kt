@@ -86,6 +86,7 @@ fun AlarmsScreen(
     onDeleteAlarm: (AlarmEntity) -> Unit,
     onTestAlarm: (AlarmEntity) -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
+    onOpenNavDrawer: (() -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
@@ -123,22 +124,30 @@ fun AlarmsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (isProActive) smile.blueSoft else smile.amberSoft,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onOpenSubscription() }
-                            .testTag("alarms_tier_pill"),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = if (isProActive) "Pro • Active" else "$regularCount/$FREE_MAX_ALARMS Free",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (isProActive) MaterialTheme.colorScheme.primary else smile.amberIcon,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isProActive) smile.blueSoft else smile.amberSoft,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onOpenSubscription() }
+                                .testTag("alarms_tier_pill"),
+                        ) {
+                            Text(
+                                text = if (isProActive) "Pro • Active" else "$regularCount/$FREE_MAX_ALARMS Free",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (isProActive) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                        if (onOpenNavDrawer != null) {
+                            com.example.ui.components.SmilesleepNavButton(onClick = onOpenNavDrawer)
+                        }
                     }
                 }
             }

@@ -70,6 +70,8 @@ data class UserPreferences(
     val xpHistoryJson: String = "[]",
     val joinedEventIds: Set<String> = emptySet(),
     val dreamGuardJson: String = "",
+    val notificationsBaselineMs: Long = 0L,
+    val seenNotifKeys: Set<String> = emptySet(),
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -139,6 +141,8 @@ class PreferencesStore(private val context: Context) {
         val XP_HISTORY_JSON = stringPreferencesKey("xp_history_json")
         val JOINED_EVENT_IDS = stringPreferencesKey("arena_joined_event_ids")
         val DREAM_GUARD_JSON = stringPreferencesKey("dream_guard_stats_json")
+        val NOTIF_BASELINE_MS = longPreferencesKey("notif_baseline_ms")
+        val SEEN_NOTIF_KEYS = stringPreferencesKey("seen_notif_keys")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -237,6 +241,12 @@ class PreferencesStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet(),
             dreamGuardJson = prefs[Keys.DREAM_GUARD_JSON] ?: "",
+            notificationsBaselineMs = prefs[Keys.NOTIF_BASELINE_MS] ?: 0L,
+            seenNotifKeys = prefs[Keys.SEEN_NOTIF_KEYS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
         )
     }
 
@@ -532,6 +542,30 @@ class PreferencesStore(private val context: Context) {
             put("freezeCharges", stats.freezeCharges.coerceIn(0, 99))
         }.toString()
         context.dataStore.edit { it[Keys.DREAM_GUARD_JSON] = json }
+    }
+
+    suspend fun saveNotificationSyncState(baselineMs: Long, seenKeys: Set<String>) {
+        val bounded = seenKeys.toList().takeLast(300)
+        context.dataStore.edit {
+            it[Keys.NOTIF_BASELINE_MS] = baselineMs.coerceAtLeast(0L)
+            it[Keys.SEEN_NOTIF_KEYS] = bounded.joinToString(",")
+        }
+    }
+
+    suspend fun markNotifKeysSeen(keys: Collection<String>, defaultBaselineMs: Long = System.currentTimeMillis()) {
+        if (keys.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            if ((prefs[Keys.NOTIF_BASELINE_MS] ?: 0L) <= 0L) {
+                prefs[Keys.NOTIF_BASELINE_MS] = defaultBaselineMs
+            }
+            val current = prefs[Keys.SEEN_NOTIF_KEYS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.addAll(keys.filter { it.isNotBlank() })
+            prefs[Keys.SEEN_NOTIF_KEYS] = current.toList().takeLast(300).joinToString(",")
+        }
     }
 
     suspend fun clearEntitlementForLogout() {

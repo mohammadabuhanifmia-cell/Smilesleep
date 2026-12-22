@@ -64,6 +64,12 @@ class AlarmRingingService : Service() {
     private var currentPrayerLocation: String = ""
     private var currentPrayerHijri: String = ""
     private var currentReciterName: String = ""
+    private var currentIsCallReminder: Boolean = false
+    private var currentCallReminderId: Long = -1L
+    private var currentCallContentType: String = "TEXT"
+    private var currentCallMessageText: String = ""
+    private var currentCallVoicePath: String = ""
+    private var currentCallVoiceSec: Int = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,6 +93,11 @@ class AlarmRingingService : Service() {
         when (intent?.action) {
             ACTION_STOP_RINGING -> {
                 stopRingingAndSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_ANSWER_CALL_REMINDER -> {
+                stopAudioOnly()
+                abandonAlarmAudioFocus()
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE_RINGING -> {
@@ -125,6 +136,12 @@ class AlarmRingingService : Service() {
                 currentPrayerLocation = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION).orEmpty()
                 currentPrayerHijri = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI).orEmpty()
                 currentReciterName = intent?.getStringExtra(AlarmScheduler.EXTRA_RECITER_NAME).orEmpty()
+                currentIsCallReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, false) ?: false
+                currentCallReminderId = intent?.getLongExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, -1L) ?: -1L
+                currentCallContentType = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE) ?: "TEXT"
+                currentCallMessageText = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT).orEmpty()
+                currentCallVoicePath = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH).orEmpty()
+                currentCallVoiceSec = intent?.getIntExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, 0) ?: 0
 
                 // Immediately stop sleep audio & grab exclusive alarm audio focus
                 PlaybackBridge.dispatch(PlaybackCommand.StopAll)
@@ -132,6 +149,7 @@ class AlarmRingingService : Service() {
 
                 wakeLock?.acquire(10 * 60 * 1000L)
                 val notifId = when {
+                    currentIsCallReminder -> NOTIF_ID_CALL_REMINDER
                     currentIsPrayerAdhan -> NOTIF_ID_PRAYER_ADHAN
                     currentIsAiReminder -> NOTIF_ID_AI_REMINDER
                     else -> NOTIF_ID
@@ -358,7 +376,7 @@ class AlarmRingingService : Service() {
         stopSelf()
     }
 
-    private fun buildRingingActivityIntent(): Intent {
+    private fun buildRingingActivityIntent(autoAnswerCall: Boolean = false): Intent {
         return Intent(this, AlarmRingingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(AlarmScheduler.EXTRA_ALARM_ID, currentAlarmId)
@@ -374,11 +392,19 @@ class AlarmRingingService : Service() {
             if (currentPrayerLocation.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION, currentPrayerLocation)
             if (currentPrayerHijri.isNotBlank()) putExtra(AlarmScheduler.EXTRA_PRAYER_HIJRI, currentPrayerHijri)
             if (currentReciterName.isNotBlank()) putExtra(AlarmScheduler.EXTRA_RECITER_NAME, currentReciterName)
+            putExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, currentIsCallReminder)
+            putExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, currentCallReminderId)
+            putExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE, currentCallContentType)
+            if (currentCallMessageText.isNotBlank()) putExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT, currentCallMessageText)
+            if (currentCallVoicePath.isNotBlank()) putExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH, currentCallVoicePath)
+            putExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, currentCallVoiceSec)
+            putExtra(EXTRA_AUTO_ANSWER_CALL, autoAnswerCall)
         }
     }
 
     private fun buildNotification(): Notification {
         val reqOffset = when {
+            currentIsCallReminder -> 300
             currentIsPrayerAdhan -> 200
             currentIsAiReminder -> 100
             else -> 0
@@ -392,6 +418,29 @@ class AlarmRingingService : Service() {
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_STOP_RINGING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        if (currentIsCallReminder) {
+            val answerPi = PendingIntent.getActivity(
+                this, 504 + reqOffset, buildRingingActivityIntent(autoAnswerCall = true),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            return NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle("Incoming Call • $currentLabel")
+                .setContentText(
+                    if (currentCallContentType == "VOICE") "Tap Answer to hear your voice reminder"
+                    else currentCallMessageText.ifBlank { "Tap Answer to hear your call reminder" },
+                )
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setFullScreenIntent(fullScreenPi, true)
+                .setContentIntent(fullScreenPi)
+                .addAction(android.R.drawable.sym_action_call, "Answer", answerPi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", stopPi)
+                .build()
+        }
+
         val snoozePi = PendingIntent.getService(
             this, 503 + reqOffset,
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_SNOOZE_RINGING },
@@ -467,8 +516,11 @@ class AlarmRingingService : Service() {
         const val NOTIF_ID = 2001
         const val NOTIF_ID_AI_REMINDER = 2002
         const val NOTIF_ID_PRAYER_ADHAN = 2003
+        const val NOTIF_ID_CALL_REMINDER = 2004
         const val ACTION_START_RINGING = "com.example.action.START_ALARM_RINGING"
         const val ACTION_STOP_RINGING = "com.example.action.STOP_ALARM_RINGING"
         const val ACTION_SNOOZE_RINGING = "com.example.action.SNOOZE_ALARM_RINGING"
+        const val ACTION_ANSWER_CALL_REMINDER = "com.example.action.ANSWER_CALL_REMINDER"
+        const val EXTRA_AUTO_ANSWER_CALL = "extra_auto_answer_call"
     }
 }

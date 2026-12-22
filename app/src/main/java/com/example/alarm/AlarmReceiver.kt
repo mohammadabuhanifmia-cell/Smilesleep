@@ -48,6 +48,10 @@ class AlarmReceiver : BroadcastReceiver() {
             handlePrayerAdhanTrigger(context, intent, wakeLock)
             return
         }
+        if (intent?.action == ACTION_CALL_REMINDER_TRIGGER) {
+            handleCallReminderTrigger(context, intent, wakeLock)
+            return
+        }
 
         // Immediately silence any playing sleep music/ambient audio before launching alarm UI
         PlaybackBridge.dispatch(PlaybackCommand.StopAll)
@@ -362,6 +366,118 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun handleCallReminderTrigger(
+        context: Context,
+        intent: Intent,
+        wakeLock: PowerManager.WakeLock?,
+    ) {
+        PlaybackBridge.dispatch(PlaybackCommand.StopAll)
+        val reminderId = intent.getLongExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, -1L)
+        val callerName = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL)
+            ?.takeIf { it.isNotBlank() } ?: "Sleep Call Reminder"
+        val contentType = intent.getStringExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE) ?: "TEXT"
+        val messageText = intent.getStringExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT).orEmpty()
+        val voicePath = intent.getStringExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH).orEmpty()
+        val voiceSec = intent.getIntExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, 0)
+        val ringtoneUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+            ?.toString() ?: "chime:marimba"
+
+        val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
+            action = AlarmRingingService.ACTION_START_RINGING
+            putExtra(AlarmScheduler.EXTRA_ALARM_ID, -(4000L + reminderId.coerceAtLeast(1L)))
+            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, callerName)
+            putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, ringtoneUri)
+            putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 3)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 5)
+            putExtra(AlarmScheduler.EXTRA_VIBRATE, true)
+            putExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, true)
+            putExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, reminderId)
+            putExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE, contentType)
+            putExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT, messageText)
+            putExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH, voicePath)
+            putExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, voiceSec)
+        }
+
+        val started = runCatching {
+            ContextCompat.startForegroundService(context, serviceIntent)
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    AlarmRingingService.CHANNEL_ID,
+                    "Wake-Up Alarms",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    setBypassDnd(true)
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val openPi = PendingIntent.getActivity(
+                context,
+                810 + (reminderId.toInt() and 0xFF),
+                Intent(context, AlarmRingingActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, callerName)
+                    putExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, true)
+                    putExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, reminderId)
+                    putExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE, contentType)
+                    putExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT, messageText)
+                    putExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH, voicePath)
+                    putExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, voiceSec)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(context, AlarmRingingService.CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle("Incoming Call • $callerName")
+                .setContentText(
+                    if (contentType == "VOICE") "Tap to answer your voice reminder call"
+                    else messageText.ifBlank { "Tap to answer your call reminder" },
+                )
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setFullScreenIntent(openPi, true)
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .build()
+            runCatching { nm.notify(AlarmRingingService.NOTIF_ID_CALL_REMINDER, notif) }
+        }
+
+        if (reminderId > 0L) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val repo = (context.applicationContext as? SmilesleepApplication)?.repository
+                    val reminder = repo?.getCallReminderById(reminderId)
+                    if (reminder != null) {
+                        if (reminder.repeatDaysMask == 0) {
+                            repo.setCallReminderEnabled(reminder.id, false)
+                        } else if (reminder.enabled) {
+                            AlarmScheduler.scheduleCallReminder(context, reminder)
+                        }
+                    }
+                    repo?.insertNotification(
+                        AppNotificationEntity(
+                            title = "Call Reminder • $callerName",
+                            body = if (contentType == "VOICE") "Voice call reminder triggered" else messageText.ifBlank { "Scheduled call reminder" },
+                            type = "CALL_REMINDER",
+                            targetScreen = NotificationTarget.ALARMS.name,
+                        ),
+                    )
+                } finally {
+                    runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+                    pendingResult.finish()
+                }
+            }
+        } else {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+        }
+    }
+
     private fun postFallbackAlarmNotification(
         context: Context,
         alarmId: Long,
@@ -448,5 +564,6 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_ALARM_TRIGGER = "com.example.action.ALARM_TRIGGER"
         const val ACTION_AI_TASK_TRIGGER = "com.example.action.AI_TASK_TRIGGER"
         const val ACTION_PRAYER_ADHAN_TRIGGER = "com.example.action.PRAYER_ADHAN_TRIGGER"
+        const val ACTION_CALL_REMINDER_TRIGGER = "com.example.action.CALL_REMINDER_TRIGGER"
     }
 }

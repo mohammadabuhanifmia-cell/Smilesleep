@@ -175,6 +175,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     val alarms: StateFlow<List<AlarmEntity>> = repo.alarmsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val callReminders: StateFlow<List<com.example.data.CallReminderEntity>> = repo.callRemindersFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val sleepLogs: StateFlow<List<SleepSessionLogEntity>> = repo.sleepLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -1096,6 +1099,96 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             putExtra(AlarmScheduler.EXTRA_VIBRATE, alarm.vibrate)
         }
         androidx.core.content.ContextCompat.startForegroundService(app, intent)
+    }
+
+    // --- Call Reminders ---
+    fun canCreateAnotherCallReminder(): Boolean =
+        callReminders.value.size < com.example.data.FREE_MAX_CALL_REMINDERS || entitlement.value.isProActive()
+
+    fun saveCallReminder(reminder: com.example.data.CallReminderEntity) {
+        viewModelScope.launch {
+            if (reminder.id == 0L && !canCreateAnotherCallReminder()) {
+                triggerSubscriptionPrompt(
+                    "Free plan allows up to ${com.example.data.FREE_MAX_CALL_REMINDERS} Call Reminders. Unlock Smilesleep Pro for unlimited scheduled calls!",
+                )
+                return@launch
+            }
+            val savedId = if (reminder.id == 0L) {
+                repo.upsertCallReminder(reminder)
+            } else {
+                repo.updateCallReminder(reminder)
+                reminder.id
+            }
+            val finalReminder = reminder.copy(id = savedId)
+            val triggerAt = AlarmScheduler.scheduleCallReminder(app, finalReminder)
+            if (finalReminder.enabled && triggerAt != null) {
+                val until = com.example.util.FormatUtils.timeUntilMillisText(triggerAt)
+                showMessage("Call Reminder set • $until")
+            } else {
+                showMessage("Call Reminder saved")
+            }
+        }
+    }
+
+    fun toggleCallReminderEnabled(reminder: com.example.data.CallReminderEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setCallReminderEnabled(reminder.id, enabled)
+            if (enabled) {
+                val triggerAt = AlarmScheduler.scheduleCallReminder(app, reminder.copy(enabled = true))
+                val until = triggerAt?.let { com.example.util.FormatUtils.timeUntilMillisText(it) } ?: ""
+                showMessage("Call Reminder enabled $until".trim())
+            } else {
+                AlarmScheduler.cancelCallReminder(app, reminder.id)
+                showMessage("Call Reminder paused")
+            }
+        }
+    }
+
+    fun deleteCallReminder(reminder: com.example.data.CallReminderEntity) {
+        viewModelScope.launch {
+            AlarmScheduler.cancelCallReminder(app, reminder.id)
+            repo.deleteCallReminder(reminder)
+            showMessage("Call Reminder deleted")
+        }
+    }
+
+    fun testCallReminderNow(reminder: com.example.data.CallReminderEntity) {
+        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.toString() ?: "chime:marimba"
+        val intent = Intent(app, AlarmRingingService::class.java).apply {
+            action = AlarmRingingService.ACTION_START_RINGING
+            putExtra(AlarmScheduler.EXTRA_ALARM_ID, -(4000L + reminder.id.coerceAtLeast(1L)))
+            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, reminder.callerName.ifBlank { "Sleep Call Reminder" })
+            putExtra(AlarmScheduler.EXTRA_RINGTONE_URI, ringtoneUri)
+            putExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 2)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 5)
+            putExtra(AlarmScheduler.EXTRA_VIBRATE, true)
+            putExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, true)
+            putExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, reminder.id)
+            putExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE, reminder.contentType)
+            putExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT, reminder.messageText)
+            putExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH, reminder.voiceFilePath)
+            putExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, reminder.voiceDurationSec)
+        }
+        val started = runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(app, intent)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            runCatching {
+                app.startActivity(
+                    Intent(app, com.example.alarm.AlarmRingingActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, reminder.callerName.ifBlank { "Sleep Call Reminder" })
+                        putExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, true)
+                        putExtra(AlarmScheduler.EXTRA_CALL_REMINDER_ID, reminder.id)
+                        putExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE, reminder.contentType)
+                        putExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT, reminder.messageText)
+                        putExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH, reminder.voiceFilePath)
+                        putExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, reminder.voiceDurationSec)
+                    },
+                )
+            }
+        }
     }
 
     fun loadAvailableRingtones(): List<RingtoneOption> {
@@ -2518,10 +2611,49 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 refreshPermissions()
                 refreshMediaVolume()
                 _downloadedBytes.value = repo.getDownloadStorageBytes()
-                if (Firebase.auth.currentUser != null) {
-                    refreshExploreTracks()
+
+                if (PermissionHelper.hasAudioPermission(app)) {
+                    runCatching { repo.scanAndImportDeviceMusic() }
                 }
-                delay(450L)
+
+                runCatching {
+                    val prefs = repo.preferencesFlow.first()
+                    PrayerAdhanScheduler.syncAll(app, prefs)
+                }
+
+                val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+                if (user != null) {
+                    val res = repo.fetchExploreTracksOnce()
+                    res.onSuccess { list ->
+                        _exploreState.value = _exploreState.value.copy(
+                            isLoading = false,
+                            tracks = list,
+                            stats = CloudCatalogStats(
+                                trackCount = list.size,
+                                databaseId = repo.cloudExplore.databaseId,
+                                isConnected = true,
+                            ),
+                            error = null,
+                        )
+                    }.onFailure { err ->
+                        _exploreState.value = _exploreState.value.copy(
+                            isLoading = false,
+                            error = err.message ?: "Could not refresh Explore songs.",
+                        )
+                    }
+                    runCatching {
+                        repo.fetchSubscriptionOnce(user.uid).onSuccess { ent ->
+                            if (ent != null) {
+                                repo.saveLocalEntitlement(ent)
+                            }
+                        }
+                    }
+                    runCatching { flushArenaOutbox() }
+                    touchArenaPresence(force = true)
+                    showMessage("Refreshed & synced")
+                } else {
+                    showMessage("Refreshed local library & alarms")
+                }
             } finally {
                 _isRefreshing.value = false
             }
@@ -3888,6 +4020,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         val msgId = "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val members = resolveActiveDmMembers(chatId, myUid)
+        if (!isRegionalLoungeChatId(chatId) && !isEventChatId(chatId)) {
+            val peerUid = members.firstOrNull { it != myUid }
+            if (peerUid != null && peerUid in _arenaBlockedUsers.value.keys) {
+                showMessage("You blocked this user. Unblock them to send voice notes.")
+                return
+            }
+        }
         val roomTitle = if (isRegionalLoungeChatId(chatId)) {
             val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
             loungeTitleForCountry(cc)
@@ -3931,6 +4070,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         val msgId = "stk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val members = resolveActiveDmMembers(chatId, myUid)
+        if (!isRegionalLoungeChatId(chatId) && !isEventChatId(chatId)) {
+            val peerUid = members.firstOrNull { it != myUid }
+            if (peerUid != null && peerUid in _arenaBlockedUsers.value.keys) {
+                showMessage("You blocked this user. Unblock them to send stickers.")
+                return
+            }
+        }
         val roomTitle = if (isRegionalLoungeChatId(chatId)) {
             val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
             loungeTitleForCountry(cc)
@@ -3957,18 +4103,31 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun blockArenaUser(targetUid: String, targetName: String) {
+        if (targetUid.isBlank()) return
+        val previous = _arenaBlockedUsers.value
+        val cleanName = targetName.trim().take(80).ifBlank { "Member" }
+        _arenaBlockedUsers.value = previous + (targetUid to cleanName)
         viewModelScope.launch {
-            repo.blockArenaUser(targetUid, targetName)
-                .onSuccess { showMessage("Blocked $targetName") }
-                .onFailure { err -> showMessage(err.message ?: "Could not block member") }
+            repo.blockArenaUser(targetUid, cleanName)
+                .onSuccess { showMessage("Blocked $cleanName") }
+                .onFailure { err ->
+                    _arenaBlockedUsers.value = previous
+                    showMessage(err.message ?: "Could not block member")
+                }
         }
     }
 
     fun unblockArenaUser(targetUid: String) {
+        if (targetUid.isBlank()) return
+        val previous = _arenaBlockedUsers.value
+        _arenaBlockedUsers.value = previous - targetUid
         viewModelScope.launch {
             repo.unblockArenaUser(targetUid)
                 .onSuccess { showMessage("Unblocked member") }
-                .onFailure { err -> showMessage(err.message ?: "Could not unblock member") }
+                .onFailure { err ->
+                    _arenaBlockedUsers.value = previous
+                    showMessage(err.message ?: "Could not unblock member")
+                }
         }
     }
 

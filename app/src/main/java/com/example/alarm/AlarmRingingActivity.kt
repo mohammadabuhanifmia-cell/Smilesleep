@@ -1,8 +1,11 @@
 package com.example.alarm
 
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,11 +39,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOff
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,12 +60,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +104,12 @@ class AlarmRingingActivity : ComponentActivity() {
     private val prayerLocationState = mutableStateOf("")
     private val prayerHijriState = mutableStateOf("")
     private val reciterNameState = mutableStateOf("")
+    private val isCallReminderState = mutableStateOf(false)
+    private val callContentTypeState = mutableStateOf("TEXT")
+    private val callMessageTextState = mutableStateOf("")
+    private val callVoicePathState = mutableStateOf("")
+    private val callVoiceSecState = mutableIntStateOf(0)
+    private val autoAnswerCallState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,6 +165,22 @@ class AlarmRingingActivity : ComponentActivity() {
                 }
 
                 when {
+                    isCallReminderState.value -> IncomingCallReminderScreen(
+                        callerName = labelState.value,
+                        contentType = callContentTypeState.value,
+                        messageText = callMessageTextState.value,
+                        voiceFilePath = callVoicePathState.value,
+                        voiceDurationSec = callVoiceSecState.intValue,
+                        autoAnswer = autoAnswerCallState.value,
+                        onAnswerSignalService = {
+                            startService(
+                                Intent(this@AlarmRingingActivity, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_ANSWER_CALL_REMINDER
+                                },
+                            )
+                        },
+                        onDeclineOrEnd = onDismissAction,
+                    )
                     isPrayerAdhanState.value -> PrayerAdhanRingingScreen(
                         currentTimeText = timeText,
                         prayer = PrayerName.fromKey(prayerKeyState.value) ?: PrayerName.FAJR,
@@ -186,10 +219,17 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     private fun applyIntentExtras(intent: Intent?) {
+        val isCall = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, false) ?: false
         val isPrayer = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
         val isReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
-        isPrayerAdhanState.value = isPrayer
-        isAiReminderState.value = isReminder && !isPrayer
+        isCallReminderState.value = isCall
+        isPrayerAdhanState.value = isPrayer && !isCall
+        isAiReminderState.value = isReminder && !isPrayer && !isCall
+        callContentTypeState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_CONTENT_TYPE) ?: "TEXT"
+        callMessageTextState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_MESSAGE_TEXT).orEmpty()
+        callVoicePathState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_CALL_VOICE_PATH).orEmpty()
+        callVoiceSecState.intValue = intent?.getIntExtra(AlarmScheduler.EXTRA_CALL_VOICE_SEC, 0) ?: 0
+        autoAnswerCallState.value = intent?.getBooleanExtra(AlarmRingingService.EXTRA_AUTO_ANSWER_CALL, false) ?: false
         prayerKeyState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_KEY).orEmpty()
         prayerTimeTextState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_TIME_TEXT).orEmpty()
         prayerLocationState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_PRAYER_LOCATION).orEmpty()
@@ -199,6 +239,7 @@ class AlarmRingingActivity : ComponentActivity() {
         labelState.value = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL)
             ?.takeIf { it.isNotBlank() }
             ?: when {
+                isCall -> "Sleep Call Reminder"
                 isPrayer -> "${PrayerName.fromKey(prayerKeyState.value)?.englishName ?: "Prayer"} Adhan"
                 isReminder -> "Scheduled Sleep Notice"
                 else -> "Good Morning"
@@ -853,6 +894,362 @@ private fun WakeUpAlarmScreen(
                     Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.size(8.dp))
                     Text("Snooze ($snoozeMinutes min)", style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomingCallReminderScreen(
+    callerName: String,
+    contentType: String,
+    messageText: String,
+    voiceFilePath: String,
+    voiceDurationSec: Int,
+    autoAnswer: Boolean,
+    onAnswerSignalService: () -> Unit,
+    onDeclineOrEnd: () -> Unit,
+) {
+    val context = LocalContext.current
+    var answered by remember(autoAnswer) { mutableStateOf(autoAnswer) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var isSpeakingOrPlaying by remember { mutableStateOf(false) }
+    var playbackStatus by remember { mutableStateOf("Connecting audio…") }
+    var replayTrigger by remember { mutableIntStateOf(0) }
+
+    val activePlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+    val ttsReady = remember { mutableStateOf(false) }
+    val ttsRef = remember { mutableStateOf<TextToSpeech?>(null) }
+
+    DisposableEffect(Unit) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                runCatching { engine?.language = java.util.Locale.getDefault() }
+                ttsReady.value = true
+            }
+        }
+        ttsRef.value = engine
+        onDispose {
+            runCatching { activePlayer.value?.stop() }
+            runCatching { activePlayer.value?.release() }
+            activePlayer.value = null
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+    }
+
+    LaunchedEffect(answered) {
+        if (answered) {
+            onAnswerSignalService()
+            while (true) {
+                delay(1000L)
+                elapsedSec++
+            }
+        }
+    }
+
+    LaunchedEffect(answered, replayTrigger, ttsReady.value) {
+        if (!answered) return@LaunchedEffect
+        val hasVoiceFile = contentType == "VOICE" &&
+            voiceFilePath.isNotBlank() &&
+            java.io.File(voiceFilePath).exists()
+
+        if (hasVoiceFile) {
+            runCatching { activePlayer.value?.stop() }
+            runCatching { activePlayer.value?.release() }
+            activePlayer.value = null
+            runCatching {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    setDataSource(voiceFilePath)
+                    setOnPreparedListener { p ->
+                        isSpeakingOrPlaying = true
+                        playbackStatus = "Playing your recorded voice"
+                        p.start()
+                    }
+                    setOnCompletionListener {
+                        isSpeakingOrPlaying = false
+                        playbackStatus = "Voice message finished • Tap Replay"
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        isSpeakingOrPlaying = false
+                        playbackStatus = "Could not play voice clip"
+                        true
+                    }
+                    prepareAsync()
+                }
+                activePlayer.value = mp
+            }.onFailure {
+                isSpeakingOrPlaying = false
+                playbackStatus = "Could not load voice file"
+            }
+        } else {
+            val spoken = messageText.trim().ifBlank { "Hello! This is your Smilesleep call reminder from $callerName." }
+            if (ttsReady.value) {
+                isSpeakingOrPlaying = true
+                playbackStatus = "Speaking reminder message…"
+                runCatching {
+                    ttsRef.value?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "call_rem_$replayTrigger")
+                }
+            } else {
+                playbackStatus = "Preparing voice speech…"
+            }
+        }
+    }
+
+    val pulse = rememberInfiniteTransition(label = "call_pulse")
+    val ringScale by pulse.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "call_ring_scale",
+    )
+
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF071525),
+            Color(0xFF0D213B),
+            Color(0xFF07111E),
+        ),
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgBrush)
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 460.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (answered) Color(0xFF10B981).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (answered) Color(0xFF34D399).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.24f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (contentType == "VOICE") Icons.Rounded.Mic else Icons.Rounded.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = if (answered) Color(0xFF6EE7B7) else Color(0xFF93C5FD),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (answered) {
+                                "CONNECTED • ${String.format(java.util.Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)}"
+                            } else {
+                                "INCOMING CALL REMINDER"
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                            ),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(34.dp))
+
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(146.dp)
+                            .scale(if (answered && isSpeakingOrPlaying) ringScale else if (!answered) ringScale else 1f)
+                            .clip(CircleShape)
+                            .background(
+                                (if (answered) Color(0xFF10B981) else Color(0xFF3B82F6)).copy(alpha = 0.22f),
+                            ),
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (answered) Color(0xFF0F766E) else Color(0xFF1D4ED8),
+                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(112.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (answered) Icons.Rounded.GraphicEq else Icons.Rounded.Call,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(46.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(26.dp))
+
+                Text(
+                    text = callerName,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = when {
+                        !answered && contentType == "VOICE" -> "Recorded Voice Call • ${voiceDurationSec.coerceAtLeast(1)}s"
+                        !answered -> "Spoken Message Call (TTS)"
+                        else -> playbackStatus
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFBFDBFE),
+                    textAlign = TextAlign.Center,
+                )
+
+                if (answered && contentType != "VOICE" && messageText.isNotBlank()) {
+                    Spacer(Modifier.height(22.dp))
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "“$messageText”",
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                }
+            }
+
+            if (!answered) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            onClick = onDeclineOrEnd,
+                            shape = CircleShape,
+                            color = Color(0xFFEF4444),
+                            modifier = Modifier
+                                .size(72.dp)
+                                .testTag("call_reminder_decline_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CallEnd,
+                                    contentDescription = "Decline call",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Decline", color = Color(0xFFFCA5A5), style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            onClick = { answered = true },
+                            shape = CircleShape,
+                            color = Color(0xFF10B981),
+                            modifier = Modifier
+                                .size(72.dp)
+                                .testTag("call_reminder_answer_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = "Answer call",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Answer", color = Color(0xFF6EE7B7), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            onClick = { replayTrigger++ },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .size(60.dp)
+                                .testTag("call_reminder_replay_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Replay,
+                                    contentDescription = "Replay message",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Replay", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            onClick = {
+                                runCatching { activePlayer.value?.stop() }
+                                runCatching { ttsRef.value?.stop() }
+                                onDeclineOrEnd()
+                            },
+                            shape = CircleShape,
+                            color = Color(0xFFEF4444),
+                            modifier = Modifier
+                                .size(72.dp)
+                                .testTag("call_reminder_end_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CallEnd,
+                                    contentDescription = "End call",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("End Call", color = Color(0xFFFCA5A5), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }

@@ -1018,10 +1018,11 @@ fun ChatArenaScreen(
                                                             }
                                                         }
                                                     }
+                                                    val peerBlocked = peerUid != null && peerUid in blockedUsers
                                                     Text(
-                                                        text = room.lastMessageText.ifBlank { "Open conversation" },
+                                                        text = if (peerBlocked) "Blocked user — tap to manage" else room.lastMessageText.ifBlank { "Open conversation" },
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = if (peerBlocked) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -2427,11 +2428,15 @@ private fun ArenaPeerProfileDialog(
                                 OutlinedButton(
                                     onClick = onToggleBlock,
                                     shape = RoundedCornerShape(50),
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (isBlocked) primary.copy(alpha = 0.12f) else Color.Transparent,
+                                        contentColor = if (isBlocked) primary else MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("arena_peer_block_button"),
                                 ) {
                                     Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (isBlocked) "Unblock" else "Block", maxLines = 1, softWrap = false)
+                                    Text(if (isBlocked) "Unblock" else "Block", fontWeight = if (isBlocked) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = { showReportDialog = true },

@@ -419,7 +419,7 @@ fun LibraryScreen(
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 92.dp)
+                .padding(end = 18.dp, bottom = 16.dp)
                 .testTag("add_audio_fab"),
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "Add audio or link")

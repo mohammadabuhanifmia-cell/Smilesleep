@@ -1,7 +1,11 @@
 package com.example.ui.components
 
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -50,10 +56,12 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Grain
@@ -95,9 +103,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,10 +126,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -126,11 +139,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.audio.PlaybackSnapshot
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 enum class AppDestination(
@@ -1200,3 +1218,195 @@ fun SmilesleepNavRail(
         }
     }
 }
+
+@Composable
+fun TopFloatingNoticeOverlay(
+    noticeKey: Int,
+    message: String?,
+    onDismiss: () -> Unit,
+) {
+    val activeText = message?.takeIf { it.isNotBlank() } ?: return
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+
+    val lower = remember(activeText) { activeText.lowercase() }
+    val isError = remember(lower) {
+        listOf(
+            "fail", "error", "could not", "unable", "invalid", "denied",
+            "offline", "limit", "wrong", "blocked", "suspend", "only use",
+        ).any { it in lower }
+    }
+    val isSuccess = remember(lower) {
+        !isError && listOf(
+            "saved", "refreshed", "synced", "copied", "sent", "updated",
+            "deleted", "unblocked", "published", "completed", "earned",
+            "enabled", "started", "unlocked", "approved", "added",
+        ).any { it in lower }
+    }
+    val accent = when {
+        isError -> Color(0xFFDC2626)
+        isSuccess -> Color(0xFF16A34A)
+        else -> primary
+    }
+    val badgeIcon = when {
+        isError -> Icons.Rounded.ErrorOutline
+        isSuccess -> Icons.Rounded.CheckCircle
+        else -> Icons.Rounded.Info
+    }
+
+    key(noticeKey) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            val view = LocalView.current
+            SideEffect {
+                val window = (view.parent as? DialogWindowProvider)?.window
+                if (window != null) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                    window.addFlags(
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    )
+                    window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                    window.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                    window.setLayout(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                    )
+                    window.attributes = window.attributes.apply {
+                        dimAmount = 0f
+                    }
+                }
+            }
+
+            val slideY = remember { Animatable(-160f) }
+            val alphaAnim = remember { Animatable(0f) }
+            var dismissed by remember { mutableStateOf(false) }
+
+            suspend fun dismissAnimated() {
+                if (dismissed) return
+                dismissed = true
+                scope.launch { alphaAnim.animateTo(0f, tween(180)) }
+                slideY.animateTo(-180f, tween(200, easing = FastOutSlowInEasing))
+                onDismiss()
+            }
+
+            LaunchedEffect(noticeKey) {
+                launch { alphaAnim.animateTo(1f, tween(220)) }
+                slideY.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                delay(3200L)
+                dismissAnimated()
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.2.dp, accent.copy(alpha = 0.34f)),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .offset { IntOffset(0, slideY.value.roundToInt()) }
+                        .graphicsLayer { alpha = alphaAnim.value }
+                        .pointerInput(noticeKey) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    scope.launch {
+                                        if (slideY.value < -36f) {
+                                            dismissAnimated()
+                                        } else {
+                                            slideY.animateTo(0f, tween(180))
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch { slideY.animateTo(0f, tween(180)) }
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    scope.launch {
+                                        val next = (slideY.value + dragAmount).coerceAtMost(14f)
+                                        slideY.snapTo(next)
+                                    }
+                                },
+                            )
+                        }
+                        .testTag("top_floating_notice_pill"),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = badgeIcon,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Text(
+                                text = activeText,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 19.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { scope.launch { dismissAnimated() } },
+                                modifier = Modifier.testTag("top_floating_notice_close"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss notice",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 6.dp)
+                                .width(34.dp)
+                                .height(3.5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

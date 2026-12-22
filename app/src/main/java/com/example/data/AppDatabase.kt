@@ -20,8 +20,9 @@ import kotlinx.coroutines.launch
         ScheduledAiTaskEntity::class,
         AiChatMessageEntity::class,
         ArenaOutboxEntity::class,
+        CallReminderEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun scheduledAiTaskDao(): ScheduledAiTaskDao
     abstract fun aiChatMessageDao(): AiChatMessageDao
     abstract fun arenaOutboxDao(): ArenaOutboxDao
+    abstract fun callReminderDao(): CallReminderDao
 
     companion object {
         @Volatile
@@ -55,7 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -134,6 +136,29 @@ abstract class AppDatabase : RoomDatabase() {
                         `challengeTitle` TEXT,
                         `challengeReward` TEXT,
                         `challengeStatus` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `call_reminders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `callerName` TEXT NOT NULL,
+                        `scheduledDateMillis` INTEGER NOT NULL,
+                        `hour` INTEGER NOT NULL,
+                        `minute` INTEGER NOT NULL,
+                        `repeatDaysMask` INTEGER NOT NULL,
+                        `contentType` TEXT NOT NULL,
+                        `messageText` TEXT NOT NULL,
+                        `voiceFilePath` TEXT NOT NULL,
+                        `voiceDurationSec` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
                         `createdAt` INTEGER NOT NULL
                     )
                     """.trimIndent(),

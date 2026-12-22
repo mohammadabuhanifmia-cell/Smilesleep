@@ -3,19 +3,13 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,19 +70,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import kotlin.math.PI
-import kotlin.math.sin
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -944,166 +932,36 @@ fun HomeScreen(
 
         // Waterfall from top + fire flames from bottom Easter Egg overlay (non-blocking)
         AnimatedVisibility(
-            visible = showEasterEgg,
+            visible = showEasterEgg && waterfallResId != 0,
             enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { -it / 2 },
             exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            if (waterfallResId != 0) {
-                AsyncImage(
-                    model = waterfallResId,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(250.dp)
-                        .graphicsLayer { alpha = 0.88f },
-                )
-            } else {
-                WaterfallEasterEggCanvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(250.dp),
-                )
-            }
+            AsyncImage(
+                model = waterfallResId,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp)
+                    .graphicsLayer { alpha = 0.88f },
+            )
         }
 
         AnimatedVisibility(
-            visible = showEasterEgg,
+            visible = showEasterEgg && fireFlamesResId != 0,
             enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 2 },
             exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (fireFlamesResId != 0) {
-                AsyncImage(
-                    model = fireFlamesResId,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .graphicsLayer { alpha = 0.9f },
-                )
-            } else {
-                FireFlamesEasterEggCanvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WaterfallEasterEggCanvas(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "waterfall")
-    val flowPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "flow",
-    )
-    Canvas(modifier = modifier) {
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(
-                    Color(0xD00284C7),
-                    Color(0x9938BDF8),
-                    Color.Transparent,
-                ),
-            ),
-        )
-        val streams = 14
-        for (i in 0 until streams) {
-            val baseX = size.width * (i + 0.5f) / streams
-            val offset = (flowPhase + (i * 0.17f)) % 1f
-            val yStart = offset * size.height * 0.45f
-            val streamLen = size.height * (0.45f + (i % 3) * 0.12f)
-            drawLine(
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFFE0F2FE), Color(0xAA7DD3FC), Color.Transparent),
-                    startY = yStart,
-                    endY = yStart + streamLen,
-                ),
-                start = Offset(baseX, yStart),
-                end = Offset(baseX, (yStart + streamLen).coerceAtMost(size.height)),
-                strokeWidth = (6f + (i % 3) * 3f),
-                cap = StrokeCap.Round,
-            )
-            val dropY = ((flowPhase * 1.4f + i * 0.23f) % 1f) * size.height * 0.88f
-            drawCircle(
-                color = Color(0xCCBAE6FD),
-                radius = 5f + (i % 3) * 2.5f,
-                center = Offset(baseX + sin((flowPhase + i) * 2f * PI.toFloat()) * 8f, dropY),
-            )
-        }
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(Color(0x88FFFFFF), Color.Transparent),
-                startY = 0f,
-                endY = size.height * 0.28f,
-            ),
-            size = Size(size.width, size.height * 0.28f),
-        )
-    }
-}
-
-@Composable
-private fun FireFlamesEasterEggCanvas(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "flames")
-    val flicker by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Restart),
-        label = "flicker",
-    )
-    Canvas(modifier = modifier) {
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(
-                    Color.Transparent,
-                    Color(0x66EA580C),
-                    Color(0xCCDC2626),
-                ),
-            ),
-        )
-        val tongues = 10
-        val step = size.width / tongues
-        for (i in 0 until tongues) {
-            val centerX = step * (i + 0.5f)
-            val wave = sin((flicker + i * 0.22f) * 2f * PI.toFloat())
-            val flameH = size.height * (0.62f + 0.22f * wave)
-            val path = Path().apply {
-                moveTo(centerX - step * 0.62f, size.height)
-                quadraticTo(
-                    centerX - step * 0.28f + wave * 12f,
-                    size.height - flameH * 0.62f,
-                    centerX + wave * 10f,
-                    size.height - flameH,
-                )
-                quadraticTo(
-                    centerX + step * 0.28f - wave * 10f,
-                    size.height - flameH * 0.58f,
-                    centerX + step * 0.62f,
-                    size.height,
-                )
-                close()
-            }
-            drawPath(
-                path = path,
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFFFDE047), Color(0xFFF97316), Color(0xFFDC2626)),
-                    startY = size.height - flameH,
-                    endY = size.height,
-                ),
-                alpha = 0.85f,
-            )
-            val emberY = size.height - (((flicker + i * 0.31f) % 1f) * size.height * 0.92f)
-            drawCircle(
-                color = Color(0xFFFACC15),
-                radius = 4.5f + (i % 2) * 2f,
-                center = Offset(centerX + wave * 14f, emberY),
+            AsyncImage(
+                model = fireFlamesResId,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .graphicsLayer { alpha = 0.9f },
             )
         }
     }

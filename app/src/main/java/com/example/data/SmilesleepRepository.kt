@@ -20,6 +20,7 @@ class SmilesleepRepository(
     val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
     val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
     val alarmsFlow: Flow<List<AlarmEntity>> = db.alarmDao().observeAll()
+    val callRemindersFlow: Flow<List<CallReminderEntity>> = db.callReminderDao().observeAll()
     val sleepLogsFlow: Flow<List<SleepSessionLogEntity>> = db.sleepLogDao().observeRecent()
     val notificationsFlow: Flow<List<AppNotificationEntity>> = db.notificationDao().observeAll()
     val unreadNotificationsCountFlow: Flow<Int> = db.notificationDao().observeUnreadCount()
@@ -185,6 +186,21 @@ class SmilesleepRepository(
     suspend fun replaceSleepWakeAlarm(alarm: AlarmEntity): Long {
         db.alarmDao().deleteSleepWakeAlarms()
         return db.alarmDao().insert(alarm.copy(isOneShotSleepWake = true))
+    }
+
+    suspend fun upsertCallReminder(reminder: CallReminderEntity): Long = db.callReminderDao().insert(reminder)
+    suspend fun updateCallReminder(reminder: CallReminderEntity) = db.callReminderDao().update(reminder)
+    suspend fun setCallReminderEnabled(id: Long, enabled: Boolean) = db.callReminderDao().setEnabled(id, enabled)
+    suspend fun getEnabledCallReminders(): List<CallReminderEntity> = db.callReminderDao().getEnabledReminders()
+    suspend fun getCallReminderById(id: Long): CallReminderEntity? = db.callReminderDao().getById(id)
+    suspend fun deleteCallReminder(reminder: CallReminderEntity) {
+        if (reminder.voiceFilePath.isNotBlank()) {
+            runCatching {
+                val f = java.io.File(reminder.voiceFilePath)
+                if (f.exists()) f.delete()
+            }
+        }
+        db.callReminderDao().delete(reminder)
     }
 
     suspend fun logSleepSession(startedAt: Long, endedAt: Long, summary: String) {

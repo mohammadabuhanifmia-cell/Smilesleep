@@ -171,7 +171,7 @@ fun NightlyFeedContent(
             contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-        // Serene Editorial Banner
+        // Serene Editorial Banner (with crisp Write Story action cleanly integrated)
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -180,8 +180,7 @@ fun NightlyFeedContent(
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .heightIn(min = 152.dp),
+                    .padding(horizontal = 16.dp),
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
@@ -195,30 +194,70 @@ fun NightlyFeedContent(
                             .matchParentSize()
                             .background(
                                 Brush.horizontalGradient(
-                                    colors = listOf(Color(0xD90F172A), Color(0x881E3A8A), Color(0x220F172A)),
+                                    colors = listOf(Color(0xE00F172A), Color(0x991E3A8A), Color(0x330F172A)),
                                 ),
                             ),
                     )
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
-                            .fillMaxWidth(0.92f),
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.22f),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "NIGHTLY JOURNAL",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
-                                ),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.22f),
+                            ) {
+                                Text(
+                                    text = "NIGHTLY JOURNAL",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                    ),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                            if (onSubmitStory != null) {
+                                Surface(
+                                    onClick = {
+                                        if (isSignedIn) {
+                                            showComposerDialog = true
+                                        } else {
+                                            onSignInClick()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = primary,
+                                    contentColor = Color.White,
+                                    shadowElevation = 3.dp,
+                                    modifier = Modifier.testTag("write_story_fab"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.EditNote,
+                                            contentDescription = "Write story",
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                        Text(
+                                            text = "Write Story",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = "Stories & Rituals for Deeper Rest",
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -231,7 +270,7 @@ fun NightlyFeedContent(
                         Text(
                             text = "Short calming reads to share & unwind before bed.",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = Color.White.copy(alpha = 0.94f),
                         )
                     }
                 }
@@ -371,36 +410,6 @@ fun NightlyFeedContent(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            }
-        }
-
-        // Compact floating Write Story button lower down above bottom navigation
-        if (onSubmitStory != null) {
-            Surface(
-                onClick = {
-                    if (isSignedIn) {
-                        showComposerDialog = true
-                    } else {
-                        onSignInClick()
-                    }
-                },
-                shape = CircleShape,
-                color = primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 14.dp)
-                    .size(52.dp)
-                    .testTag("write_story_fab"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.EditNote,
-                        contentDescription = "Write story",
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
             }
         }
     }

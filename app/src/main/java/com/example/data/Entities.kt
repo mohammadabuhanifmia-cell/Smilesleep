@@ -66,6 +66,22 @@ data class AlarmEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+@Entity(tableName = "call_reminders")
+data class CallReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val callerName: String = "Sleep Reminder",
+    val scheduledDateMillis: Long = System.currentTimeMillis(),
+    val hour: Int = 8,
+    val minute: Int = 0,
+    val repeatDaysMask: Int = 0, // 0 = 1 Time (on scheduledDateMillis), else bit 0=Mon..bit 6=Sun
+    val contentType: String = "TEXT", // "TEXT" (TTS) or "VOICE" (recorded file)
+    val messageText: String = "",
+    val voiceFilePath: String = "",
+    val voiceDurationSec: Int = 0,
+    val enabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "sleep_logs")
 data class SleepSessionLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -227,6 +243,7 @@ val BUG_IMPORTANCE_LEVELS = listOf(
 const val FREE_AI_CREDITS = 50
 const val PRO_MONTHLY_AI_CREDITS = 100
 const val FREE_MAX_ALARMS = 2
+const val FREE_MAX_CALL_REMINDERS = 2
 const val ADS_REQUIRED_FOR_PRO_MONTH = 5
 const val MONTH_MILLIS = 30L * 24L * 60L * 60L * 1000L
 

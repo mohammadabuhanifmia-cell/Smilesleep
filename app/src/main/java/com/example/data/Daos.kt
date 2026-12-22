@@ -84,6 +84,30 @@ interface AlarmDao {
 }
 
 @Dao
+interface CallReminderDao {
+    @Query("SELECT * FROM call_reminders ORDER BY hour ASC, minute ASC, id ASC")
+    fun observeAll(): Flow<List<CallReminderEntity>>
+
+    @Query("SELECT * FROM call_reminders WHERE enabled = 1 ORDER BY hour ASC, minute ASC")
+    suspend fun getEnabledReminders(): List<CallReminderEntity>
+
+    @Query("SELECT * FROM call_reminders WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): CallReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(reminder: CallReminderEntity): Long
+
+    @Update
+    suspend fun update(reminder: CallReminderEntity)
+
+    @Delete
+    suspend fun delete(reminder: CallReminderEntity)
+
+    @Query("UPDATE call_reminders SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+}
+
+@Dao
 interface SleepSessionLogDao {
     @Query("SELECT * FROM sleep_logs ORDER BY endedAt DESC LIMIT 30")
     fun observeRecent(): Flow<List<SleepSessionLogEntity>>

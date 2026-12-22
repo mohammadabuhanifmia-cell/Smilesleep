@@ -1,15 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,16 +51,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -84,8 +73,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.SmileTheme
-import kotlin.math.PI
-import kotlin.math.sin
 
 private const val CREATOR_PORTFOLIO_URL = "https://ismailmohammad-15.vercel.app/"
 private const val CREATOR_PORTFOLIO_LABEL = "ismailmohammad-15.vercel.app"
@@ -729,13 +716,6 @@ fun CreditsScreen(
                                         .height(170.dp)
                                         .clip(RoundedCornerShape(18.dp)),
                                 )
-                            } else {
-                                AnimatedThankYouHeartsFallback(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(170.dp)
-                                        .clip(RoundedCornerShape(18.dp)),
-                                )
                             }
                             Text(
                                 text = "Thank You for Using Smilesleep",
@@ -875,57 +855,6 @@ private fun HighlightTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 16.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AnimatedThankYouHeartsFallback(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "thank_you_hearts")
-    val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse",
-    )
-    val floatPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-        label = "float",
-    )
-    Canvas(modifier = modifier) {
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x33FB7185), Color(0x18EC4899), Color.Transparent),
-                center = Offset(size.width / 2f, size.height / 2f),
-                radius = size.minDimension * 0.65f,
-            ),
-        )
-        fun drawHeart(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
-            val path = Path().apply {
-                moveTo(cx, cy + radius * 0.9f)
-                cubicTo(cx - radius * 1.4f, cy + radius * 0.1f, cx - radius * 1.1f, cy - radius * 1.05f, cx, cy - radius * 0.35f)
-                cubicTo(cx + radius * 1.1f, cy - radius * 1.05f, cx + radius * 1.4f, cy + radius * 0.1f, cx, cy + radius * 0.9f)
-                close()
-            }
-            drawPath(path, color = color, alpha = alpha)
-        }
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        drawHeart(cx, cy, size.minDimension * 0.24f * pulse, Color(0xFFF43F5E), 0.94f)
-        for (i in 0..5) {
-            val progress = (floatPhase + i * 0.18f) % 1f
-            val hx = cx + sin((progress * 2f + i) * PI.toFloat()) * (size.width * 0.24f) + ((i - 2.5f) * 26f)
-            val hy = size.height * (0.85f - progress * 0.7f)
-            val r = (10f + (i % 3) * 4f)
-            drawHeart(
-                hx,
-                hy,
-                r,
-                if (i % 2 == 0) Color(0xFFFB7185) else Color(0xFFF472B6),
-                alpha = (1f - progress) * 0.85f,
             )
         }
     }

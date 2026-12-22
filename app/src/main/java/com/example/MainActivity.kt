@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.DisposableEffect
@@ -107,6 +105,7 @@ import com.example.data.firebase.GoogleAuthHelper
 import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.components.FriendMemoryDuelOverlay
 import com.example.ui.components.SmilesleepNavButton
+import com.example.ui.components.TopFloatingNoticeOverlay
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AuthScreen
@@ -298,6 +297,7 @@ private fun SmilesleepMainApp(
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val presets by vm.mixPresets.collectAsStateWithLifecycle()
     val alarms by vm.alarms.collectAsStateWithLifecycle()
+    val callReminders by vm.callReminders.collectAsStateWithLifecycle()
     val sleepLogs by vm.sleepLogs.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val unreadNotifCount by vm.unreadNotificationsCount.collectAsStateWithLifecycle()
@@ -368,6 +368,7 @@ private fun SmilesleepMainApp(
     val allSafetyReports by vm.arenaSafetyReports.collectAsStateWithLifecycle()
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
+    val arenaBlockedUsers by vm.arenaBlockedUsers.collectAsStateWithLifecycle()
     val myCircleMember = remember(circleMembers, currentUser?.uid) {
         val uid = currentUser?.uid ?: return@remember null
         circleMembers.firstOrNull { it.userId == uid }
@@ -477,7 +478,8 @@ private fun SmilesleepMainApp(
         (localFavs + exploreFavs).toSet()
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    var activeNoticeMessage by remember { mutableStateOf<String?>(null) }
+    var activeNoticeKey by remember { mutableIntStateOf(0) }
 
     // Refresh permissions & volume every time user returns from system settings
     DisposableEffect(lifecycleOwner) {
@@ -491,16 +493,18 @@ private fun SmilesleepMainApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Snackbar feedback
+    // Floating top swipeable notice feedback (renders cleanly above all dialogs & popups)
     LaunchedEffect(snackbarMsg) {
         snackbarMsg?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+            activeNoticeMessage = msg
+            activeNoticeKey++
             vm.clearSnackbar()
         }
     }
     LaunchedEffect(playback.errorMessage) {
         playback.errorMessage?.let { err ->
-            snackbarHostState.showSnackbar(err)
+            activeNoticeMessage = err
+            activeNoticeKey++
             vm.clearPlaybackError()
         }
     }
@@ -579,7 +583,6 @@ private fun SmilesleepMainApp(
                     WindowInsets.safeDrawing
                 },
                 containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!useRail && !inArenaConversation) {
                         Column {
@@ -858,6 +861,7 @@ private fun SmilesleepMainApp(
                                 onSendVoice = vm::sendArenaVoiceMessage,
                                 onSendSticker = vm::sendArenaStickerMessage,
                                 onTypingChanged = vm::updateArenaTyping,
+                                blockedUsers = arenaBlockedUsers,
                                 onBlockUser = vm::blockArenaUser,
                                 onUnblockUser = vm::unblockArenaUser,
                                 onReportTarget = { targetUid, targetName, chatId, messageId, messageExcerpt, reason, details ->
@@ -975,6 +979,7 @@ private fun SmilesleepMainApp(
 
                             AppDestination.ALARMS -> AlarmsScreen(
                                 alarms = alarms,
+                                callReminders = callReminders,
                                 exactAlarmGranted = permissions.exactAlarmGranted,
                                 notificationsGranted = permissions.notificationsGranted,
                                 availableRingtones = ringtones,
@@ -984,12 +989,21 @@ private fun SmilesleepMainApp(
                                         "Free plan allows up to 2 wake-up alarms. Watch 5 ads to unlock Smilesleep Pro for multi-alarm support!",
                                     )
                                 },
+                                onOpenCallSubscription = {
+                                    vm.triggerSubscriptionPrompt(
+                                        "Free plan allows up to 2 Call Reminders. Unlock Smilesleep Pro for unlimited Call Reminders!",
+                                    )
+                                },
                                 onRequestExactAlarm = requestExactAlarm,
                                 onRequestNotifications = requestNotifications,
                                 onSaveAlarm = vm::saveAlarm,
                                 onToggleAlarm = vm::toggleAlarmEnabled,
                                 onDeleteAlarm = vm::deleteAlarm,
                                 onTestAlarm = vm::testAlarmRingNow,
+                                onSaveCallReminder = vm::saveCallReminder,
+                                onToggleCallReminder = vm::toggleCallReminderEnabled,
+                                onDeleteCallReminder = vm::deleteCallReminder,
+                                onTestCallReminder = vm::testCallReminderNow,
                                 onOpenSleepTimerSheet = { showTimerSheet = true },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                             )
@@ -1593,6 +1607,12 @@ private fun SmilesleepMainApp(
                 onDismiss = vm::dismissCelebration,
             )
         }
+
+        TopFloatingNoticeOverlay(
+            noticeKey = activeNoticeKey,
+            message = activeNoticeMessage,
+            onDismiss = { activeNoticeMessage = null },
+        )
     }
 }
 

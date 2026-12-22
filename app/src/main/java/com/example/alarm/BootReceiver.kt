@@ -24,6 +24,9 @@ class BootReceiver : BroadcastReceiver() {
                     repo?.getEnabledAlarms()?.forEach { alarm ->
                         AlarmScheduler.scheduleAlarm(context, alarm)
                     }
+                    repo?.getEnabledCallReminders()?.forEach { reminder ->
+                        AlarmScheduler.scheduleCallReminder(context, reminder)
+                    }
                     repo?.getActiveAiTasks()?.forEach { task ->
                         AiTaskScheduler.scheduleTask(context, task)
                     }

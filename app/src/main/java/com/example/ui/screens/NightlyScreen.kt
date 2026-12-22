@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -180,29 +181,28 @@ fun NightlyFeedContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(132.dp),
+                    .heightIn(min = 152.dp),
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
                         painter = painterResource(id = R.drawable.img_journal_hero),
                         contentDescription = "Nightly journal banner",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.matchParentSize(),
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .matchParentSize()
                             .background(
                                 Brush.horizontalGradient(
-                                    colors = listOf(Color(0xD00F172A), Color(0x661E3A8A), Color.Transparent),
+                                    colors = listOf(Color(0xD90F172A), Color(0x881E3A8A), Color(0x220F172A)),
                                 ),
                             ),
                     )
                     Column(
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(20.dp)
-                            .fillMaxWidth(0.84f),
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .fillMaxWidth(0.92f),
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -227,11 +227,11 @@ fun NightlyFeedContent(
                             ),
                             color = Color.White,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = "Short calming reads to share & unwind before bed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f),
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                            color = Color.White.copy(alpha = 0.92f),
                         )
                     }
                 }
@@ -390,8 +390,8 @@ fun NightlyFeedContent(
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 78.dp)
-                    .size(48.dp)
+                    .padding(end = 16.dp, bottom = 14.dp)
+                    .size(52.dp)
                     .testTag("write_story_fab"),
             ) {
                 Box(contentAlignment = Alignment.Center) {

@@ -77,6 +77,8 @@ data class ArenaProfileDoc(
     val bestNightMinutes: Int = 0,
     val guardianLevel: Int = 1,
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
+    val suspended: Boolean = false,
+    val suspendReason: String = "",
     val lastSeenMs: Long = 0L,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -108,6 +110,8 @@ data class ArenaProfileDoc(
         bestNightMinutes = bestNightMinutes.coerceAtLeast(0),
         guardianLevel = guardianLevel.coerceIn(1, 100),
         dreamGameUpgrades = dreamGameUpgrades,
+        suspended = suspended,
+        suspendReason = suspendReason,
         lastSeenMs = lastSeenMs,
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAt = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
@@ -400,6 +404,8 @@ class FirestoreArenaRepository(context: Context) {
             bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
             guardianLevel = (getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100),
             dreamGameUpgrades = intMap("dreamGameUpgrades"),
+            suspended = getBoolean("suspended") == true,
+            suspendReason = getString("suspendReason").orEmpty(),
             lastSeenMs = getLong("lastSeenMs") ?: now,
             createdAt = tsMillis("createdAt", now),
             updatedAt = tsMillis("updatedAt", now),
@@ -1140,6 +1146,43 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to delete Arena event."))
+    }
+
+    suspend fun deleteArenaEventAndRoom(eventId: String, chatId: String): Result<Unit> = try {
+        requireUid()
+        if (eventId.isNotBlank()) {
+            runCatching { db.collection(COLLECTION_EVENTS).document(eventId).delete().await() }
+        }
+        val targetChatId = chatId.ifBlank { if (eventId.isNotBlank()) eventChatIdFor(eventId) else "" }
+        if (targetChatId.isNotBlank()) {
+            deleteChatMessagesAndRoom(targetChatId)
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete event and chat room."))
+    }
+
+    suspend fun deleteArenaConversation(chatId: String): Result<Unit> = try {
+        requireUid()
+        deleteChatMessagesAndRoom(chatId)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete conversation."))
+    }
+
+    private suspend fun deleteChatMessagesAndRoom(chatId: String) {
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val msgsSnap = roomRef.collection(SUBCOLLECTION_MESSAGES).limit(200).get().await()
+        if (!msgsSnap.isEmpty) {
+            val batch = db.batch()
+            msgsSnap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+        roomRef.delete().await()
     }
 
     // --- Admin Home Page Dynamic Banners ---
@@ -1986,6 +2029,24 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Failed to dismiss report."))
     }
 
+    suspend fun suspendArenaUser(targetUid: String, reason: String): Result<Unit> = try {
+        requireUid()
+        val cleanReason = reason.trim().take(280).ifBlank { "Community guideline violation." }
+        db.collection(COLLECTION_PROFILES).document(targetUid).update(
+            mapOf(
+                "suspended" to true,
+                "suspendReason" to cleanReason,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        runCatching { db.collection(COLLECTION_DIRECTORY).document(targetUid).delete().await() }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to suspend account."))
+    }
+
     // --- Event Group Chats ---
 
     suspend fun joinOrCreateEventChatRoom(event: ArenaEventBanner): Result<ArenaChatRoom> = try {
@@ -2293,6 +2354,16 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Unable to decline duel."))
+    }
+
+    suspend fun cancelFriendMemoryDuel(duelId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_FRIEND_DUELS).document(duelId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to cancel duel."))
     }
 
     suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int): Result<Unit> = try {

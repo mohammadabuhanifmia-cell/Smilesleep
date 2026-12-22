@@ -205,9 +205,12 @@ fun ChatArenaScreen(
     isAdminUser: Boolean = false,
     activeEventRoom: ArenaChatRoom? = null,
     onEndEvent: (String) -> Unit = {},
+    onDeleteEndedEvent: (eventId: String, chatId: String) -> Unit = { _, _ -> },
+    onDeleteConversation: (String) -> Unit = {},
     friendDuels: List<com.example.data.FriendMemoryDuel> = emptyList(),
     onInviteFriendDuel: (chatId: String, guestUid: String, guestName: String) -> Unit = { _, _, _ -> },
     onOpenFriendDuel: (String) -> Unit = {},
+    onCancelFriendDuel: (com.example.data.FriendMemoryDuel) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -222,6 +225,8 @@ fun ChatArenaScreen(
     var inspectPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
     var activeChatPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
     var isChatPeerLoading by remember { mutableStateOf(false) }
+    var dmToDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var eventRoomToDeleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
     LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
@@ -292,13 +297,20 @@ fun ChatArenaScreen(
             activeEventRoom = currentEventRoom,
             isAdminUser = isAdminUser,
             onEndEvent = onEndEvent,
-            activeDuel = friendDuels.firstOrNull {
-                it.chatId == activeChatId && (it.status == "invited" || it.status == "playing")
+            onDeleteEndedEvent = onDeleteEndedEvent,
+            onDeleteConversation = onDeleteConversation,
+            onUnblockUser = onUnblockUser,
+            activeDuel = friendDuels.firstOrNull { duel ->
+                val otherUid = if (duel.hostUid == myUid) duel.guestUid else duel.hostUid
+                duel.chatId == activeChatId &&
+                    (duel.status == "invited" || duel.status == "playing") &&
+                    otherUid !in blockedUsers.keys
             },
             onInviteFriendDuel = { peerUid, peerName ->
                 onInviteFriendDuel(activeChatId, peerUid, peerName)
             },
             onOpenFriendDuel = onOpenFriendDuel,
+            onCancelFriendDuel = onCancelFriendDuel,
             onOpenSwitchRegion = { showRegionPickerDialog = true },
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
@@ -828,6 +840,24 @@ fun ChatArenaScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
+                                            if (room.eventEnded && (isAdminUser || room.eventAdminUid == myUid)) {
+                                                IconButton(
+                                                    onClick = {
+                                                        eventRoomToDeleteConfirm = Triple(
+                                                            room.eventId.orEmpty(),
+                                                            room.id,
+                                                            room.title,
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("arena_list_delete_event_${room.id}"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Delete ended event",
+                                                        tint = Color(0xFFDC2626),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -963,12 +993,31 @@ fun ChatArenaScreen(
                                                     modifier = Modifier.weight(1f),
                                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                                 ) {
-                                                    ArenaNameplateBanner(
-                                                        displayName = label,
-                                                        nameplateUrl = nameplateUrl,
-                                                        isPro = isPeerPro,
-                                                        compact = true,
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        ArenaNameplateBanner(
+                                                            displayName = label,
+                                                            nameplateUrl = nameplateUrl,
+                                                            isPro = isPeerPro,
+                                                            compact = true,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (peerUid != null && peerUid in blockedUsers) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = Color(0xFFDC2626).copy(alpha = 0.14f),
+                                                            ) {
+                                                                Text(
+                                                                    text = "Blocked",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                    color = Color(0xFFDC2626),
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                     Text(
                                                         text = room.lastMessageText.ifBlank { "Open conversation" },
                                                         style = MaterialTheme.typography.bodySmall,
@@ -977,11 +1026,24 @@ fun ChatArenaScreen(
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
-                                                Text(
-                                                    text = timeStr,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        text = timeStr,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { dmToDeleteConfirm = room.id to label },
+                                                    modifier = Modifier.testTag("arena_list_delete_dm_${room.id}"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Delete conversation",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1470,6 +1532,46 @@ fun ChatArenaScreen(
             },
             onCopyFeedback = onShowMessage,
             onDismiss = { inspectPeerProfile = null },
+        )
+    }
+
+    dmToDeleteConfirm?.let { (targetChatId, targetLabel) ->
+        AlertDialog(
+            onDismissRequest = { dmToDeleteConfirm = null },
+            title = { Text("Delete Conversation?") },
+            text = { Text("Delete your chat conversation with $targetLabel? This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        dmToDeleteConfirm = null
+                        onDeleteConversation(targetChatId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) { Text("Delete", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { dmToDeleteConfirm = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    eventRoomToDeleteConfirm?.let { (evtId, targetChatId, evtTitle) ->
+        AlertDialog(
+            onDismissRequest = { eventRoomToDeleteConfirm = null },
+            title = { Text("Delete Ended Event?") },
+            text = { Text("Permanently remove \"$evtTitle\" and all its messages?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        eventRoomToDeleteConfirm = null
+                        onDeleteEndedEvent(evtId, targetChatId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) { Text("Delete Forever", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { eventRoomToDeleteConfirm = null }) { Text("Cancel") }
+            },
         )
     }
 
@@ -2381,6 +2483,17 @@ private fun ArenaPeerProfileDialog(
                 }
             }
         }
+    }
+
+    if (showReportDialog) {
+        ArenaReportDialog(
+            targetName = peer.displayName,
+            onSubmit = { reason, details ->
+                showReportDialog = false
+                onReportUser(reason, details)
+            },
+            onDismiss = { showReportDialog = false },
+        )
     }
 }
 

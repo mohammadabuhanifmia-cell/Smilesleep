@@ -42,7 +42,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -93,7 +96,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.ARENA_REACTIONS
 import com.example.data.ARENA_REPORT_REASONS
 import com.example.data.ArenaAnnouncement
@@ -169,9 +179,13 @@ fun ArenaConversationScreen(
     activeEventRoom: com.example.data.ArenaChatRoom? = null,
     isAdminUser: Boolean = false,
     onEndEvent: (String) -> Unit = {},
+    onDeleteEndedEvent: (eventId: String, chatId: String) -> Unit = { _, _ -> },
+    onDeleteConversation: (String) -> Unit = {},
+    onUnblockUser: (String) -> Unit = {},
     activeDuel: FriendMemoryDuel? = null,
     onInviteFriendDuel: (peerUid: String, peerName: String) -> Unit = { _, _ -> },
     onOpenFriendDuel: (String) -> Unit = {},
+    onCancelFriendDuel: (FriendMemoryDuel) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -197,6 +211,8 @@ fun ArenaConversationScreen(
     var showLoungeSheet by remember { mutableStateOf(false) }
     var showEventMembersSheet by remember { mutableStateOf(false) }
     var showEndEventConfirm by remember { mutableStateOf(false) }
+    var showDeleteEventConfirm by remember { mutableStateOf(false) }
+    var showDeleteChatConfirm by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showDuelInviteConfirm by remember { mutableStateOf(false) }
 
@@ -215,6 +231,13 @@ fun ArenaConversationScreen(
     val isEventChat = activeEventRoom != null || com.example.data.isEventChatId(chatId)
     val isEventEnded = isEventChat && activeEventRoom?.eventEnded == true
     val canEndEvent = isEventChat && !isEventEnded && (isAdminUser || activeEventRoom?.eventAdminUid == myUid)
+    val canDeleteEvent = isEventChat && isEventEnded && (isAdminUser || activeEventRoom?.eventAdminUid == myUid)
+    val isPrivateDm = !isGlobal && !isEventChat
+    val dmPeerUid = remember(peerProfile, chatId, myUid, isPrivateDm) {
+        if (!isPrivateDm) null
+        else peerProfile?.userId ?: chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }
+    }
+    val isPeerBlocked = dmPeerUid != null && dmPeerUid in blockedUids
     val loungeCountryInfo = remember(activeLoungeCountryCode) {
         SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
     }
@@ -441,6 +464,28 @@ fun ArenaConversationScreen(
                             softWrap = false,
                         )
                     }
+                } else if (canDeleteEvent) {
+                    IconButton(
+                        onClick = { showDeleteEventConfirm = true },
+                        modifier = Modifier.testTag("arena_delete_event_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete event",
+                            tint = Color(0xFFDC2626),
+                        )
+                    }
+                } else if (isPrivateDm) {
+                    IconButton(
+                        onClick = { showDeleteChatConfirm = true },
+                        modifier = Modifier.testTag("arena_delete_dm_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete conversation",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 IconButton(
@@ -466,6 +511,130 @@ fun ArenaConversationScreen(
                         contentDescription = "Chat wallpaper",
                         tint = primary,
                     )
+                }
+            }
+        }
+
+        // Luxury Event Banner right inside Event Group Chat
+        if (isEventChat) {
+            val evtMemberCount = activeEventRoom?.memberUids?.size ?: 1
+            val evtCoverUrl = activeEventRoom?.eventImageUrl
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isEventEnded) Color(0xFFDC2626).copy(alpha = 0.35f) else Color(0xFFD97706).copy(alpha = 0.45f),
+                ),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .height(112.dp)
+                    .clickable { showEventMembersSheet = true }
+                    .testTag("arena_luxury_event_banner"),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!evtCoverUrl.isNullOrBlank() && evtCoverUrl.startsWith("https://")) {
+                        AsyncImage(
+                            model = evtCoverUrl,
+                            contentDescription = roomTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_arena_hero),
+                            contentDescription = roomTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xE60B1120),
+                                        Color(0xB80F172A),
+                                        Color(0x4D1E293B),
+                                    ),
+                                ),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .fillMaxWidth(0.76f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isEventEnded) Color(0xFFDC2626) else Color(0xFFD97706),
+                            ) {
+                                Text(
+                                    text = if (isEventEnded) "ENDED" else "LIVE EVENT",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.6.sp,
+                                    ),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.18f),
+                            ) {
+                                Text(
+                                    text = "$evtMemberCount members",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = activeEventRoom?.title?.ifBlank { roomTitle } ?: roomTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (isEventEnded) {
+                                "This community event has concluded."
+                            } else {
+                                "Community Lounge • Tap to view members"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (canDeleteEvent) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFDC2626),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 12.dp)
+                                .clickable { showDeleteEventConfirm = true },
+                        ) {
+                            Text(
+                                text = "Delete",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -524,6 +693,16 @@ fun ArenaConversationScreen(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onCancelFriendDuel(activeDuel) },
+                        modifier = Modifier.testTag("arena_cancel_duel_banner_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel duel invite",
+                            tint = Color(0xFFDC2626),
                         )
                     }
                 }
@@ -838,7 +1017,77 @@ fun ArenaConversationScreen(
             )
         }
 
-        // Composer Pill OR Live Voice Recorder Bar OR Locked Event Ended Banner
+        // Inline @mention autocomplete strip for Regional & Global Lounges
+        val mentionToken = remember(inputText, isGlobal) {
+            if (!isGlobal) null
+            else Regex("(?:^|\\s)@([a-zA-Z0-9_]*)$").find(inputText)?.groupValues?.getOrNull(1)
+        }
+        val mentionSuggestions = remember(mentionToken, arenaDirectory, myUid) {
+            if (mentionToken == null) emptyList()
+            else {
+                val q = mentionToken.lowercase()
+                val members = arenaDirectory
+                    .filter { it.userId != myUid }
+                    .filter {
+                        q.isEmpty() ||
+                            it.handle.lowercase().contains(q) ||
+                            it.displayName.lowercase().contains(q)
+                    }
+                    .take(5)
+                buildList {
+                    if (q.isEmpty() || "all".startsWith(q)) {
+                        add("@all" to "Notify everyone (1x/day)")
+                    }
+                    members.forEach { m ->
+                        add("@${m.handle}" to m.displayName)
+                    }
+                }
+            }
+        }
+        if (isGlobal && mentionSuggestions.isNotEmpty() && !isEventEnded && !isPeerBlocked) {
+            Surface(
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    mentionSuggestions.forEach { (tag, subtitle) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    inputText = inputText.replace(
+                                        Regex("@([a-zA-Z0-9_]*)$"),
+                                        "$tag ",
+                                    )
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = primary,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Composer Pill OR Live Voice Recorder Bar OR Locked Event Ended / Blocked Banner
         if (isEventEnded) {
             Surface(
                 color = Color(0xFFDC2626).copy(alpha = 0.1f),
@@ -855,6 +1104,45 @@ fun ArenaConversationScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
+            }
+        } else if (isPeerBlocked && dmPeerUid != null) {
+            Surface(
+                color = Color(0xFFDC2626).copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.28f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("arena_blocked_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = null,
+                        tint = Color(0xFFDC2626),
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "You blocked this user.",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { onUnblockUser(dmPeerUid) },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary),
+                        modifier = Modifier.height(40.dp).testTag("arena_unblock_banner_button"),
+                    ) {
+                        Text("Unblock", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
             }
         } else if (isRecordingVoice) {
             VoiceNoteRecorderBar(
@@ -938,23 +1226,23 @@ fun ArenaConversationScreen(
                                         .testTag("arena_message_input"),
                                 )
                             }
-                            // WhatsApp-style + menu beside microphone/send for Play With Friend & Challenges
-                            Box {
-                                IconButton(
-                                    onClick = { showAttachMenu = true },
-                                    modifier = Modifier.testTag("arena_attach_options_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddCircleOutline,
-                                        contentDescription = "More chat options",
-                                        tint = primary,
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showAttachMenu,
-                                    onDismissRequest = { showAttachMenu = false },
-                                ) {
-                                    if (!isGlobal && !isEventChat && peerProfile != null) {
+                            // WhatsApp-style + menu beside microphone/send (ONLY Play Memory Duel in 1-on-1 DMs)
+                            if (isPrivateDm && peerProfile != null) {
+                                Box {
+                                    IconButton(
+                                        onClick = { showAttachMenu = true },
+                                        modifier = Modifier.testTag("arena_attach_options_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AddCircleOutline,
+                                            contentDescription = "Play game with friend",
+                                            tint = primary,
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showAttachMenu,
+                                        onDismissRequest = { showAttachMenu = false },
+                                    ) {
                                         DropdownMenuItem(
                                             text = { Text("Play Memory Duel", fontWeight = FontWeight.SemiBold) },
                                             leadingIcon = {
@@ -967,16 +1255,6 @@ fun ArenaConversationScreen(
                                             modifier = Modifier.testTag("arena_option_play_duel"),
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text("Send Sleep Challenge") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = smile.amberIcon)
-                                        },
-                                        onClick = {
-                                            showAttachMenu = false
-                                            onSendChallenge("Lights Out Early", "+25 XP")
-                                        },
-                                    )
                                 }
                             }
                         }
@@ -1129,6 +1407,54 @@ fun ArenaConversationScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEndEventConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showDeleteEventConfirm && activeEventRoom != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteEventConfirm = false },
+            title = { Text("Delete Ended Event?") },
+            text = {
+                Text("Permanently remove \"${activeEventRoom.title}\" and all its event chat messages? This cannot be undone.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteEventConfirm = false
+                        onDeleteEndedEvent(activeEventRoom.eventId.orEmpty(), activeEventRoom.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) {
+                    Text("Delete Forever", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteEventConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showDeleteChatConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteChatConfirm = false },
+            title = { Text("Delete Conversation?") },
+            text = {
+                Text("Delete this private conversation and its messages? This action cannot be undone.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteChatConfirm = false
+                        onDeleteConversation(chatId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) {
+                    Text("Delete Chat", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteChatConfirm = false }) { Text("Cancel") }
             },
         )
     }
@@ -1496,8 +1822,35 @@ private fun ArenaMessageBubble(
                         modifier = Modifier.size(124.dp),
                     )
                 } else {
+                    val annotatedText = remember(message.text, primary) {
+                        buildAnnotatedString {
+                            val mentionRegex = Regex("@[a-zA-Z0-9_]+")
+                            var cursor = 0
+                            mentionRegex.findAll(message.text).forEach { match ->
+                                if (match.range.first > cursor) {
+                                    append(message.text.substring(cursor, match.range.first))
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        color = if (match.value.equals("@all", ignoreCase = true)) {
+                                            Color(0xFFD97706)
+                                        } else {
+                                            primary
+                                        },
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                ) {
+                                    append(match.value)
+                                }
+                                cursor = match.range.last + 1
+                            }
+                            if (cursor < message.text.length) {
+                                append(message.text.substring(cursor))
+                            }
+                        }
+                    }
                     Text(
-                        text = message.text,
+                        text = annotatedText,
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
                         color = MaterialTheme.colorScheme.onSurface,
                     )

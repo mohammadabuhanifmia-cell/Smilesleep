@@ -58,6 +58,7 @@ import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
 import com.example.data.LoopMode
 import com.example.data.XpHistoryEntry
+import com.example.data.eventChatIdFor
 import com.example.data.MONTH_MILLIS
 import com.example.data.MixPresetEntity
 import com.example.data.MusicRecommendation
@@ -3453,6 +3454,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun maybeNotifyIncomingArenaRoom(myUid: String, room: ArenaChatRoom) {
         if (room.lastMessageId.isBlank() || room.lastMessageText.isBlank()) return
         if (room.lastMessageSenderUid == myUid || room.lastMessageSenderUid.isBlank()) return
+        if (room.lastMessageSenderUid in _arenaBlockedUsers.value.keys) return
         if (_activeArenaChatId.value == room.id) return
         // Ignore stale pre-install messages older than 24h on initial load
         if (System.currentTimeMillis() - room.lastMessageAtMs > 86_400_000L) return
@@ -3478,12 +3480,25 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             ?: peerProfile?.displayName
             ?: room.lastMessageSenderName.ifBlank { "Smilesleep Friend" }
         val avatar = contact?.avatarBase64 ?: peerProfile?.avatarBase64
-        val myName = _arenaProfile.value?.displayName ?: Firebase.auth.currentUser?.displayName ?: "You"
+        val myProfileNow = _arenaProfile.value
+        val myName = myProfileNow?.displayName ?: Firebase.auth.currentUser?.displayName ?: "You"
+        val myHandleLower = myProfileNow?.handle?.lowercase().orEmpty()
+        val msgLower = room.lastMessageText.lowercase()
+        val isMentioned = room.isGlobal && (
+            Regex("@all\\b").containsMatchIn(msgLower) ||
+                (myHandleLower.isNotBlank() && msgLower.contains("@$myHandleLower")) ||
+                (myName.isNotBlank() && msgLower.contains("@${myName.lowercase().substringBefore(' ')}"))
+            )
+        val notifRoomTitle = when {
+            isMentioned -> "Mentioned in ${room.title.ifBlank { "Sleep Arena Lounge" }}"
+            room.isGlobal -> room.title.ifBlank { "Sleep Arena Lounge" }
+            else -> senderLabel
+        }
 
         ArenaNotificationHelper.showIncomingMessageNotification(
             context = app,
             chatId = room.id,
-            roomTitle = if (room.isGlobal) "Sleep Arena Lounge" else senderLabel,
+            roomTitle = notifRoomTitle,
             senderName = senderLabel,
             senderAvatarBase64 = avatar,
             messageText = room.lastMessageText,
@@ -4010,6 +4025,53 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun adminSuspendArenaUser(
+        targetUid: String,
+        targetName: String,
+        reason: String,
+        reportId: String? = null,
+    ) {
+        if (targetUid.isBlank()) return
+        viewModelScope.launch {
+            repo.suspendArenaUser(targetUid, reason)
+                .onSuccess {
+                    if (!reportId.isNullOrBlank()) {
+                        repo.deleteArenaSafetyReport(reportId)
+                    }
+                    showMessage("Account suspended: $targetName")
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not suspend account") }
+        }
+    }
+
+    fun deleteArenaConversation(chatId: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repo.deleteArenaConversation(chatId)
+                .onSuccess {
+                    if (_activeArenaChatId.value == chatId) {
+                        closeActiveArenaChat()
+                    }
+                    showMessage("Conversation deleted")
+                    onDone?.invoke()
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete conversation") }
+        }
+    }
+
+    fun deleteEndedArenaEvent(eventId: String, chatId: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repo.deleteArenaEventAndRoom(eventId, chatId)
+                .onSuccess {
+                    if (_activeArenaChatId.value == chatId) {
+                        closeActiveArenaChat()
+                    }
+                    showMessage("Event permanently deleted")
+                    onDone?.invoke()
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete event") }
+        }
+    }
+
     fun sendArenaMessage(
         text: String,
         replyTo: ArenaMessage? = null,
@@ -4029,6 +4091,24 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val isChallenge = !challengeTitle.isNullOrBlank()
         val cleanText = text.trim()
         if (cleanText.isEmpty() && !isChallenge) return
+
+        val isGlobalLounge = isRegionalLoungeChatId(chatId)
+        if (!isGlobalLounge && !isEventChatId(chatId)) {
+            val peerUid = _activeArenaMemberUids.value.firstOrNull { it != myProfile.userId }
+            if (peerUid != null && peerUid in _arenaBlockedUsers.value.keys) {
+                showMessage("You blocked this user. Unblock them to send messages.")
+                return
+            }
+        }
+        if (isGlobalLounge && Regex("@all\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleanText)) {
+            val todayKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date())
+            if (preferences.value.lastMentionAllDay == todayKey) {
+                showMessage("You can only use @all once per day in lounges.")
+                return
+            }
+            viewModelScope.launch { repo.setLastMentionAllDay(todayKey) }
+        }
 
         val msgId = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val members = if (isRegionalLoungeChatId(chatId)) {
@@ -4189,8 +4269,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun adminDeleteArenaEvent(event: ArenaEventBanner) {
         viewModelScope.launch {
-            repo.deleteArenaEvent(event.id)
-                .onSuccess { showMessage("Deleted event \"${event.title}\"") }
+            repo.deleteArenaEventAndRoom(event.id, eventChatIdFor(event.id))
+                .onSuccess { showMessage("Deleted event \"${event.title}\" and its chat room") }
                 .onFailure { err -> showMessage(err.message ?: "Delete failed") }
         }
     }
@@ -4477,6 +4557,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun inviteFriendToDuel(chatId: String, guestUid: String, guestName: String) {
         val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
         if (guestUid.isBlank() || guestUid == myUid) return
+        if (guestUid in _arenaBlockedUsers.value.keys) {
+            showMessage("Unblock $guestName before inviting them to play.")
+            return
+        }
         val myName = _arenaProfile.value?.displayName ?: Firebase.auth.currentUser?.displayName ?: "Friend"
         viewModelScope.launch {
             repo.createFriendMemoryDuel(
@@ -4486,12 +4570,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 guestName = guestName,
             ).onSuccess { duel ->
                 _activeFriendDuelId.value = duel.id
-                sendArenaMessage(
-                    text = "I challenged you to a Live Memory Duel! Tap the banner above to confirm & play.",
-                    challengeTitle = "Live Memory Duel",
-                    challengeReward = "+45 Coins",
-                )
-                showMessage("Invite sent to $guestName! Waiting for them to join.")
+                showMessage("Invite sent to $guestName! Waiting for them to accept.")
             }.onFailure { err ->
                 showMessage(err.message ?: "Could not send game invite.")
             }
@@ -4517,6 +4596,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun declineFriendDuel(duel: FriendMemoryDuel) {
         viewModelScope.launch {
             repo.declineFriendMemoryDuel(duel.id)
+            if (_activeFriendDuelId.value == duel.id) _activeFriendDuelId.value = null
+        }
+    }
+
+    fun cancelFriendDuel(duel: FriendMemoryDuel) {
+        viewModelScope.launch {
+            repo.cancelFriendMemoryDuel(duel.id)
+                .onSuccess {
+                    if (_activeFriendDuelId.value == duel.id) _activeFriendDuelId.value = null
+                    showMessage("Duel canceled")
+                }
+                .onFailure { err -> showMessage(err.message ?: "Could not cancel duel") }
         }
     }
 

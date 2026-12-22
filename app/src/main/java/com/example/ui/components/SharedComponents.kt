@@ -249,6 +249,7 @@ fun SmilesleepTopBar(
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
+    onBrandLogoClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -275,7 +276,7 @@ fun SmilesleepTopBar(
             Surface(
                 modifier = Modifier
                     .size(42.dp)
-                    .clickable { menuExpanded = true }
+                    .clickable { onBrandLogoClick?.invoke() }
                     .testTag("top_logo_button"),
                 shape = CircleShape,
                 color = Color.White,

@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
@@ -152,11 +155,33 @@ jobs:
             gradle :app:assembleDebug --stacktrace --no-daemon
           fi
 
-      - name: Upload APK artifact
+      - name: Prepare raw APK file
+        id: apk
+        run: |
+          SRC_APK="${{ steps.prep.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk"
+          OUT_NAME="Smilesleep-v1.0.${{ github.run_number }}.apk"
+          cp "$SRC_APK" "$OUT_NAME"
+          echo "apk_path=$OUT_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag_name=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_NAME"
+
+      - name: Publish raw APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag_name }}
+          name: Smilesleep ${{ steps.apk.outputs.tag_name }}
+          body: |
+            Direct **raw APK** download for Android — tap the `.apk` asset below to download and install directly without unzipping!
+          files: ${{ steps.apk.outputs.apk_path }}
+          make_latest: true
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload APK artifact (backup)
         uses: actions/upload-artifact@v4
         with:
           name: Smilesleep-debug-apk
-          path: ${{ steps.prep.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
-

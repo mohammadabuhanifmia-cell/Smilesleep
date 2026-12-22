@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,9 +60,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
@@ -199,6 +213,31 @@ fun HomeScreen(
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
+    var easterEggTrigger by remember { mutableIntStateOf(0) }
+    var showEasterEgg by remember { mutableStateOf(false) }
+    val shakeX = remember { Animatable(0f) }
+
+    LaunchedEffect(easterEggTrigger) {
+        if (easterEggTrigger > 0) {
+            showEasterEgg = true
+            shakeX.snapTo(0f)
+            shakeX.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 520
+                    -16f at 65
+                    16f at 130
+                    -12f at 200
+                    12f at 270
+                    -8f at 340
+                    8f at 410
+                    0f at 520
+                },
+            )
+            delay(3100L)
+            showEasterEgg = false
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -209,7 +248,8 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp),
+                .widthIn(max = 600.dp)
+                .graphicsLayer { translationX = shakeX.value },
             contentPadding = PaddingValues(bottom = 110.dp),
         ) {
             item {
@@ -235,6 +275,7 @@ fun HomeScreen(
                     openNavMenuTrigger = openNavMenuTrigger,
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
                     onOpenNavDrawer = onOpenNavDrawer,
+                    onBrandLogoClick = { easterEggTrigger++ },
                 )
             }
 
@@ -877,6 +918,41 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Waterfall from top + fire flames from bottom Easter Egg overlay (non-blocking)
+        AnimatedVisibility(
+            visible = showEasterEgg,
+            enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { -it / 2 },
+            exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            AsyncImage(
+                model = R.drawable.anim_waterfall,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp)
+                    .graphicsLayer { alpha = 0.88f },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showEasterEgg,
+            enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            AsyncImage(
+                model = R.drawable.anim_fire_flames,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .graphicsLayer { alpha = 0.9f },
+            )
         }
     }
 }

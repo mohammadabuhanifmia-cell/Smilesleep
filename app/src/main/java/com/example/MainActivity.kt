@@ -83,6 +83,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -363,6 +365,7 @@ private fun SmilesleepMainApp(
     val dreamGuardStats by vm.dreamGuardStats.collectAsStateWithLifecycle()
     val followingUids by vm.followingUids.collectAsStateWithLifecycle()
     val activeEventRoom by vm.activeEventRoom.collectAsStateWithLifecycle()
+    val allSafetyReports by vm.arenaSafetyReports.collectAsStateWithLifecycle()
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
     val myCircleMember = remember(circleMembers, currentUser?.uid) {
@@ -831,9 +834,12 @@ private fun SmilesleepMainApp(
                                 activeEventRoom = activeEventRoom,
                                 isAdminUser = isAdminUser,
                                 onEndEvent = vm::endArenaEventChat,
+                                onDeleteEndedEvent = { evtId, cid -> vm.deleteEndedArenaEvent(evtId, cid) },
+                                onDeleteConversation = { cid -> vm.deleteArenaConversation(cid) },
                                 friendDuels = friendDuels,
                                 onInviteFriendDuel = vm::inviteFriendToDuel,
                                 onOpenFriendDuel = vm::openFriendDuel,
+                                onCancelFriendDuel = vm::cancelFriendDuel,
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                                 onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
@@ -1328,9 +1334,46 @@ private fun SmilesleepMainApp(
                     myUid = myUidForDuel,
                     onAcceptInvite = { vm.acceptFriendDuel(activeDuelObj) },
                     onDeclineInvite = { vm.declineFriendDuel(activeDuelObj) },
+                    onCancelDuel = { vm.cancelFriendDuel(activeDuelObj) },
                     onFlipCard = { idx -> vm.flipFriendDuelCard(activeDuelObj, idx) },
                     onResolvePair = { vm.resolveFriendDuelPair(activeDuelObj) },
                     onDismiss = { vm.closeFriendDuel() },
+                )
+            }
+
+            // Enforced Account Suspension Notice + Auto Sign-Out
+            var suspendedNoticeReason by remember { mutableStateOf<String?>(null) }
+            val suspendedProfile = arenaProfile?.takeIf { it.suspended && currentUser != null }
+            LaunchedEffect(suspendedProfile?.userId, suspendedProfile?.suspendReason) {
+                if (suspendedProfile != null) {
+                    suspendedNoticeReason = suspendedProfile.suspendReason
+                    GoogleAuthHelper.signOut(context) {
+                        vm.detachCloudListeners()
+                        vm.closePlayer()
+                    }
+                }
+            }
+            if (suspendedNoticeReason != null) {
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text("Account Suspended", fontWeight = FontWeight.Bold, color = Color(0xFFDC2626)) },
+                    text = {
+                        Text(
+                            buildString {
+                                append("Your Smilesleep community account has been suspended and signed out.")
+                                if (!suspendedNoticeReason.isNullOrBlank()) {
+                                    append("\n\nReason: $suspendedNoticeReason")
+                                }
+                            },
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { suspendedNoticeReason = null },
+                        ) {
+                            Text("OK")
+                        }
+                    },
                 )
             }
 
@@ -1371,6 +1414,7 @@ private fun SmilesleepMainApp(
                     cloudStories = cloudStories,
                     allRecommendations = allRecommendations,
                     allBugReports = allBugReports,
+                    allSafetyReports = allSafetyReports,
                     allCreditOrders = allCreditOrders,
                     arenaEvents = arenaEvents,
                     arenaCosmetics = arenaCosmetics,
@@ -1396,6 +1440,10 @@ private fun SmilesleepMainApp(
                     onDeleteRecommendation = vm::adminDeleteRecommendation,
                     onReviewBugReport = { report, status -> vm.adminReviewBugReport(report, status) },
                     onDeleteBugReport = vm::adminDeleteBugReport,
+                    onDismissSafetyReport = { rpt -> vm.adminDeleteSafetyReport(rpt.id) },
+                    onSuspendReportedUser = { uid, name, reason, rptId ->
+                        vm.adminSuspendArenaUser(uid, name, reason, rptId)
+                    },
                     onApproveCreditOrder = { order -> vm.adminApproveCreditOrder(order) },
                     onDeclineCreditOrder = { order -> vm.adminDeclineCreditOrder(order) },
                     onDeleteCreditOrder = vm::adminDeleteCreditOrder,

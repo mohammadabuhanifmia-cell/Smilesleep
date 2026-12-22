@@ -134,6 +134,7 @@ fun FriendMemoryDuelOverlay(
     myUid: String,
     onAcceptInvite: () -> Unit,
     onDeclineInvite: () -> Unit,
+    onCancelDuel: () -> Unit = onDeclineInvite,
     onFlipCard: (Int) -> Unit,
     onResolvePair: () -> Unit,
     onDismiss: () -> Unit,
@@ -259,11 +260,29 @@ fun FriendMemoryDuelOverlay(
                                             ) { Text("Play Live", fontWeight = FontWeight.Bold) }
                                         }
                                     } else {
-                                        OutlinedButton(
-                                            onClick = onDismiss,
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier.height(48.dp),
-                                        ) { Text("Back to Chat") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onCancelDuel()
+                                                    onDismiss()
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.55f)),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("friend_duel_cancel_btn"),
+                                            ) { Text("Cancel & Close", maxLines = 1, softWrap = false) }
+                                            Button(
+                                                onClick = onDismiss,
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.weight(1f).height(48.dp),
+                                            ) { Text("Wait in Chat", maxLines = 1, softWrap = false) }
+                                        }
                                     }
                                 }
                             }
@@ -410,6 +429,22 @@ fun FriendMemoryDuelOverlay(
                                     }
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                onCancelDuel()
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                            border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("friend_duel_leave_btn"),
+                        ) {
+                            Text("Cancel & Close Duel", fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(8.dp))
                     }

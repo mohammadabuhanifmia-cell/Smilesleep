@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.theme.SmileTheme
 
@@ -676,6 +677,51 @@ fun CreditsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Warm Thank-You GIF Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(1.2.dp, primary.copy(alpha = 0.24f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("credits_thank_you_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AsyncImage(
+                                model = R.drawable.anim_thank_you_hearts,
+                                contentDescription = "Thank you animated hearts",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(170.dp)
+                                    .clip(RoundedCornerShape(18.dp)),
+                            )
+                            Text(
+                                text = "Thank You for Using Smilesleep",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "Wishing you deeply peaceful nights, gentle mornings, and calm hearts every single day.",
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }

@@ -759,6 +759,8 @@ data class ArenaUserProfile(
     val bestNightMinutes: Int = 0,
     val guardianLevel: Int = 1,
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
+    val suspended: Boolean = false,
+    val suspendReason: String = "",
     val lastSeenMs: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

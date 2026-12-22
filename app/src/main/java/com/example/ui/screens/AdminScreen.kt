@@ -104,6 +104,7 @@ import com.example.data.AiStoryDraft
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
+import com.example.data.ArenaSafetyReport
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.CreditTopUpOrder
@@ -140,6 +141,7 @@ fun AdminScreen(
     cloudStories: List<SleepStory>,
     allRecommendations: List<MusicRecommendation> = emptyList(),
     allBugReports: List<BugReport> = emptyList(),
+    allSafetyReports: List<ArenaSafetyReport> = emptyList(),
     allCreditOrders: List<CreditTopUpOrder> = emptyList(),
     arenaEvents: List<ArenaEventBanner> = emptyList(),
     arenaCosmetics: List<ArenaCosmeticItem> = emptyList(),
@@ -162,6 +164,8 @@ fun AdminScreen(
     onDeleteRecommendation: (MusicRecommendation) -> Unit = {},
     onReviewBugReport: (BugReport, String) -> Unit = { _, _ -> },
     onDeleteBugReport: (BugReport) -> Unit = {},
+    onDismissSafetyReport: (ArenaSafetyReport) -> Unit = {},
+    onSuspendReportedUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit = { _, _, _, _ -> },
     onApproveCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeclineCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
@@ -184,6 +188,7 @@ fun AdminScreen(
     val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
     val pendingBugCount = remember(allBugReports) { allBugReports.count { it.status == "pending" } }
     val pendingOrderCount = remember(allCreditOrders) { allCreditOrders.count { it.status == "pending" } }
+    val safetyReportCount = allSafetyReports.size
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -331,7 +336,7 @@ fun AdminScreen(
                     }
                 }
 
-                // Horizontally scrollable 10-tab section bar (zero wrapping/truncation)
+                // Horizontally scrollable section bar (zero wrapping/truncation)
                 val tabs = listOf(
                     "Overview",
                     "Home",
@@ -340,6 +345,7 @@ fun AdminScreen(
                     if (pendingReqCount > 0) "Requests ($pendingReqCount)" else "Requests",
                     if (pendingBugCount > 0) "Bugs ($pendingBugCount)" else "Bugs",
                     if (pendingOrderCount > 0) "Orders ($pendingOrderCount)" else "Orders",
+                    if (safetyReportCount > 0) "Reports ($safetyReportCount)" else "Reports",
                     "Arena",
                     "Cosmetics",
                     "Manage",
@@ -385,7 +391,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 2 },
                         onGoNightly = { activeSection = 3 },
-                        onGoManage = { activeSection = 9 },
+                        onGoManage = { activeSection = 10 },
                     )
 
                     1 -> AdminHomeBannersSection(
@@ -433,21 +439,27 @@ fun AdminScreen(
                         onDelete = onDeleteCreditOrder,
                     )
 
-                    7 -> AdminArenaEventsSection(
+                    7 -> AdminSafetyReportsSection(
+                        reports = allSafetyReports,
+                        onDismissReport = onDismissSafetyReport,
+                        onSuspendUser = onSuspendReportedUser,
+                    )
+
+                    8 -> AdminArenaEventsSection(
                         events = arenaEvents,
                         onPublish = onPublishArenaEvent,
                         onAiDraftEvent = onAiDraftEvent,
                         onDelete = onDeleteArenaEvent,
                     )
 
-                    8 -> AdminArenaCosmeticsSection(
+                    9 -> AdminArenaCosmeticsSection(
                         cosmetics = arenaCosmetics,
                         onPublish = onPublishArenaCosmetic,
                         onUpdate = onUpdateArenaCosmetic,
                         onDelete = onDeleteArenaCosmetic,
                     )
 
-                    9 -> AdminManageSection(
+                    10 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -3647,6 +3659,194 @@ private fun AdminHomeBannersSection(
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
+
+@Composable
+private fun AdminSafetyReportsSection(
+    reports: List<ArenaSafetyReport>,
+    onDismissReport: (ArenaSafetyReport) -> Unit,
+    onSuspendUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    var reportToSuspend by remember { mutableStateOf<ArenaSafetyReport?>(null) }
+    var suspendReasonText by remember { mutableStateOf("") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column {
+                Text(
+                    text = "Community Safety Reports",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Review user reports from Chat Arena and suspend accounts violating guidelines.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (reports.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "No safety reports right now",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "When users report inappropriate behavior or messages in Chat Arena, they will appear here for review.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(reports, key = { it.id }) { report ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_safety_report_${report.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFDC2626).copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = report.reason,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFDC2626),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                text = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+                                    .format(java.util.Date(report.createdAtMs)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "Reported User: ${report.targetName}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "Reported by: ${report.reporterName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (report.messageExcerpt.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = smile.mutedPill.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "\"${report.messageExcerpt}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                        if (report.details.isNotBlank()) {
+                            Text(
+                                text = "Details: ${report.details}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onDismissReport(report) },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Text("Dismiss", maxLines = 1, softWrap = false)
+                            }
+                            Button(
+                                onClick = {
+                                    suspendReasonText = "${report.reason}: ${report.details}".trim().trimEnd(':')
+                                    reportToSuspend = report
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                modifier = Modifier.weight(1.25f).height(48.dp),
+                            ) {
+                                Text("Suspend User", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    reportToSuspend?.let { rpt ->
+        AlertDialog(
+            onDismissRequest = { reportToSuspend = null },
+            title = { Text("Suspend ${rpt.targetName}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This will remove ${rpt.targetName} from the community directory and immediately sign them out with a suspension notice.")
+                    OutlinedTextField(
+                        value = suspendReasonText,
+                        onValueChange = { suspendReasonText = it.take(280) },
+                        label = { Text("Reason shown to user") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSuspendUser(rpt.targetUid, rpt.targetName, suspendReasonText, rpt.id)
+                        reportToSuspend = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                ) {
+                    Text("Suspend Account", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reportToSuspend = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
 
 
 

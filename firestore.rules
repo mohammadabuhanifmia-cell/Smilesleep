@@ -550,6 +550,7 @@ service cloud.firestore {
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
+          'suspended', 'suspendReason',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
@@ -581,6 +582,8 @@ service cloud.firestore {
         && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
         && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
         && (!('dreamGameUpgrades' in d) || (d.dreamGameUpgrades is map && d.dreamGameUpgrades.size() <= 20))
+        && (!('suspended' in d) || d.suspended is bool)
+        && (!('suspendReason' in d) || (d.suspendReason is string && d.suspendReason.size() <= 300))
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -696,11 +699,17 @@ service cloud.firestore {
         && isValidArenaProfile(incoming())
         && incoming().createdAt <= request.time
         && incoming().updatedAt <= request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
-        && isValidArenaProfile(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt <= request.time;
+      allow update: if (
+          isOwner(userId)
+          && isValidId(userId)
+          && isValidArenaProfile(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt <= request.time
+        ) || (
+          isAdmin()
+          && isValidId(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['suspended', 'suspendReason', 'updatedAt'])
+        );
       allow delete: if isOwner(userId) || isAdmin();
     }
 
@@ -883,7 +892,9 @@ service cloud.firestore {
           (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2)
         )
         && incoming().updatedAt <= request.time;
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (
+        isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && request.auth.uid in existing().memberUids
+      );
 
       match /messages/{messageId} {
         allow get, list: if isSignedIn() && (
@@ -926,7 +937,9 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isAdmin();
+        allow delete: if isAdmin() || (
+          isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && request.auth.uid in existing().memberUids
+        );
       }
     }
 
@@ -1011,7 +1024,9 @@ service cloud.firestore {
         && incoming().memberUids == existing().memberUids
         && incoming().shapes == existing().shapes
         && incoming().status in ['invited', 'playing', 'finished', 'declined'];
-      allow delete: if isAdmin() || (isSignedIn() && existing().hostUid == request.auth.uid);
+      allow delete: if isAdmin() || (
+        isSignedIn() && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+      );
     }
   }
 }

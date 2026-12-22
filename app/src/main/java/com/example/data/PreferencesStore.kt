@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "smilesleep_prefs")
 
 data class UserPreferences(
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val defaultTimerMinutes: Int = 45,
     val defaultFadeOutSeconds: Int = 60,
     val loopMode: LoopMode = LoopMode.ONE,
@@ -72,6 +72,7 @@ data class UserPreferences(
     val dreamGuardJson: String = "",
     val notificationsBaselineMs: Long = 0L,
     val seenNotifKeys: Set<String> = emptySet(),
+    val lastMentionAllDay: String = "",
 ) {
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
@@ -143,13 +144,14 @@ class PreferencesStore(private val context: Context) {
         val DREAM_GUARD_JSON = stringPreferencesKey("dream_guard_stats_json")
         val NOTIF_BASELINE_MS = longPreferencesKey("notif_baseline_ms")
         val SEEN_NOTIF_KEYS = stringPreferencesKey("seen_notif_keys")
+        val LAST_MENTION_ALL_DAY = stringPreferencesKey("last_mention_all_day")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
             themeMode = runCatching {
-                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name)
-            }.getOrDefault(ThemeMode.LIGHT),
+                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
+            }.getOrDefault(ThemeMode.SYSTEM),
             defaultTimerMinutes = prefs[Keys.DEFAULT_TIMER_MIN] ?: 45,
             defaultFadeOutSeconds = prefs[Keys.DEFAULT_FADE_SEC] ?: 60,
             loopMode = runCatching {
@@ -247,6 +249,7 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
+            lastMentionAllDay = prefs[Keys.LAST_MENTION_ALL_DAY] ?: "",
         )
     }
 
@@ -566,6 +569,10 @@ class PreferencesStore(private val context: Context) {
             current.addAll(keys.filter { it.isNotBlank() })
             prefs[Keys.SEEN_NOTIF_KEYS] = current.toList().takeLast(300).joinToString(",")
         }
+    }
+
+    suspend fun setLastMentionAllDay(dayKey: String) {
+        context.dataStore.edit { it[Keys.LAST_MENTION_ALL_DAY] = dayKey.trim() }
     }
 
     suspend fun clearEntitlementForLogout() {

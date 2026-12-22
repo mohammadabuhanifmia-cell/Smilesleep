@@ -582,6 +582,10 @@ class SmilesleepRepository(
         coverImageUrl: String?,
     ) = cloudArena.publishArenaEvent(title, subtitle, category, rewardLabel, coverImageUrl)
     suspend fun deleteArenaEvent(eventId: String) = cloudArena.deleteArenaEvent(eventId)
+    suspend fun deleteArenaEventAndRoom(eventId: String, chatId: String) =
+        cloudArena.deleteArenaEventAndRoom(eventId, chatId)
+    suspend fun deleteArenaConversation(chatId: String) =
+        cloudArena.deleteArenaConversation(chatId)
 
     fun observeArenaDirectory() = cloudArena.observeArenaDirectory()
     suspend fun upsertArenaDirectory(
@@ -682,6 +686,10 @@ class SmilesleepRepository(
 
     fun observeArenaSafetyReports() = cloudArena.observeSafetyReports()
     suspend fun deleteArenaSafetyReport(reportId: String) = cloudArena.deleteSafetyReport(reportId)
+    suspend fun suspendArenaUser(targetUid: String, reason: String) =
+        cloudArena.suspendArenaUser(targetUid, reason)
+    suspend fun setLastMentionAllDay(dayKey: String) =
+        preferencesStore.setLastMentionAllDay(dayKey)
 
     // --- Event Group Chats & Shared Dream Quiz Sets ---
     suspend fun joinOrCreateEventChatRoom(event: ArenaEventBanner) = cloudArena.joinOrCreateEventChatRoom(event)
@@ -704,6 +712,7 @@ class SmilesleepRepository(
     suspend fun acceptFriendMemoryDuel(duelId: String, startingUid: String) =
         cloudArena.acceptFriendMemoryDuel(duelId, startingUid)
     suspend fun declineFriendMemoryDuel(duelId: String) = cloudArena.declineFriendMemoryDuel(duelId)
+    suspend fun cancelFriendMemoryDuel(duelId: String) = cloudArena.cancelFriendMemoryDuel(duelId)
     suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int) = cloudArena.flipFriendDuelCard(duel, index)
     suspend fun resolveFriendDuelPair(duel: FriendMemoryDuel) = cloudArena.resolveFriendDuelPair(duel)
 }

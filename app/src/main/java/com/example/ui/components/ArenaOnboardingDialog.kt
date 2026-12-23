@@ -101,6 +101,8 @@ fun ArenaProfileSetupDialog(
     xpHistory: List<XpHistoryEntry> = emptyList(),
     todaySleepMinutes: Int = 0,
     avgSleepMinutes: Int = 0,
+    followersCount: Int = 0,
+    followingCount: Int = 0,
     onOpenSubscription: () -> Unit,
     onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
     onSaveProfile: (
@@ -296,6 +298,41 @@ fun ArenaProfileSetupDialog(
                                     maxLines = 1,
                                     softWrap = false,
                                 )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "Followers" to "$followersCount",
+                                "Following" to "$followingCount",
+                            ).forEach { (label, value) ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = smile.blueSoft.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.16f)),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = primary,
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

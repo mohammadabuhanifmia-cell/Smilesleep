@@ -579,7 +579,7 @@ class FirestoreArenaRepository(context: Context) {
             .firstOrNull()
         val msg = when (fs?.code) {
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "Access denied or handle already taken. Check your profile fields and try again."
+                "$fallback (permission denied — please sign in again or refresh)."
             FirebaseFirestoreException.Code.UNAVAILABLE ->
                 "Offline right now — changes will sync automatically when internet returns."
             else -> error.localizedMessage ?: fallback
@@ -825,14 +825,20 @@ class FirestoreArenaRepository(context: Context) {
         val safeEffectId = profileEffectId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
         val safeEffectUrl = profileEffectUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
 
-        // Check handle ownership before overwriting
+        // Check handle & phone ownership before batch write
         val handleRef = db.collection(COLLECTION_HANDLES).document(cleanHandle)
         val handleSnap = handleRef.get().await()
         if (handleSnap.exists() && handleSnap.getString("userId") != uid) {
             throw IllegalArgumentException("@$cleanHandle is already claimed by another sleeper. Pick another @username.")
         }
 
-        // Preserve existing createdAt & clean old handle/phone indexes if changed
+        val phoneRef = db.collection(COLLECTION_PHONES).document(phoneNorm)
+        val phoneSnap = phoneRef.get().await()
+        if (phoneSnap.exists() && phoneSnap.getString("userId") != uid) {
+            throw IllegalArgumentException("This phone number is already linked to another Arena account.")
+        }
+
+        // Preserve existing createdAt & clean old handle/phone indexes if owned by this user
         val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
         val existingSnap = profileRef.get().await()
         val oldHandle = existingSnap.getString("handle")
@@ -850,15 +856,22 @@ class FirestoreArenaRepository(context: Context) {
         val existingTodaySleep = (existingSnap.getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
         val existingAvgSleep = (existingSnap.getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
 
+        val oldHandleRef = oldHandle?.takeIf { it.isNotBlank() && it != cleanHandle }?.let {
+            val r = db.collection(COLLECTION_HANDLES).document(it)
+            val s = r.get().await()
+            if (s.exists() && s.getString("userId") == uid) r else null
+        }
+        val oldPhoneRef = oldPhone?.takeIf { it.isNotBlank() && it != phoneNorm }?.let {
+            val r = db.collection(COLLECTION_PHONES).document(it)
+            val s = r.get().await()
+            if (s.exists() && s.getString("userId") == uid) r else null
+        }
+
         val nowMs = System.currentTimeMillis()
         val batch = db.batch()
 
-        if (!oldHandle.isNullOrBlank() && oldHandle != cleanHandle) {
-            batch.delete(db.collection(COLLECTION_HANDLES).document(oldHandle))
-        }
-        if (!oldPhone.isNullOrBlank() && oldPhone != phoneNorm) {
-            batch.delete(db.collection(COLLECTION_PHONES).document(oldPhone))
-        }
+        oldHandleRef?.let { batch.delete(it) }
+        oldPhoneRef?.let { batch.delete(it) }
 
         batch.set(
             handleRef,
@@ -1219,13 +1232,18 @@ class FirestoreArenaRepository(context: Context) {
 
     private suspend fun deleteChatMessagesAndRoom(chatId: String) {
         val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
-        val msgsSnap = roomRef.collection(SUBCOLLECTION_MESSAGES).limit(200).get().await()
-        if (!msgsSnap.isEmpty) {
+        while (true) {
+            val msgsSnap = roomRef.collection(SUBCOLLECTION_MESSAGES).limit(200).get().await()
+            if (msgsSnap.isEmpty) break
             val batch = db.batch()
             msgsSnap.documents.forEach { batch.delete(it.reference) }
             batch.commit().await()
+            if (msgsSnap.size() < 200) break
         }
-        roomRef.delete().await()
+        val roomSnap = roomRef.get().await()
+        if (roomSnap.exists()) {
+            roomRef.delete().await()
+        }
     }
 
     // --- Admin Home Page Dynamic Banners ---

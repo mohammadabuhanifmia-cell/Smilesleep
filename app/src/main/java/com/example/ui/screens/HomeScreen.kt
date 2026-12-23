@@ -13,9 +13,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1055,81 +1059,151 @@ private fun SleepGratitudeQuotesBannerCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
     val dayIndex = remember {
         ((System.currentTimeMillis() / 86_400_000L) % SLEEP_GRATITUDE_QUOTES.size).toInt().coerceAtLeast(0)
     }
     var quoteIndex by remember { mutableIntStateOf(dayIndex) }
     val current = SLEEP_GRATITUDE_QUOTES[quoteIndex % SLEEP_GRATITUDE_QUOTES.size]
 
+    val bgGradient = if (smile.isNight) {
+        listOf(
+            Color(0xFF1A2540),
+            Color(0xFF1F2B4A),
+            Color(0xFF162038),
+        )
+    } else {
+        listOf(
+            Color(0xFFF0F6FF),
+            Color(0xFFF5F1FF),
+            Color(0xFFFFF8F0),
+        )
+    }
+    val borderColor = if (smile.isNight) smile.divider else primary.copy(alpha = 0.16f)
+    val quoteTextColor = MaterialTheme.colorScheme.onSurface
+    val authorTextColor = primary
+    val chipBg = if (smile.isNight) primary.copy(alpha = 0.22f) else primary.copy(alpha = 0.11f)
+    val chipText = primary
+    val controlBg = if (smile.isNight) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.85f)
+    val controlBorder = if (smile.isNight) smile.divider else primary.copy(alpha = 0.14f)
+    val moonColor = if (smile.isNight) Color(0xFFFDE68A).copy(alpha = 0.28f) else primary.copy(alpha = 0.14f)
+    val cloudColor = if (smile.isNight) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.72f)
+    val starColor = if (smile.isNight) Color(0xFFFDE68A).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.28f)
+
     Surface(
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        shadowElevation = 3.dp,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = if (smile.isNight) 2.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_quotes_card"),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = R.drawable.img_quotes_hero),
-                contentDescription = "Sleep and gratitude quotes banner",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xBD09162B),
-                                Color(0xD90E213F),
-                                Color(0xEB071022),
-                            ),
-                        ),
-                    ),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(colors = bgGradient)),
+        ) {
+            // Soft illustrated Canvas sky backdrop (crescent moon, twinkling dots, gentle clouds)
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Soft decorative cloud hills at the bottom right
+                drawCircle(
+                    color = cloudColor,
+                    radius = h * 0.42f,
+                    center = Offset(w * 0.86f, h * 0.98f),
+                )
+                drawCircle(
+                    color = cloudColor,
+                    radius = h * 0.30f,
+                    center = Offset(w * 0.72f, h * 1.02f),
+                )
+                drawCircle(
+                    color = cloudColor,
+                    radius = h * 0.26f,
+                    center = Offset(w * 0.98f, h * 0.86f),
+                )
+
+                // Soft crescent moon upper right
+                val moonRadius = (h * 0.20f).coerceIn(22f, 44f)
+                val moonCenter = Offset(w - moonRadius * 1.75f, moonRadius * 1.45f)
+                drawCircle(
+                    color = moonColor,
+                    radius = moonRadius,
+                    center = moonCenter,
+                )
+                drawCircle(
+                    color = bgGradient[1],
+                    radius = moonRadius * 0.80f,
+                    center = Offset(moonCenter.x + moonRadius * 0.36f, moonCenter.y - moonRadius * 0.22f),
+                )
+
+                // Subtle stars
+                val starPoints = listOf(
+                    Offset(w * 0.68f, h * 0.18f) to 4.5f,
+                    Offset(w * 0.78f, h * 0.36f) to 3.2f,
+                    Offset(w * 0.61f, h * 0.28f) to 2.6f,
+                    Offset(w * 0.90f, h * 0.44f) to 3.6f,
+                    Offset(w * 0.14f, h * 0.80f) to 2.5f,
+                )
+                starPoints.forEach { (pt, r) ->
+                    drawCircle(color = starColor, radius = r, center = pt)
+                }
+
+                // Gentle horizon accent arc
+                drawArc(
+                    color = primary.copy(alpha = if (smile.isNight) 0.12f else 0.06f),
+                    startAngle = 190f,
+                    sweepAngle = 160f,
+                    useCenter = false,
+                    topLeft = Offset(-w * 0.15f, h * 0.68f),
+                    size = Size(w * 1.3f, h * 0.9f),
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = chipBg,
+                        border = BorderStroke(1.dp, chipText.copy(alpha = 0.18f)),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.18f),
-                        ) {
-                            Text(
-                                text = current.category,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.7.sp,
-                                ),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
                         Text(
-                            text = "${(quoteIndex % SLEEP_GRATITUDE_QUOTES.size) + 1}/${SLEEP_GRATITUDE_QUOTES.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            text = current.category,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp,
+                            ),
+                            color = chipText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.FormatQuote,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = chipBg,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.FormatQuote,
+                                contentDescription = null,
+                                tint = chipText,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 }
 
                 AnimatedContent(
@@ -1143,14 +1217,14 @@ private fun SleepGratitudeQuotesBannerCard(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontStyle = FontStyle.Italic,
-                                lineHeight = 23.sp,
+                                lineHeight = 24.sp,
                             ),
-                            color = Color.White,
+                            color = quoteTextColor,
                         )
                         Text(
                             text = "— ${item.author}",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF93C5FD),
+                            color = authorTextColor,
                         )
                     }
                 }
@@ -1166,7 +1240,8 @@ private fun SleepGratitudeQuotesBannerCard(
                                 quoteIndex = (quoteIndex - 1 + SLEEP_GRATITUDE_QUOTES.size) % SLEEP_GRATITUDE_QUOTES.size
                             },
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.16f),
+                            color = controlBg,
+                            border = BorderStroke(1.dp, controlBorder),
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("quotes_prev_button"),
@@ -1175,7 +1250,7 @@ private fun SleepGratitudeQuotesBannerCard(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = "Previous quote",
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -1184,7 +1259,8 @@ private fun SleepGratitudeQuotesBannerCard(
                                 quoteIndex = (quoteIndex + 1) % SLEEP_GRATITUDE_QUOTES.size
                             },
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.16f),
+                            color = controlBg,
+                            border = BorderStroke(1.dp, controlBorder),
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("quotes_next_button"),
@@ -1193,7 +1269,7 @@ private fun SleepGratitudeQuotesBannerCard(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = "Next quote",
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -1217,7 +1293,8 @@ private fun SleepGratitudeQuotesBannerCard(
                             }
                         },
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.20f),
+                        color = primary.copy(alpha = if (smile.isNight) 0.24f else 0.12f),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.24f)),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("quotes_share_button"),
@@ -1230,13 +1307,13 @@ private fun SleepGratitudeQuotesBannerCard(
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = "Share quote",
-                                tint = Color.White,
+                                tint = primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = "Share",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = primary,
                             )
                         }
                     }

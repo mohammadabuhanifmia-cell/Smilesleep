@@ -143,7 +143,7 @@ object SleepActivityMonitor {
                     title = title,
                     body = body,
                     type = "BEDTIME",
-                    targetScreen = NotificationTarget.HOME.name,
+                    targetScreen = NotificationTarget.SLEEP_ANALYTICS.name,
                 ),
             )
             ReminderScheduler.postSystemNotification(
@@ -151,7 +151,7 @@ object SleepActivityMonitor {
                 notificationId = NOTIF_ID_LOW_SLEEP,
                 title = title,
                 body = body,
-                target = NotificationTarget.HOME,
+                target = NotificationTarget.SLEEP_ANALYTICS,
             )
         }
     }

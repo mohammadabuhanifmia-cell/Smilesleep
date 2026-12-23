@@ -20,15 +20,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,25 +62,55 @@ import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.theme.SmileTheme
 
 @Composable
-fun DreamGuardUpgradesTab(
+fun DreamGuardShopTab(
     stats: DreamGuardStats,
-    onUpgradeDefense: (defenseId: String, cost: Int) -> Unit,
     onBuyPowerUp: (kind: String, cost: Int) -> Unit,
     onLevelUpGuardian: (cost: Int) -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     val guardianCost = upgradeCostFor(65, stats.guardianLevel - 1)
-    val lanternCost = upgradeCostFor(25, stats.moonLanternLv - 1)
-    val shieldCost = upgradeCostFor(35, stats.rainShieldLv)
-    val chimeCost = upgradeCostFor(45, stats.lullabyChimeLv)
-    val blanketCost = upgradeCostFor(40, stats.warmBlanketLv)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Shop Header Strip
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = smile.amberSoft.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingBag,
+                        contentDescription = null,
+                        tint = smile.amberIcon,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Power-Up Shop",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Spend Dream Coins on boosts for Mind Quiz & Monster Duels.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
         // Guardian Level-Up Card
         item {
             Surface(
@@ -115,7 +145,7 @@ fun DreamGuardUpgradesTab(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${guardianRankTitle(stats.guardianLevel)} • +HP & +Tap power",
+                            text = "${guardianRankTitle(stats.guardianLevel)} • Prestige rank badge",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -135,7 +165,7 @@ fun DreamGuardUpgradesTab(
 
         item {
             Text(
-                text = "AUTO-DEFENSES",
+                text = "GAME POWER-UPS",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp),
@@ -143,99 +173,78 @@ fun DreamGuardUpgradesTab(
         }
 
         item {
-            UpgradeCard(
-                title = "Moon Lantern",
-                subtitle = "Orbiting beam strikes closest monster",
-                level = stats.moonLanternLv,
-                maxLevel = 10,
-                cost = lanternCost,
+            PowerUpCard(
+                title = "50/50 Oracle Hint",
+                subtitle = "Removes 2 wrong answers in Mind Quiz",
+                badge = "Mind Quiz",
+                owned = stats.hint5050Charges,
+                cost = 25,
                 coins = stats.dreamCoins,
-                icon = Icons.Rounded.LightMode,
-                accent = Color(0xFFF59E0B),
-                testTag = "dg_upgrade_lantern",
-                onBuy = { onUpgradeDefense("moonLantern", lanternCost) },
+                icon = Icons.Rounded.Lightbulb,
+                accent = Color(0xFF4F46E5),
+                testTag = "dg_buy_hint5050",
+                onBuy = { onBuyPowerUp("hint5050", 25) },
             )
         }
         item {
-            UpgradeCard(
-                title = "Rain Shield",
-                subtitle = "Protective dome absorbs incoming hits",
-                level = stats.rainShieldLv,
-                maxLevel = 10,
-                cost = shieldCost,
+            PowerUpCard(
+                title = "Sleep Shield Charm",
+                subtitle = "Blocks 1 wrong-answer hit or defeat sleep loss",
+                badge = "Both Games",
+                owned = stats.shieldCharges,
+                cost = 30,
                 coins = stats.dreamCoins,
                 icon = Icons.Rounded.Shield,
                 accent = Color(0xFF0EA5E9),
-                testTag = "dg_upgrade_shield",
-                onBuy = { onUpgradeDefense("rainShield", shieldCost) },
+                testTag = "dg_buy_shield",
+                onBuy = { onBuyPowerUp("shield", 30) },
             )
         }
         item {
-            UpgradeCard(
-                title = "Lullaby Chime",
-                subtitle = "Wave pulse slows & harms all monsters",
-                level = stats.lullabyChimeLv,
-                maxLevel = 10,
-                cost = chimeCost,
+            PowerUpCard(
+                title = "Peek Crystal",
+                subtitle = "Reveals 2 unmatched cards briefly in Monster Duels",
+                badge = "Monster Duels",
+                owned = stats.peekCharges,
+                cost = 35,
                 coins = stats.dreamCoins,
-                icon = Icons.Rounded.GraphicEq,
+                icon = Icons.Rounded.Visibility,
                 accent = Color(0xFF8B5CF6),
-                testTag = "dg_upgrade_chime",
-                onBuy = { onUpgradeDefense("lullabyChime", chimeCost) },
-            )
-        }
-        item {
-            UpgradeCard(
-                title = "Warm Blanket",
-                subtitle = "Boosts max HP & gentle sleep recovery",
-                level = stats.warmBlanketLv,
-                maxLevel = 10,
-                cost = blanketCost,
-                coins = stats.dreamCoins,
-                icon = Icons.Rounded.Bedtime,
-                accent = Color(0xFF10B981),
-                testTag = "dg_upgrade_blanket",
-                onBuy = { onUpgradeDefense("warmBlanket", blanketCost) },
-            )
-        }
-
-        item {
-            Text(
-                text = "ACTIVE POWER-UPS",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-            )
-        }
-
-        item {
-            PowerUpCard(
-                title = "Starlight Burst",
-                subtitle = "Instant golden blast damages every monster",
-                owned = stats.burstCharges,
-                cost = 30,
-                coins = stats.dreamCoins,
-                icon = Icons.Rounded.Bolt,
-                accent = Color(0xFFEAB308),
-                testTag = "dg_buy_burst",
-                onBuy = { onBuyPowerUp("burst", 30) },
+                testTag = "dg_buy_peek",
+                onBuy = { onBuyPowerUp("peek", 35) },
             )
         }
         item {
             PowerUpCard(
-                title = "Dream Freeze",
-                subtitle = "Slows time & chills monsters for 6 seconds",
-                owned = stats.freezeCharges,
-                cost = 25,
+                title = "Golden Coin Charm",
+                subtitle = "Grants +50% Dream Coins for an entire round",
+                badge = "Both Games",
+                owned = stats.coinBoostCharges,
+                cost = 40,
                 coins = stats.dreamCoins,
-                icon = Icons.Rounded.AcUnit,
-                accent = Color(0xFF38BDF8),
-                testTag = "dg_buy_freeze",
-                onBuy = { onBuyPowerUp("freeze", 25) },
+                icon = Icons.Rounded.AutoAwesome,
+                accent = Color(0xFFD97706),
+                testTag = "dg_buy_coin_boost",
+                onBuy = { onBuyPowerUp("coinBoost", 40) },
             )
         }
+
         item { Spacer(modifier = Modifier.height(20.dp)) }
     }
+}
+
+@Composable
+fun DreamGuardUpgradesTab(
+    stats: DreamGuardStats,
+    onUpgradeDefense: (defenseId: String, cost: Int) -> Unit,
+    onBuyPowerUp: (kind: String, cost: Int) -> Unit,
+    onLevelUpGuardian: (cost: Int) -> Unit,
+) {
+    DreamGuardShopTab(
+        stats = stats,
+        onBuyPowerUp = onBuyPowerUp,
+        onLevelUpGuardian = onLevelUpGuardian,
+    )
 }
 
 @Composable
@@ -317,6 +326,7 @@ private fun UpgradeCard(
 private fun PowerUpCard(
     title: String,
     subtitle: String,
+    badge: String,
     owned: Int,
     cost: Int,
     coins: Int,
@@ -339,32 +349,54 @@ private fun PowerUpCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.16f)),
+                    .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(23.dp))
+                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "$title (x$owned)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = 0.14f)) {
+                        Text(
+                            text = "x$owned",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
+                            color = accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+                    color = accent,
                 )
             }
             CoinBuyButton(
                 cost = cost,
                 enabled = coins >= cost && owned < 99,
-                label = "+1 • $cost",
+                label = "$cost",
                 testTag = testTag,
                 onClick = onBuy,
             )
@@ -668,7 +700,7 @@ fun DreamGuardResultDialog(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "Upgrades",
+                                text = "Shop",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,

@@ -154,6 +154,8 @@ fun ChatArenaScreen(
     xpHistory: List<XpHistoryEntry> = emptyList(),
     todaySleepMinutes: Int = 0,
     avgSleepMinutes: Int = 0,
+    followCountsByUid: Map<String, Pair<Int, Int>> = emptyMap(),
+    onLoadFollowCounts: ((String) -> Unit)? = null,
     isSigningIn: Boolean = false,
     activeLoungeCountryCode: String = "BD",
     activeLoungeChatId: String = "lounge_bd",
@@ -1463,6 +1465,8 @@ fun ChatArenaScreen(
             xpHistory = xpHistory,
             todaySleepMinutes = todaySleepMinutes,
             avgSleepMinutes = avgSleepMinutes,
+            followersCount = myUid?.let { followCountsByUid[it]?.first } ?: 0,
+            followingCount = myUid?.let { followCountsByUid[it]?.second } ?: 0,
             onOpenSubscription = onOpenSubscription,
             onSaveStatus = onSaveStatus,
             onSaveProfile = onSaveProfile,
@@ -1518,6 +1522,12 @@ fun ChatArenaScreen(
     }
 
     inspectPeerProfile?.let { peer ->
+        LaunchedEffect(peer.userId) {
+            if (peer.userId.isNotBlank()) {
+                onLoadFollowCounts?.invoke(peer.userId)
+            }
+        }
+        val peerFollowCounts = followCountsByUid[peer.userId]
         val savedNick = contacts.firstOrNull { it.contactUid == peer.userId }?.nickname.orEmpty()
         val isBlocked = peer.userId in blockedUsers
         ArenaPeerProfileDialog(
@@ -1526,6 +1536,8 @@ fun ChatArenaScreen(
             initialNickname = savedNick,
             isMe = peer.userId == myUid,
             isBlocked = isBlocked,
+            followersCount = peerFollowCounts?.first ?: 0,
+            followingCount = peerFollowCounts?.second ?: 0,
             onSaveNickname = { nick ->
                 onSaveContactNickname(peer, nick) { ok, _ ->
                     if (ok) inspectPeerProfile = null
@@ -2024,6 +2036,8 @@ private fun ArenaPeerProfileDialog(
     initialNickname: String,
     isMe: Boolean,
     isBlocked: Boolean = false,
+    followersCount: Int = 0,
+    followingCount: Int = 0,
     onSaveNickname: (String) -> Unit,
     onDeleteContact: (() -> Unit)?,
     onToggleBlock: () -> Unit = {},
@@ -2356,6 +2370,42 @@ private fun ArenaPeerProfileDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Real Followers & Following Counts
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "FOLLOWERS" to "$followersCount",
+                                "FOLLOWING" to "$followingCount",
+                            ).forEach { (label, value) ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = smile.mutedPill.copy(alpha = 0.78f),
+                                    border = BorderStroke(1.dp, smile.divider),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }

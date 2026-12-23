@@ -618,7 +618,75 @@ test("chat arena profiles, unique handles, private phones, and DM isolation", as
       updatedAt: new Date(Date.now() - 500),
     })
   );
+
+  // Alice creates DM room doc and deletes message + room; Carol cannot delete
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).set({
+      isGlobal: false,
+      isEvent: false,
+      title: "Alice & Bob",
+      memberUids: ["alice-1", "bob-1"],
+      lastMessageText: "Hello",
+      lastMessageSenderUid: "alice-1",
+      lastMessageSenderName: "Alice",
+      lastMessageId: "msg_1",
+      lastMessageAtMs: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    carol.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").delete()
+  );
+  await assertSucceeds(
+    bob.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").delete()
+  );
+  await assertFails(carol.collection("arena_chats").doc(dmId).delete());
+  await assertSucceeds(alice.collection("arena_chats").doc(dmId).delete());
 });
+
+test("users/following and arena_follows enforce ownership and allow signed-in count queries", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+
+  const nowMs = Date.now();
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").collection("following").doc("bob-1").set({
+      followedAt: nowMs,
+      targetName: "Bob",
+    })
+  );
+  await assertSucceeds(
+    alice.collection("arena_follows").doc("alice-1_bob-1").set({
+      followerUid: "alice-1",
+      targetUid: "bob-1",
+      targetName: "Bob",
+      followedAt: nowMs,
+    })
+  );
+  // Cannot follow self or spoof another follower
+  await assertFails(
+    alice.collection("arena_follows").doc("alice-1_alice-1").set({
+      followerUid: "alice-1",
+      targetUid: "alice-1",
+      targetName: "Alice",
+      followedAt: nowMs,
+    })
+  );
+  await assertFails(
+    bob.collection("arena_follows").doc("alice-1_bob-1").delete()
+  );
+  await assertSucceeds(
+    bob.collection("arena_follows").where("targetUid", "==", "bob-1").get()
+  );
+  await assertSucceeds(
+    alice.collection("arena_follows").doc("alice-1_bob-1").delete()
+  );
+});
+
 
 
 

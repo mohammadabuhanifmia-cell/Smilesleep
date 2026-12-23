@@ -120,6 +120,8 @@ fun ExploreScreen(
     authorsDirectory: List<com.example.data.ArenaDirectoryMember> = emptyList(),
     isSigningIn: Boolean = false,
     followingAuthorUids: Set<String> = emptySet(),
+    followCountsByUid: Map<String, Pair<Int, Int>> = emptyMap(),
+    onLoadAuthorFollowCounts: ((String) -> Unit)? = null,
     onToggleFollowAuthor: ((String) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
 ) {
@@ -215,6 +217,8 @@ fun ExploreScreen(
                     authorsDirectory = authorsDirectory,
                     isSigningIn = isSigningIn,
                     followingAuthorUids = followingAuthorUids,
+                    followCountsByUid = followCountsByUid,
+                    onLoadAuthorFollowCounts = onLoadAuthorFollowCounts,
                     onToggleFollowAuthor = onToggleFollowAuthor,
                     onSubmitStory = onSubmitUserStory,
                     onToggleLike = onToggleStoryLike,

@@ -143,6 +143,8 @@ fun NightlyFeedContent(
     authorsDirectory: List<ArenaDirectoryMember> = emptyList(),
     isSigningIn: Boolean = false,
     followingAuthorUids: Set<String> = emptySet(),
+    followCountsByUid: Map<String, Pair<Int, Int>> = emptyMap(),
+    onLoadAuthorFollowCounts: ((String) -> Unit)? = null,
     onToggleFollowAuthor: ((String) -> Unit)? = null,
     onSubmitStory: ((
         title: String,
@@ -657,9 +659,17 @@ fun NightlyFeedContent(
     }
 
     inspectingAuthor?.let { author ->
+        LaunchedEffect(author.userId) {
+            if (author.userId.isNotBlank()) {
+                onLoadAuthorFollowCounts?.invoke(author.userId)
+            }
+        }
+        val followCounts = followCountsByUid[author.userId]
         NightlyAuthorProfileDialog(
             author = author,
             storyCount = storyCountByUid[author.userId] ?: 0,
+            followersCount = followCounts?.first ?: 0,
+            followingCount = followCounts?.second ?: 0,
             isFilteredByThisAuthor = selectedAuthorUid == author.userId,
             isOwnProfile = !currentUid.isNullOrBlank() && author.userId == currentUid,
             isFollowing = author.userId in followingAuthorUids,
@@ -688,6 +698,8 @@ fun NightlyFeedContent(
 private fun NightlyAuthorProfileDialog(
     author: ArenaDirectoryMember,
     storyCount: Int,
+    followersCount: Int = 0,
+    followingCount: Int = 0,
     isFilteredByThisAuthor: Boolean,
     isOwnProfile: Boolean,
     isFollowing: Boolean,
@@ -809,6 +821,42 @@ private fun NightlyAuthorProfileDialog(
                                 color = primary,
                             )
                             Text("Avg / Day", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                // Real Followers & Following Counts
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "Followers" to "$followersCount",
+                        "Following" to "$followingCount",
+                    ).forEach { (label, value) ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = smile.mutedPill.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, smile.divider),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -1132,6 +1180,7 @@ fun NightlyReaderScreen(
     currentUid: String? = null,
     isAdmin: Boolean = false,
     authorProfile: ArenaUserProfile? = null,
+    authorFollowCounts: Pair<Int, Int>? = null,
     onLoadAuthorProfile: ((String) -> Unit)? = null,
     isFollowingAuthor: Boolean = false,
     onToggleFollow: (() -> Unit)? = null,
@@ -1335,13 +1384,17 @@ fun NightlyReaderScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (authorProfile != null && (authorProfile.todaySleepMinutes > 0 || authorProfile.avgSleepMinutes > 0)) {
+                            if (authorFollowCounts != null || (authorProfile != null && (authorProfile.todaySleepMinutes > 0 || authorProfile.avgSleepMinutes > 0))) {
                                 Text(
                                     text = buildString {
-                                        append("Today: ")
-                                        append(if (authorProfile.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(authorProfile.todaySleepMinutes) else "—")
-                                        append(" • Avg: ")
-                                        append(if (authorProfile.avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(authorProfile.avgSleepMinutes) else "—")
+                                        if (authorFollowCounts != null) {
+                                            append("${authorFollowCounts.first} followers • ${authorFollowCounts.second} following")
+                                        }
+                                        if (authorProfile != null && (authorProfile.todaySleepMinutes > 0 || authorProfile.avgSleepMinutes > 0)) {
+                                            if (isNotEmpty()) append(" • ")
+                                            append(if (authorProfile.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(authorProfile.todaySleepMinutes) else "—")
+                                            append(" today")
+                                        }
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = primary,

@@ -592,6 +592,10 @@ class PreferencesStore(private val context: Context) {
             put("warmBlanketLv", stats.warmBlanketLv.coerceIn(0, 10))
             put("burstCharges", stats.burstCharges.coerceIn(0, 99))
             put("freezeCharges", stats.freezeCharges.coerceIn(0, 99))
+            put("hint5050Charges", stats.hint5050Charges.coerceIn(0, 99))
+            put("shieldCharges", stats.shieldCharges.coerceIn(0, 99))
+            put("peekCharges", stats.peekCharges.coerceIn(0, 99))
+            put("coinBoostCharges", stats.coinBoostCharges.coerceIn(0, 99))
         }.toString()
         context.dataStore.edit { it[Keys.DREAM_GUARD_JSON] = json }
     }

@@ -193,6 +193,63 @@ fun LibraryScreen(
                 )
             }
 
+            if (tracks.isNotEmpty()) {
+                item {
+                    val deviceCount = remember(tracks) {
+                        tracks.count {
+                            it.parsedSource == TrackSourceType.LOCAL_MEDIASTORE ||
+                                it.parsedSource == TrackSourceType.IMPORTED_SAF
+                        }
+                    }
+                    val offlineCount = remember(tracks) {
+                        tracks.count {
+                            it.parsedSource == TrackSourceType.DOWNLOADED_URL ||
+                                it.parsedSource == TrackSourceType.STREAM_URL
+                        }
+                    }
+                    val favCount = remember(tracks) { tracks.count { it.isFavorite } }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            Triple("Device", deviceCount, MaterialTheme.colorScheme.primary),
+                            Triple("Offline", offlineCount, smile.successIcon),
+                            Triple("Favorites", favCount, smile.coralIcon),
+                        ).forEach { (label, count, tint) ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = tint.copy(alpha = 0.09f),
+                                border = BorderStroke(1.dp, tint.copy(alpha = 0.18f)),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = tint,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Active Download Banner
             if (downloadState.isDownloading || downloadState.error != null) {
                 item {

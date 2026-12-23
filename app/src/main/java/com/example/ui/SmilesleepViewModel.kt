@@ -417,6 +417,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _arenaSafetyReports = MutableStateFlow<List<ArenaSafetyReport>>(emptyList())
     val arenaSafetyReports: StateFlow<List<ArenaSafetyReport>> = _arenaSafetyReports.asStateFlow()
 
+    private val _followCountsByUid = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
+    val followCountsByUid: StateFlow<Map<String, Pair<Int, Int>>> = _followCountsByUid.asStateFlow()
+
     private val peerProfilesInFlight = mutableSetOf<String>()
     private val peerProfilesAttempted = mutableSetOf<String>()
     private var lastAutoSyncedDirectoryKey: String = ""
@@ -1682,6 +1685,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     _arenaProfileLoaded.value = true
                     if (profile != null) {
                         _peerProfilesCache.value = _peerProfilesCache.value + (profile.userId to profile)
+                        refreshFollowCounts(profile.userId)
                         val prefsSnap = repo.preferencesFlow.first()
                         val todaySleep = maxOf(profile.todaySleepMinutes, prefsSnap.todaySleepMinutes())
                         val avgSleep = maxOf(profile.avgSleepMinutes, prefsSnap.averageSleepMinutes())
@@ -1869,6 +1873,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaAnnouncements.value = emptyMap()
         _arenaBlockedUsers.value = emptyMap()
         _arenaSafetyReports.value = emptyList()
+        _followCountsByUid.value = emptyMap()
         peerProfilesInFlight.clear()
         peerProfilesAttempted.clear()
         lastAutoSyncedDirectoryKey = ""
@@ -2244,6 +2249,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun refreshFollowCounts(userId: String) {
+        if (userId.isBlank()) return
+        viewModelScope.launch {
+            repo.fetchFollowCounts(userId).onSuccess { counts ->
+                _followCountsByUid.value = _followCountsByUid.value + (userId to counts)
+            }
+        }
+    }
+
     fun toggleFollowAuthor(targetUid: String, targetName: String) {
         val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
@@ -2255,6 +2269,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repo.toggleFollowAuthor(targetUid, targetName, currentlyFollowing)
                 .onSuccess { nowFollowing ->
+                    val currentTarget = _followCountsByUid.value[targetUid]
+                    if (currentTarget != null) {
+                        val nextFollowers = (currentTarget.first + if (nowFollowing) 1 else -1).coerceAtLeast(0)
+                        _followCountsByUid.value = _followCountsByUid.value + (targetUid to (nextFollowers to currentTarget.second))
+                    }
+                    refreshFollowCounts(targetUid)
+                    refreshFollowCounts(uid)
                     showMessage(if (nowFollowing) "Following $targetName" else "Unfollowed $targetName")
                 }
                 .onFailure { err -> showMessage(err.message ?: "Could not update follow.") }
@@ -3611,6 +3632,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadPeerArenaProfile(userId: String, onResult: (ArenaUserProfile?) -> Unit) {
+        if (userId.isBlank()) {
+            onResult(null)
+            return
+        }
+        refreshFollowCounts(userId)
         viewModelScope.launch {
             val res = repo.getArenaProfile(userId)
             val loaded = res.getOrNull()
@@ -4048,6 +4074,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun deleteArenaConversation(chatId: String, onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
+            runCatching { repo.clearArenaOutboxForChat(chatId) }
             repo.deleteArenaConversation(chatId)
                 .onSuccess {
                     if (_activeArenaChatId.value == chatId) {
@@ -4384,6 +4411,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 warmBlanketLv = obj.optInt("warmBlanketLv", 0).coerceIn(0, 10),
                 burstCharges = obj.optInt("burstCharges", 1).coerceIn(0, 99),
                 freezeCharges = obj.optInt("freezeCharges", 1).coerceIn(0, 99),
+                hint5050Charges = obj.optInt("hint5050Charges", 2).coerceIn(0, 99),
+                shieldCharges = obj.optInt("shieldCharges", 1).coerceIn(0, 99),
+                peekCharges = obj.optInt("peekCharges", 1).coerceIn(0, 99),
+                coinBoostCharges = obj.optInt("coinBoostCharges", 0).coerceIn(0, 99),
             )
         }.getOrDefault(DreamGuardStats())
     }
@@ -4460,15 +4491,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun buyDreamGuardPowerUp(kind: String, cost: Int): Boolean {
         val cur = dreamGuardStats.value
         if (cur.dreamCoins < cost) {
-            showMessage("Need $cost Dream Coins for this power-up.")
+            showMessage("Need $cost Dream Coins for this item.")
             return false
         }
-        val next = when (kind) {
-            "burst" -> if (cur.burstCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, burstCharges = cur.burstCharges + 1) else return false
-            "freeze" -> if (cur.freezeCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, freezeCharges = cur.freezeCharges + 1) else return false
+        val (next, notice) = when (kind) {
+            "burst" -> if (cur.burstCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, burstCharges = cur.burstCharges + 1) to "Starlight Burst ready!" else return false
+            "freeze" -> if (cur.freezeCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, freezeCharges = cur.freezeCharges + 1) to "Dream Freeze ready!" else return false
+            "hint5050" -> if (cur.hint5050Charges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, hint5050Charges = cur.hint5050Charges + 1) to "50/50 Oracle Hint added to bag!" else return false
+            "shield" -> if (cur.shieldCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, shieldCharges = cur.shieldCharges + 1) to "Sleep Shield Charm added to bag!" else return false
+            "peek" -> if (cur.peekCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, peekCharges = cur.peekCharges + 1) to "Peek Crystal added to bag!" else return false
+            "coinBoost" -> if (cur.coinBoostCharges < 99) cur.copy(dreamCoins = cur.dreamCoins - cost, coinBoostCharges = cur.coinBoostCharges + 1) to "Golden Coin Charm ready (+50% Coins)!" else return false
             else -> return false
         }
-        commitDreamGuardStats(next, if (kind == "burst") "Starlight Burst ready!" else "Dream Freeze ready!")
+        commitDreamGuardStats(next, notice)
         return true
     }
 
@@ -4477,6 +4512,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val next = when (kind) {
             "burst" -> if (cur.burstCharges > 0) cur.copy(burstCharges = cur.burstCharges - 1) else return false
             "freeze" -> if (cur.freezeCharges > 0) cur.copy(freezeCharges = cur.freezeCharges - 1) else return false
+            "hint5050" -> if (cur.hint5050Charges > 0) cur.copy(hint5050Charges = cur.hint5050Charges - 1) else return false
+            "shield" -> if (cur.shieldCharges > 0) cur.copy(shieldCharges = cur.shieldCharges - 1) else return false
+            "peek" -> if (cur.peekCharges > 0) cur.copy(peekCharges = cur.peekCharges - 1) else return false
+            "coinBoost" -> if (cur.coinBoostCharges > 0) cur.copy(coinBoostCharges = cur.coinBoostCharges - 1) else return false
             else -> return false
         }
         commitDreamGuardStats(next)

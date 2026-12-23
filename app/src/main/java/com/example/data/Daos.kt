@@ -190,6 +190,9 @@ interface ArenaOutboxDao {
     @Query("DELETE FROM arena_outbox WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("DELETE FROM arena_outbox WHERE chatId = :chatId")
+    suspend fun deleteByChatId(chatId: String)
+
     @Query("DELETE FROM arena_outbox")
     suspend fun clearAll()
 }

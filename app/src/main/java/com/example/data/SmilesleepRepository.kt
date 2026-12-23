@@ -394,6 +394,8 @@ class SmilesleepRepository(
         currentlyFollowing: Boolean,
     ) = cloudExplore.toggleFollowAuthor(targetUid, targetName, currentlyFollowing)
 
+    suspend fun fetchFollowCounts(userId: String) = cloudExplore.fetchFollowCounts(userId)
+
     suspend fun fetchNotificationMeta(userId: String) = cloudExplore.fetchNotificationMeta(userId)
     suspend fun saveNotificationMeta(userId: String, baselineMs: Long, seenKeys: Set<String>) =
         cloudExplore.saveNotificationMeta(userId, baselineMs, seenKeys)
@@ -557,6 +559,7 @@ class SmilesleepRepository(
     // --- Chat Arena & Offline Message Queue ---
     suspend fun enqueueArenaOutbox(item: ArenaOutboxEntity) = db.arenaOutboxDao().insert(item)
     suspend fun removeArenaOutbox(id: String) = db.arenaOutboxDao().deleteById(id)
+    suspend fun clearArenaOutboxForChat(chatId: String) = db.arenaOutboxDao().deleteByChatId(chatId)
     suspend fun getAllArenaOutbox(): List<ArenaOutboxEntity> = db.arenaOutboxDao().getAllPendingOnce()
 
     suspend fun setArenaWallpaperId(wallpaperId: String) = preferencesStore.setArenaWallpaperId(wallpaperId)

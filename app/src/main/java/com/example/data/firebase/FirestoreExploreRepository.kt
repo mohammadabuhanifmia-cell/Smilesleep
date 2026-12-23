@@ -147,6 +147,7 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_BUG_REPORTS = "bug_reports"
         const val COLLECTION_CREDIT_ORDERS = "credit_orders"
         const val COLLECTION_USERS = "users"
+        const val COLLECTION_ARENA_FOLLOWS = "arena_follows"
         const val SUBCOLLECTION_FAVORITES = "favorites"
         const val SUBCOLLECTION_SUBSCRIPTION = "subscription"
         const val SUBCOLLECTION_FOLLOWING = "following"
@@ -778,23 +779,57 @@ class FirestoreExploreRepository(context: Context) {
     ): Result<Boolean> = try {
         val uid = requireUid()
         require(targetUid.isNotBlank() && targetUid != uid) { "Cannot follow yourself." }
-        val ref = db.collection(COLLECTION_USERS)
+        val userFollowRef = db.collection(COLLECTION_USERS)
             .document(uid)
             .collection(SUBCOLLECTION_FOLLOWING)
             .document(targetUid)
+        val publicFollowRef = db.collection(COLLECTION_ARENA_FOLLOWS)
+            .document("${uid}_$targetUid")
+        val batch = db.batch()
         if (currentlyFollowing) {
-            ref.delete().await()
+            batch.delete(userFollowRef)
+            batch.delete(publicFollowRef)
+            batch.commit().await()
             Result.success(false)
         } else {
-            ref.set(
+            val cleanName = targetName.trim().take(80).ifBlank { "Author" }
+            val nowMs = System.currentTimeMillis()
+            batch.set(
+                userFollowRef,
                 mapOf(
-                    "targetUid" to targetUid,
-                    "targetName" to targetName.trim().take(80).ifBlank { "Author" },
-                    "followedAtMs" to System.currentTimeMillis(),
+                    "followedAt" to nowMs,
+                    "targetName" to cleanName,
                 ),
-            ).await()
+            )
+            batch.set(
+                publicFollowRef,
+                mapOf(
+                    "followerUid" to uid,
+                    "targetUid" to targetUid,
+                    "targetName" to cleanName,
+                    "followedAt" to nowMs,
+                ),
+            )
+            batch.commit().await()
             Result.success(true)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun fetchFollowCounts(userId: String): Result<Pair<Int, Int>> = try {
+        if (userId.isBlank()) return Result.success(0 to 0)
+        val followersSnap = db.collection(COLLECTION_ARENA_FOLLOWS)
+            .whereEqualTo("targetUid", userId)
+            .get()
+            .await()
+        val followingSnap = db.collection(COLLECTION_ARENA_FOLLOWS)
+            .whereEqualTo("followerUid", userId)
+            .get()
+            .await()
+        Result.success(followersSnap.size() to followingSnap.size())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

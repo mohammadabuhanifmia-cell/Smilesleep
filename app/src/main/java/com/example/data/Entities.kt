@@ -102,6 +102,7 @@ enum class NotificationTarget(val label: String) {
     SUBSCRIPTION("Smilesleep Pro"),
     CHAT_ARENA("Chat Arena"),
     PRAYER_ADHAN("Prayer & Adhan"),
+    SLEEP_ANALYTICS("Sleep Analytics"),
     HOME("Go Home"),
 }
 
@@ -808,6 +809,10 @@ data class DreamGuardStats(
     val warmBlanketLv: Int = 0,
     val burstCharges: Int = 1,
     val freezeCharges: Int = 1,
+    val hint5050Charges: Int = 2,
+    val shieldCharges: Int = 1,
+    val peekCharges: Int = 1,
+    val coinBoostCharges: Int = 0,
 ) {
     fun toUpgradesMap(): Map<String, Int> = mapOf(
         "moonLantern" to moonLanternLv.coerceIn(1, 10),
@@ -816,6 +821,10 @@ data class DreamGuardStats(
         "warmBlanket" to warmBlanketLv.coerceIn(0, 10),
         "burstCharges" to burstCharges.coerceIn(0, 99),
         "freezeCharges" to freezeCharges.coerceIn(0, 99),
+        "hint5050" to hint5050Charges.coerceIn(0, 99),
+        "sleepShield" to shieldCharges.coerceIn(0, 99),
+        "peekCrystal" to peekCharges.coerceIn(0, 99),
+        "coinBoost" to coinBoostCharges.coerceIn(0, 99),
     )
 
     companion object {
@@ -833,6 +842,10 @@ data class DreamGuardStats(
                 warmBlanketLv = (u["warmBlanket"] ?: 0).coerceIn(0, 10),
                 burstCharges = (u["burstCharges"] ?: 1).coerceIn(0, 99),
                 freezeCharges = (u["freezeCharges"] ?: 1).coerceIn(0, 99),
+                hint5050Charges = (u["hint5050"] ?: 2).coerceIn(0, 99),
+                shieldCharges = (u["sleepShield"] ?: 1).coerceIn(0, 99),
+                peekCharges = (u["peekCrystal"] ?: 1).coerceIn(0, 99),
+                coinBoostCharges = (u["coinBoost"] ?: 0).coerceIn(0, 99),
             )
         }
     }

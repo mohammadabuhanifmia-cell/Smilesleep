@@ -20,11 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -182,6 +186,11 @@ private fun DecoratedMonsterPortrait(
 fun MonsterMatchMode(
     onCompleteSession: (minutesSlept: Int, coinsEarned: Int, victory: Boolean) -> Unit,
     onExit: () -> Unit,
+    peekCharges: Int = 1,
+    shieldCharges: Int = 1,
+    coinBoostCharges: Int = 0,
+    onConsumePowerUp: (String) -> Boolean = { true },
+    onOpenShop: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -201,7 +210,17 @@ fun MonsterMatchMode(
     var secondPickIdx by remember { mutableStateOf<Int?>(null) }
     var statusBanner by remember { mutableStateOf("Your Turn • Flip two matching emblems") }
     var rewardsSaved by remember { mutableStateOf(false) }
+    var shieldArmed by remember { mutableStateOf(false) }
+    var coinBoostActive by remember { mutableStateOf(false) }
+    var peekIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val aiMemory = remember { mutableStateMapOf<Int, Int>() } // cardIndex -> shapeId
+
+    LaunchedEffect(peekIndices) {
+        if (peekIndices.isNotEmpty()) {
+            delay(2_200L)
+            peekIndices = emptySet()
+        }
+    }
 
     fun resetRound(chosen: MatchMonster) {
         monster = chosen
@@ -214,6 +233,9 @@ fun MonsterMatchMode(
         cards = buildShuffledDeck()
         firstPickIdx = null
         secondPickIdx = null
+        shieldArmed = false
+        coinBoostActive = false
+        peekIndices = emptySet()
         aiMemory.clear()
         rewardsSaved = false
         statusBanner = "Your Turn • Strike first!"
@@ -245,11 +267,13 @@ fun MonsterMatchMode(
         if (cards.all { it.isMatched }) {
             phase = when {
                 playerScore > monsterScore -> {
-                    coinsEarned += monster.rewardCoins
+                    val reward = if (coinBoostActive) (monster.rewardCoins * 3) / 2 else monster.rewardCoins
+                    coinsEarned += reward
                     MatchPhase.VICTORY
                 }
                 playerScore == monsterScore -> {
-                    coinsEarned += monster.rewardCoins / 2
+                    val reward = if (coinBoostActive) (monster.rewardCoins * 3) / 4 else monster.rewardCoins / 2
+                    coinsEarned += reward
                     MatchPhase.DRAW
                 }
                 else -> MatchPhase.DEFEAT
@@ -270,7 +294,8 @@ fun MonsterMatchMode(
         if (c1.shapeId == c2.shapeId) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             comboStreak += 1
-            val bonus = 12 + (comboStreak - 1) * 6
+            val rawBonus = 12 + (comboStreak - 1) * 6
+            val bonus = if (coinBoostActive) (rawBonus * 3) / 2 else rawBonus
             coinsEarned += bonus
             playerScore += 1
             cards = cards.mapIndexed { idx, c ->
@@ -363,7 +388,7 @@ fun MonsterMatchMode(
             val mins = when (phase) {
                 MatchPhase.VICTORY -> ((elapsedSeconds / 60) + 4).coerceAtLeast(3)
                 MatchPhase.DRAW -> ((elapsedSeconds / 60) + 1).coerceAtLeast(1)
-                else -> -2 // Defeat decreases pure sleep minutes slightly (clamped safely in ViewModel)
+                else -> if (shieldArmed) 0 else -2 // Shield protects sleep minutes on defeat
             }
             onCompleteSession(mins, coinsEarned, phase == MatchPhase.VICTORY)
         }
@@ -525,7 +550,11 @@ fun MonsterMatchMode(
                                 text = when (phase) {
                                     MatchPhase.VICTORY -> "Earned +$coinsEarned Coins & protected +4m Pure Sleep!"
                                     MatchPhase.DRAW -> "Earned +$coinsEarned Coins & +1m Pure Sleep."
-                                    else -> "The monster stole 2 minutes of Pure Sleep. Spin to rematch!"
+                                    else -> if (shieldArmed) {
+                                        "Sleep Shield Charm blocked the -2m sleep penalty!"
+                                    } else {
+                                        "The monster stole 2 minutes of Pure Sleep. Spin to rematch!"
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -625,6 +654,108 @@ fun MonsterMatchMode(
                     }
                 }
 
+                // Compact Power-Up Bar (real Shop charges!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val canPeek = turn == DuelTurn.PLAYER && peekCharges > 0 && peekIndices.isEmpty() && secondPickIdx == null
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (canPeek) Color(0xFF8B5CF6).copy(alpha = 0.14f) else smile.mutedPill.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, if (canPeek) Color(0xFF8B5CF6).copy(alpha = 0.45f) else smile.divider),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = canPeek) {
+                                val candidates = cards.indices.filter { !cards[it].isMatched && !cards[it].isFlipped && it != firstPickIdx }.shuffled().take(2)
+                                if (candidates.isNotEmpty() && onConsumePowerUp("peek")) {
+                                    peekIndices = candidates.toSet()
+                                    statusBanner = "Peek Crystal revealed ${candidates.size} emblems!"
+                                }
+                            }
+                            .testTag("match_peek_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.Visibility, contentDescription = "Peek Crystal", tint = Color(0xFF8B5CF6), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Peek ($peekCharges)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                        }
+                    }
+                    val canShield = !shieldArmed && shieldCharges > 0
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (shieldArmed) Color(0xFF0EA5E9).copy(alpha = 0.24f) else smile.mutedPill.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, if (shieldArmed || canShield) Color(0xFF0EA5E9).copy(alpha = 0.45f) else smile.divider),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = canShield) {
+                                if (onConsumePowerUp("shield")) {
+                                    shieldArmed = true
+                                    statusBanner = "Sleep Shield armed — sleep loss blocked!"
+                                }
+                            }
+                            .testTag("match_shield_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.Shield, contentDescription = "Sleep Shield", tint = Color(0xFF0EA5E9), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (shieldArmed) "Shield ON" else "Shield ($shieldCharges)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = if (shieldArmed) Color(0xFF0EA5E9) else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
+                    }
+                    val canBoost = !coinBoostActive && coinBoostCharges > 0
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (coinBoostActive) Color(0xFFD97706).copy(alpha = 0.22f) else smile.mutedPill.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, if (coinBoostActive || canBoost) Color(0xFFD97706).copy(alpha = 0.45f) else smile.divider),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = canBoost) {
+                                if (onConsumePowerUp("coinBoost")) {
+                                    coinBoostActive = true
+                                    statusBanner = "Coin Charm active — +50% Dream Coins!"
+                                }
+                            }
+                            .testTag("match_coin_boost_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Coin Boost", tint = Color(0xFFD97706), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (coinBoostActive) "+50% ON" else "x1.5 ($coinBoostCharges)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = if (coinBoostActive) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.blueSoft,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenShop() }
+                            .testTag("match_open_shop"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.ShoppingBag, contentDescription = "Open Shop", tint = primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
                 // 4x4 3D Flip Illustrated Emblem Grid
                 Column(
                     modifier = Modifier
@@ -642,10 +773,10 @@ fun MonsterMatchMode(
                                 val card = cards[index]
                                 FlipMatchTile(
                                     shapeId = card.shapeId,
-                                    isFlipped = card.isFlipped,
+                                    isFlipped = card.isFlipped || index in peekIndices,
                                     isMatched = card.isMatched,
                                     matchedByMe = card.matchedByPlayer,
-                                    enabled = turn == DuelTurn.PLAYER && secondPickIdx == null,
+                                    enabled = turn == DuelTurn.PLAYER && secondPickIdx == null && index !in peekIndices,
                                     testTag = "match_card_$index",
                                     modifier = Modifier.weight(1f),
                                     onClick = {

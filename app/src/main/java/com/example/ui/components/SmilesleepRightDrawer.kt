@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -89,6 +90,7 @@ fun SmilesleepRightDrawer(
     onOpenAi: () -> Unit,
     onOpenNightlyReads: () -> Unit,
     onOpenPrayerAdhan: () -> Unit,
+    onOpenSleepAnalytics: () -> Unit = {},
     onOpenCredits: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -276,13 +278,55 @@ fun SmilesleepRightDrawer(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            Text(
-                                text = "Automatic sleep monitor active",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.blueSoft,
+                                border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenSleepAnalytics()
+                                    }
+                                    .testTag("drawer_sleep_analytics_btn"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoGraph,
+                                        contentDescription = "Open Sleep Analytics",
+                                        tint = primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "Sleep Analytics",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "Insights",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = primary.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 

@@ -120,6 +120,7 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SleepAnalyticsScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
@@ -363,6 +364,7 @@ private fun SmilesleepMainApp(
     val arenaBusy by vm.arenaBusy.collectAsStateWithLifecycle()
     val dreamGuardStats by vm.dreamGuardStats.collectAsStateWithLifecycle()
     val followingUids by vm.followingUids.collectAsStateWithLifecycle()
+    val followCountsByUid by vm.followCountsByUid.collectAsStateWithLifecycle()
     val activeEventRoom by vm.activeEventRoom.collectAsStateWithLifecycle()
     val allSafetyReports by vm.arenaSafetyReports.collectAsStateWithLifecycle()
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
@@ -387,6 +389,7 @@ private fun SmilesleepMainApp(
     var showPrayerAdhan by remember { mutableStateOf(false) }
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
+    var showSleepAnalytics by remember { mutableStateOf(false) }
     val isDetectingPrayerLocation by vm.prayerDetectingLocation.collectAsStateWithLifecycle()
     val prayerPreviewReciterId by vm.prayerPreviewReciterId.collectAsStateWithLifecycle()
     val prayerCachingReciterId by vm.prayerCachingReciterId.collectAsStateWithLifecycle()
@@ -451,6 +454,7 @@ private fun SmilesleepMainApp(
                     }
                 }
                 NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
+                NotificationTarget.SLEEP_ANALYTICS -> showSleepAnalytics = true
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -785,6 +789,8 @@ private fun SmilesleepMainApp(
                                 authorsDirectory = arenaDirectory,
                                 isSigningIn = isSigningIn,
                                 followingAuthorUids = followingUids,
+                                followCountsByUid = followCountsByUid,
+                                onLoadAuthorFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
                                 onToggleFollowAuthor = { uid ->
                                     val authorName = arenaDirectory.firstOrNull { it.userId == uid }?.displayName ?: "Author"
                                     vm.toggleFollowAuthor(uid, authorName)
@@ -824,6 +830,8 @@ private fun SmilesleepMainApp(
                                 xpHistory = xpHistory,
                                 todaySleepMinutes = todaySleepMinutes,
                                 avgSleepMinutes = avgSleepMinutes,
+                                followCountsByUid = followCountsByUid,
+                                onLoadFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
                                 isSigningIn = isSigningIn,
                                 activeLoungeCountryCode = activeLoungeCountryCode,
                                 activeLoungeChatId = activeLoungeChatId,
@@ -1180,6 +1188,7 @@ private fun SmilesleepMainApp(
                             NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
                             NotificationTarget.CHAT_ARENA -> currentTab = AppDestination.ARENA
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
+                            NotificationTarget.SLEEP_ANALYTICS -> showSleepAnalytics = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -1218,7 +1227,11 @@ private fun SmilesleepMainApp(
                         currentUid = currentUser?.uid,
                         isAdmin = isAdminUser,
                         authorProfile = peerProfilesCache[story.authorUid],
-                        onLoadAuthorProfile = { uid -> vm.loadPeerArenaProfile(uid) {} },
+                        authorFollowCounts = followCountsByUid[story.authorUid],
+                        onLoadAuthorProfile = { uid ->
+                            vm.loadPeerArenaProfile(uid) {}
+                            vm.refreshFollowCounts(uid)
+                        },
                         isFollowingAuthor = story.authorUid in followingUids,
                         onToggleFollow = { vm.toggleFollowAuthor(story.authorUid, story.authorName) },
                         onToggleLike = { vm.toggleStoryLike(story) },
@@ -1390,6 +1403,7 @@ private fun SmilesleepMainApp(
                 themeMode = prefs.themeMode,
                 onSelectTheme = vm::setThemeMode,
                 onOpenDreamGuard = { showDreamGuard = true },
+                onOpenSleepAnalytics = { showSleepAnalytics = true },
                 onOpenAi = { showAiAssistant = true },
                 onOpenNightlyReads = {
                     currentTab = AppDestination.EXPLORE
@@ -1399,6 +1413,33 @@ private fun SmilesleepMainApp(
                 onOpenCredits = { showCredits = true },
                 onDismiss = { showRightNavDrawer = false },
             )
+
+            // Native Illustrated Sleep Analytics Overlay
+            AnimatedVisibility(
+                visible = showSleepAnalytics,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SleepAnalyticsScreen(
+                    displayName = currentUser?.displayName ?: prefs.userDisplayName,
+                    myUid = currentUser?.uid,
+                    myProfile = arenaProfile,
+                    isProActive = entitlement.isProActive(),
+                    cosmetics = arenaCosmetics,
+                    dreamGuardStats = dreamGuardStats,
+                    dailySleepJson = prefs.dailySleepJson,
+                    todaySleepMinutes = todaySleepMinutes,
+                    avgSleepMinutes = avgSleepMinutes,
+                    streakDays = prefs.userStreakDays,
+                    sleepLogs = sleepLogs,
+                    arenaDirectory = arenaDirectory,
+                    onOpenMemberProfile = {
+                        showSleepAnalytics = false
+                        currentTab = AppDestination.ARENA
+                    },
+                    onDismiss = { showSleepAnalytics = false },
+                )
+            }
 
             // Secret Admin Studio Overlay (10 taps on Version in Settings)
             AnimatedVisibility(
@@ -1482,6 +1523,7 @@ private fun SmilesleepMainApp(
                 !showPrayerAdhan &&
                 !showRightNavDrawer &&
                 !showDreamGuard &&
+                !showSleepAnalytics &&
                 !showAiAssistant &&
                 !showAdmin &&
                 !showCredits &&

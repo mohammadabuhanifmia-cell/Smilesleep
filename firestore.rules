@@ -441,6 +441,21 @@ service cloud.firestore {
       }
     }
 
+    match /arena_follows/{followId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && isValidId(followId)
+        && incoming().keys().hasAll(['followerUid', 'targetUid', 'followedAt'])
+        && incoming().keys().hasOnly(['followerUid', 'targetUid', 'targetName', 'followedAt'])
+        && incoming().followerUid == request.auth.uid
+        && incoming().targetUid is string
+        && incoming().targetUid.size() >= 1
+        && incoming().targetUid != request.auth.uid
+        && followId == (request.auth.uid + '_' + incoming().targetUid)
+        && incoming().followedAt is number;
+      allow delete: if isSignedIn() && (existing().followerUid == request.auth.uid || isAdmin());
+    }
+
     // --- Chat Arena Validators ---
     function isValidArenaHandle(handle) {
       return handle is string && handle.size() >= 1 && handle.size() <= 32;
@@ -656,7 +671,7 @@ service cloud.firestore {
           isOwner(userId)
           && isValidId(userId)
           && isValidArenaProfile(incoming())
-          && incoming().createdAt == existing().createdAt
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
           && incoming().updatedAt <= request.time
         ) || (
           isAdmin()
@@ -849,7 +864,9 @@ service cloud.firestore {
         )
         && incoming().updatedAt <= request.time;
       allow delete: if isAdmin() || (
-        isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && request.auth.uid in existing().memberUids
+        isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && (
+          resource == null || request.auth.uid in existing().memberUids
+        )
       );
 
       match /messages/{messageId} {
@@ -894,7 +911,13 @@ service cloud.firestore {
             )
           );
         allow delete: if isAdmin() || (
-          isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && request.auth.uid in existing().memberUids
+          isSignedIn() && !isLoungeChat(chatId) && !isEventChat(chatId) && (
+            request.auth.uid in existing().memberUids ||
+            (
+              exists(/databases/$(database)/documents/arena_chats/$(chatId)) &&
+              request.auth.uid in get(/databases/$(database)/documents/arena_chats/$(chatId)).data.memberUids
+            )
+          )
         );
       }
     }

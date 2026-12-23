@@ -135,6 +135,14 @@ fun DreamGuardScreen(
                     onMarkSetPlayed = onMarkQuizSetPlayed,
                     onCompleteSession = onRecordSession,
                     onExit = { activeMode = DreamGameMode.HUB },
+                    hint5050Charges = stats.hint5050Charges,
+                    shieldCharges = stats.shieldCharges,
+                    coinBoostCharges = stats.coinBoostCharges,
+                    onConsumePowerUp = onConsumePowerUp,
+                    onOpenShop = {
+                        activeMode = DreamGameMode.HUB
+                        activeTab = 1
+                    },
                 )
             }
 
@@ -142,6 +150,14 @@ fun DreamGuardScreen(
                 MonsterMatchMode(
                     onCompleteSession = onRecordSession,
                     onExit = { activeMode = DreamGameMode.HUB },
+                    peekCharges = stats.peekCharges,
+                    shieldCharges = stats.shieldCharges,
+                    coinBoostCharges = stats.coinBoostCharges,
+                    onConsumePowerUp = onConsumePowerUp,
+                    onOpenShop = {
+                        activeMode = DreamGameMode.HUB
+                        activeTab = 1
+                    },
                 )
             }
 
@@ -220,14 +236,14 @@ fun DreamGuardScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
 
-                    // 3 Clean Sub-Tabs: Games | Upgrades | Ranks
+                    // 3 Clean Sub-Tabs: Games | Shop | Ranks
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("Games", "Upgrades", "Ranks").forEachIndexed { idx, label ->
+                        listOf("Games", "Shop", "Ranks").forEachIndexed { idx, label ->
                             val selected = activeTab == idx
                             Surface(
                                 shape = RoundedCornerShape(50),
@@ -328,9 +344,8 @@ fun DreamGuardScreen(
                         }
 
                         1 -> Box(modifier = Modifier.weight(1f)) {
-                            DreamGuardUpgradesTab(
+                            com.example.ui.screens.dreamguard.DreamGuardShopTab(
                                 stats = stats,
-                                onUpgradeDefense = { id, cost -> onUpgradeDefense(id, cost) },
                                 onBuyPowerUp = { kind, cost -> onBuyPowerUp(kind, cost) },
                                 onLevelUpGuardian = { cost -> onLevelUpGuardian(cost) },
                             )

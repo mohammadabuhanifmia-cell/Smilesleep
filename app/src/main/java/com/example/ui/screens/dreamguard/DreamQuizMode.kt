@@ -21,11 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +67,11 @@ fun DreamQuizMode(
     onMarkSetPlayed: (setId: String) -> Unit,
     onCompleteSession: (minutesSlept: Int, coinsEarned: Int, victory: Boolean) -> Unit,
     onExit: () -> Unit,
+    hint5050Charges: Int = 2,
+    shieldCharges: Int = 1,
+    coinBoostCharges: Int = 0,
+    onConsumePowerUp: (String) -> Boolean = { true },
+    onOpenShop: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -77,7 +85,9 @@ fun DreamQuizMode(
     var coinsEarned by remember { mutableIntStateOf(0) }
     var correctCount by remember { mutableIntStateOf(0) }
     var streak by remember { mutableIntStateOf(0) }
-    var hintsRemaining by remember { mutableIntStateOf(2) }
+    var shieldArmed by remember { mutableStateOf(false) }
+    var shieldSavedLast by remember { mutableStateOf(false) }
+    var coinBoostActive by remember { mutableStateOf(false) }
     var hiddenOptionIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var penaltyMinutes by remember { mutableIntStateOf(0) }
@@ -93,7 +103,9 @@ fun DreamQuizMode(
         coinsEarned = 0
         correctCount = 0
         streak = 0
-        hintsRemaining = 2
+        shieldArmed = false
+        shieldSavedLast = false
+        coinBoostActive = false
         hiddenOptionIndices = emptySet()
         elapsedSeconds = 0
         penaltyMinutes = 0
@@ -378,30 +390,25 @@ fun DreamQuizMode(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Shield $hp%",
+                                text = "HP $hp%",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (hp > 40) Color(0xFF16A34A) else Color(0xFFDC2626),
                             )
-                            if (!answered && hintsRemaining > 0 && hiddenOptionIndices.isEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = smile.blueSoft,
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.4f)),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable {
-                                            val wrong = (0..3).filter { it != q.correctIndex }.shuffled().take(2)
-                                            hiddenOptionIndices = wrong.toSet()
-                                            hintsRemaining -= 1
-                                        }
-                                        .testTag("dream_quiz_hint_5050"),
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = smile.mutedPill,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onOpenShop() }
+                                    .testTag("dream_quiz_open_shop"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Text(
-                                        text = "50/50 ($hintsRemaining)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = primary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    )
+                                    Icon(Icons.Rounded.ShoppingBag, contentDescription = "Open Shop", tint = primary, modifier = Modifier.size(13.dp))
+                                    Text("Shop", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = primary)
                                 }
                             }
                         }
@@ -418,6 +425,102 @@ fun DreamQuizMode(
                         color = if (hp > 40) Color(0xFF22C55E) else Color(0xFFDC2626),
                         trackColor = smile.mutedPill,
                     )
+
+                    // Real Shop Power-Up Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val canUseHint = !answered && hint5050Charges > 0 && hiddenOptionIndices.isEmpty()
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (canUseHint) Color(0xFF4F46E5).copy(alpha = 0.14f) else smile.mutedPill.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, if (canUseHint) Color(0xFF4F46E5).copy(alpha = 0.4f) else smile.divider),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = canUseHint) {
+                                    if (onConsumePowerUp("hint5050")) {
+                                        val wrong = (0..3).filter { it != q.correctIndex }.shuffled().take(2)
+                                        hiddenOptionIndices = wrong.toSet()
+                                    }
+                                }
+                                .testTag("dream_quiz_hint_5050"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Lightbulb, contentDescription = "50/50 Hint", tint = Color(0xFF4F46E5), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("50/50 ($hint5050Charges)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                            }
+                        }
+                        val canArmShield = !shieldArmed && shieldCharges > 0
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (shieldArmed) Color(0xFF0EA5E9).copy(alpha = 0.24f) else smile.mutedPill.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, if (shieldArmed || canArmShield) Color(0xFF0EA5E9).copy(alpha = 0.45f) else smile.divider),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = canArmShield) {
+                                    if (onConsumePowerUp("shield")) {
+                                        shieldArmed = true
+                                    }
+                                }
+                                .testTag("dream_quiz_shield_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Shield, contentDescription = "Sleep Shield", tint = Color(0xFF0EA5E9), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (shieldArmed) "Shield ON" else "Shield ($shieldCharges)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (shieldArmed) Color(0xFF0EA5E9) else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        val canBoostCoins = !coinBoostActive && coinBoostCharges > 0
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (coinBoostActive) Color(0xFFD97706).copy(alpha = 0.22f) else smile.mutedPill.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, if (coinBoostActive || canBoostCoins) Color(0xFFD97706).copy(alpha = 0.45f) else smile.divider),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = canBoostCoins) {
+                                    if (onConsumePowerUp("coinBoost")) {
+                                        coinBoostActive = true
+                                    }
+                                }
+                                .testTag("dream_quiz_coin_boost_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = "Coin Boost", tint = Color(0xFFD97706), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (coinBoostActive) "+50% ON" else "x1.5 ($coinBoostCharges)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (coinBoostActive) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
 
                     // Question Card
                     Surface(
@@ -462,10 +565,15 @@ fun DreamQuizMode(
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable(enabled = !answered) {
                                     selectedOption = idx
+                                    shieldSavedLast = false
                                     if (idx == q.correctIndex) {
                                         correctCount += 1
                                         streak += 1
-                                        coinsEarned += 12 + (streak.coerceAtMost(4) - 1) * 3
+                                        val base = 12 + (streak.coerceAtMost(4) - 1) * 3
+                                        coinsEarned += if (coinBoostActive) (base * 3) / 2 else base
+                                    } else if (shieldArmed) {
+                                        shieldArmed = false
+                                        shieldSavedLast = true
                                     } else {
                                         streak = 0
                                         hp = (hp - 20).coerceAtLeast(0)
@@ -513,7 +621,11 @@ fun DreamQuizMode(
                                 Text(
                                     text = buildString {
                                         if (selectedOption == q.correctIndex) {
-                                            append("Correct! +12 Coins. ")
+                                            val gained = 12 + (streak.coerceAtMost(4) - 1) * 3
+                                            val totalGained = if (coinBoostActive) (gained * 3) / 2 else gained
+                                            append("Correct! +$totalGained Coins. ")
+                                        } else if (shieldSavedLast) {
+                                            append("Sleep Shield blocked the hit! Streak kept. ")
                                         } else {
                                             append("Monster struck! -20% Sleep Shield. ")
                                         }

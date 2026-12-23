@@ -331,6 +331,23 @@ test("sleep_stories allows signed-in reads and admin-only validated writes", asy
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+  // Signed-in story owner can publish (approved), edit their own story, and delete it
+  const aliceStory = {
+    ...validStory,
+    authorUid: "listener-1",
+    createdBy: "listener-1",
+    moderationStatus: "approved",
+  };
+  await assertSucceeds(user.collection("sleep_stories").doc("s_user_1").set(aliceStory));
+  await assertSucceeds(
+    user.collection("sleep_stories").doc("s_user_1").update({
+      title: "Quiet Night Breathing (Edited)",
+      moderationStatus: "approved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(user.collection("sleep_stories").doc("s_user_1").delete());
+
   await assertFails(user.collection("sleep_stories").doc("s1").delete());
   await assertSucceeds(admin.collection("sleep_stories").doc("s1").delete());
 });
@@ -380,60 +397,6 @@ test("music_recommendations allows user create/read-own and admin review/approve
   );
   await assertFails(bob.collection("music_recommendations").doc("r1").delete());
   await assertSucceeds(admin.collection("music_recommendations").doc("r1").delete());
-});
-
-test("sleep_circle enforces owner-only XP profile updates and valid non-self cheers", async () => {
-  const unauth = testEnv.unauthenticatedContext().firestore();
-  const alice = testEnv
-    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
-    .firestore();
-  const bob = testEnv
-    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
-    .firestore();
-
-  const past = new Date(Date.now() - 5000);
-  const aliceProfile = {
-    displayName: "Alice",
-    avatarStyle: "moon",
-    xp: 120,
-    level: 2,
-    totalMinutes: 90,
-    sessionsCompleted: 3,
-    streakDays: 2,
-    statusNote: "Listening to Soft Rain",
-    lastActiveMs: Date.now() - 5000,
-    updatedAt: past,
-  };
-
-  await assertFails(unauth.collection("sleep_circle").get());
-  await assertSucceeds(alice.collection("sleep_circle").doc("alice-1").set(aliceProfile));
-  await assertSucceeds(bob.collection("sleep_circle").get());
-  // Bob cannot alter Alice's XP
-  await assertFails(
-    bob.collection("sleep_circle").doc("alice-1").update({ xp: 99999, updatedAt: new Date(Date.now() - 1000) })
-  );
-  // Alice cannot cheer herself
-  await assertFails(
-    alice.collection("sleep_circle").doc("alice-1").collection("cheers").doc("alice-1").set({
-      senderUid: "alice-1",
-      senderName: "Alice",
-      message: "Sweet dreams!",
-      createdAt: past,
-    })
-  );
-  // Bob can cheer Alice once
-  await assertSucceeds(
-    bob.collection("sleep_circle").doc("alice-1").collection("cheers").doc("bob-1").set({
-      senderUid: "bob-1",
-      senderName: "Bob",
-      message: "Sweet dreams Alice!",
-      createdAt: past,
-    })
-  );
-  // Alice can read her cheers
-  await assertSucceeds(
-    alice.collection("sleep_circle").doc("alice-1").collection("cheers").get()
-  );
 });
 
 test("bug_reports allows owner create/read-own and admin approve/notify", async () => {
@@ -554,6 +517,8 @@ test("chat arena profiles, unique handles, private phones, and DM isolation", as
     proRingStyle: "aurora",
     proAnimStyle: "orbit",
     bubbleTintId: "sky",
+    todaySleepMinutes: 435,
+    avgSleepMinutes: 410,
     lastSeenMs: Date.now(),
     createdAt: past,
     updatedAt: past,

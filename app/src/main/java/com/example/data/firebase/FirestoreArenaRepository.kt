@@ -77,6 +77,8 @@ data class ArenaProfileDoc(
     val bestNightMinutes: Int = 0,
     val guardianLevel: Int = 1,
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
+    val todaySleepMinutes: Int = 0,
+    val avgSleepMinutes: Int = 0,
     val suspended: Boolean = false,
     val suspendReason: String = "",
     val lastSeenMs: Long = 0L,
@@ -110,6 +112,8 @@ data class ArenaProfileDoc(
         bestNightMinutes = bestNightMinutes.coerceAtLeast(0),
         guardianLevel = guardianLevel.coerceIn(1, 100),
         dreamGameUpgrades = dreamGameUpgrades,
+        todaySleepMinutes = todaySleepMinutes.coerceIn(0, 1440),
+        avgSleepMinutes = avgSleepMinutes.coerceIn(0, 1440),
         suspended = suspended,
         suspendReason = suspendReason,
         lastSeenMs = lastSeenMs,
@@ -404,6 +408,8 @@ class FirestoreArenaRepository(context: Context) {
             bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
             guardianLevel = (getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100),
             dreamGameUpgrades = intMap("dreamGameUpgrades"),
+            todaySleepMinutes = (getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
+            avgSleepMinutes = (getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
             suspended = getBoolean("suspended") == true,
             suspendReason = getString("suspendReason").orEmpty(),
             lastSeenMs = getLong("lastSeenMs") ?: now,
@@ -557,6 +563,8 @@ class FirestoreArenaRepository(context: Context) {
             dreamCoins = (getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0),
             bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
             guardianLevel = (getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100),
+            todaySleepMinutes = (getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
+            avgSleepMinutes = (getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
             lastSeenMs = getLong("lastSeenMs") ?: System.currentTimeMillis(),
         )
     }
@@ -659,6 +667,8 @@ class FirestoreArenaRepository(context: Context) {
         payload["dreamCoins"] = profile.dreamCoins.coerceAtLeast(0)
         payload["bestNightMinutes"] = profile.bestNightMinutes.coerceAtLeast(0)
         payload["guardianLevel"] = profile.guardianLevel.coerceIn(1, 100)
+        payload["todaySleepMinutes"] = profile.todaySleepMinutes.coerceIn(0, 1440)
+        payload["avgSleepMinutes"] = profile.avgSleepMinutes.coerceIn(0, 1440)
 
         db.collection(COLLECTION_DIRECTORY).document(uid).set(payload).await()
         Result.success(Unit)
@@ -732,6 +742,31 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not sync Dream Guard stats."))
+    }
+
+    suspend fun updateSleepActivityStats(
+        todaySleepMinutes: Int,
+        avgSleepMinutes: Int,
+    ): Result<Unit> = try {
+        val uid = Firebase.auth.currentUser?.uid ?: return Result.success(Unit)
+        val cleanToday = todaySleepMinutes.coerceIn(0, 1440)
+        val cleanAvg = avgSleepMinutes.coerceIn(0, 1440)
+        val fields = mapOf<String, Any>(
+            "todaySleepMinutes" to cleanToday,
+            "avgSleepMinutes" to cleanAvg,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        val profileSnap = db.collection(COLLECTION_PROFILES).document(uid).get().await()
+        if (!profileSnap.exists()) return Result.success(Unit)
+        val batch = db.batch()
+        batch.set(db.collection(COLLECTION_PROFILES).document(uid), fields, SetOptions.merge())
+        batch.set(db.collection(COLLECTION_DIRECTORY).document(uid), fields, SetOptions.merge())
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not sync sleep stats."))
     }
 
     suspend fun isHandleAvailableForMe(rawHandle: String, myUid: String): Boolean {
@@ -812,6 +847,8 @@ class FirestoreArenaRepository(context: Context) {
         val existingBestNight = (existingSnap.getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0)
         val existingGuardianLevel = (existingSnap.getLong("guardianLevel") ?: 1L).toInt().coerceIn(1, 100)
         val existingUpgrades = existingSnap.intMap("dreamGameUpgrades")
+        val existingTodaySleep = (existingSnap.getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
+        val existingAvgSleep = (existingSnap.getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
 
         val nowMs = System.currentTimeMillis()
         val batch = db.batch()
@@ -861,6 +898,8 @@ class FirestoreArenaRepository(context: Context) {
             "bestNightMinutes" to existingBestNight,
             "guardianLevel" to existingGuardianLevel,
             "dreamGameUpgrades" to existingUpgrades,
+            "todaySleepMinutes" to existingTodaySleep,
+            "avgSleepMinutes" to existingAvgSleep,
             "lastSeenMs" to nowMs,
             "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -889,6 +928,8 @@ class FirestoreArenaRepository(context: Context) {
             "dreamCoins" to existingDreamCoins,
             "bestNightMinutes" to existingBestNight,
             "guardianLevel" to existingGuardianLevel,
+            "todaySleepMinutes" to existingTodaySleep,
+            "avgSleepMinutes" to existingAvgSleep,
             "lastSeenMs" to nowMs,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -939,6 +980,8 @@ class FirestoreArenaRepository(context: Context) {
                 bestNightMinutes = existingBestNight,
                 guardianLevel = existingGuardianLevel,
                 dreamGameUpgrades = existingUpgrades,
+                todaySleepMinutes = existingTodaySleep,
+                avgSleepMinutes = existingAvgSleep,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,

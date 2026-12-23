@@ -213,7 +213,24 @@ class SmilesleepRepository(
                 sourceSummary = summary,
             ),
         )
+        recordSleepWindowMinutes(endedAt, minutes)
     }
+
+    suspend fun setActiveSleepStart(startMs: Long, source: String) =
+        preferencesStore.setActiveSleepStart(startMs, source)
+
+    suspend fun markLowSleepAlertDate(dateKey: String) =
+        preferencesStore.markLowSleepAlertDate(dateKey)
+
+    suspend fun recordSleepWindowMinutes(endedAtMs: Long, minutes: Int): Pair<Int, Int> {
+        val dateKey = todaySleepDateKey(endedAtMs)
+        val (todayTotal, avgTotal) = preferencesStore.recordDailySleepMinutes(dateKey, minutes)
+        runCatching { cloudArena.updateSleepActivityStats(todayTotal, avgTotal) }
+        return todayTotal to avgTotal
+    }
+
+    suspend fun syncSleepActivityStatsToCloud(todaySleepMinutes: Int, avgSleepMinutes: Int) =
+        cloudArena.updateSleepActivityStats(todaySleepMinutes, avgSleepMinutes)
 
     suspend fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
     suspend fun setDefaultTimerMinutes(min: Int) = preferencesStore.setDefaultTimerMinutes(min)
@@ -325,6 +342,32 @@ class SmilesleepRepository(
         moderationReason = moderationReason,
     )
 
+    suspend fun updateUserSleepStory(
+        storyId: String,
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+        moderationStatus: String = "approved",
+        moderationReason: String = "",
+    ): Result<SleepStory> = cloudExplore.updateUserSleepStory(
+        storyId = storyId,
+        title = title,
+        subtitle = subtitle,
+        body = body,
+        category = category,
+        authorName = authorName,
+        tags = tags,
+        coverImageUrl = coverImageUrl,
+        coverImageBase64 = coverImageBase64,
+        moderationStatus = moderationStatus,
+        moderationReason = moderationReason,
+    )
+
     suspend fun updateStoryModeration(
         storyId: String,
         approved: Boolean,
@@ -407,27 +450,12 @@ class SmilesleepRepository(
     suspend fun insertAiMessage(message: AiChatMessageEntity): Long = db.aiChatMessageDao().insert(message)
     suspend fun clearAiMessages() = db.aiChatMessageDao().clearAll()
 
-    // --- Sleep Circle (Community Leaderboard, XP & Cheers) ---
-    fun observeSleepCircleMembers(): Flow<Result<List<SleepCircleMember>>> =
-        cloudExplore.observeSleepCircleMembers()
-
-    fun observeMyCheers(userId: String): Flow<Result<List<SleepCheer>>> =
-        cloudExplore.observeMyCheers(userId)
-
-    suspend fun upsertSleepCircleMember(member: SleepCircleMember): Result<Unit> =
-        cloudExplore.upsertSleepCircleMember(member)
-
-    suspend fun sendSleepCheer(
-        targetUserId: String,
-        senderName: String,
-        message: String,
-    ): Result<Unit> = cloudExplore.sendSleepCheer(targetUserId, senderName, message)
-
+    // --- XP, Streaks & Navigation Guides ---
     suspend fun setLastDailyCheckInDay(epochDay: Long) = preferencesStore.setLastDailyCheckInDay(epochDay)
     suspend fun setLastStreakDay(epochDay: Long) = preferencesStore.setLastStreakDay(epochDay)
     suspend fun markStoryXpEarned(storyId: String) = preferencesStore.markStoryXpEarned(storyId)
-    suspend fun markCheerNotified(cheerKey: String) = preferencesStore.markCheerNotified(cheerKey)
-    suspend fun setLastKnownRank(rank: Int) = preferencesStore.setLastKnownRank(rank)
+    suspend fun addUserXpAndStreak(xpDelta: Long, streakDays: Int? = null) =
+        preferencesStore.addUserXpAndStreak(xpDelta, streakDays)
     suspend fun setLastKnownLevel(level: Int) = preferencesStore.setLastKnownLevel(level)
     suspend fun setHasSeenNavGuide(seen: Boolean) = preferencesStore.setHasSeenNavGuide(seen)
 

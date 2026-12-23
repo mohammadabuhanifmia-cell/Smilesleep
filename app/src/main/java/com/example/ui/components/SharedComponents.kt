@@ -258,11 +258,8 @@ fun SmilesleepTopBar(
     onBellClick: () -> Unit,
     onOpenCredits: (() -> Unit)? = null,
     onAiClick: (() -> Unit)? = null,
-    onCommunityClick: (() -> Unit)? = null,
     onNightlyClick: (() -> Unit)? = null,
     onPrayerClick: (() -> Unit)? = null,
-    circleMemberCount: Int = 0,
-    myCircleRank: Int = 0,
     isProActive: Boolean = false,
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
@@ -438,7 +435,7 @@ fun SmilesleepTopBar(
             }
         }
 
-        val hasExtraPages = onOpenNavDrawer != null || onAiClick != null || onCommunityClick != null || onNightlyClick != null || onPrayerClick != null
+        val hasExtraPages = onOpenNavDrawer != null || onAiClick != null || onNightlyClick != null || onPrayerClick != null
         if (hasExtraPages) {
             Box {
                 SmilesleepNavButton(
@@ -502,59 +499,6 @@ fun SmilesleepTopBar(
                                 onAiClick()
                             },
                             modifier = Modifier.testTag("nav_menu_ai"),
-                        )
-                    }
-
-                    if (onCommunityClick != null) {
-                        val circleSub = when {
-                            myCircleRank > 0 -> "Rank #$myCircleRank • Live XP & cheers"
-                            circleMemberCount > 0 -> "$circleMemberCount real sleepers • Leaderboard"
-                            else -> "Live XP leaderboard & cheers"
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = "Sleep Circle",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                    Text(
-                                        text = circleSub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(smile.amberSoft),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Groups,
-                                        contentDescription = null,
-                                        tint = smile.amberIcon,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = smile.amberIcon,
-                                )
-                            },
-                            onClick = {
-                                navMenuExpanded = false
-                                onCommunityClick()
-                            },
-                            modifier = Modifier.testTag("nav_menu_community"),
                         )
                     }
 
@@ -870,7 +814,7 @@ fun TopNavSpotlightOverlay(
                     )
 
                     Text(
-                        text = "Tap the highlighted Nav button here anytime to open Smilesleep AI (music, alarms & scheduled notices), Sleep Circle leaderboard, and Nightly Reads.",
+                        text = "Tap the highlighted Nav button here anytime to open Smilesleep AI (music, alarms & scheduled notices), Dream Guard, Nightly Reads, and Prayer & Adhan.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -105,6 +105,7 @@ fun SettingsScreen(
     userEmail: String?,
     isSignedIn: Boolean,
     isAdminUser: Boolean,
+    isSigningIn: Boolean = false,
     entitlement: UserEntitlement = UserEntitlement(),
     entitlementLoading: Boolean = false,
     onOpenSubscription: () -> Unit = {},
@@ -210,6 +211,7 @@ fun SettingsScreen(
                             }
                             androidx.compose.material3.OutlinedButton(
                                 onClick = onSignInClick,
+                                enabled = !isSigningIn,
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, smile.divider),
                                 colors = ButtonDefaults.outlinedButtonColors(
@@ -221,9 +223,19 @@ fun SettingsScreen(
                                     .height(48.dp)
                                     .testTag("settings_sign_in_button"),
                             ) {
-                                GoogleLogoIcon(size = 19.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text("Continue with Google", fontWeight = FontWeight.Bold)
+                                if (isSigningIn) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Signing in…", fontWeight = FontWeight.Bold)
+                                } else {
+                                    GoogleLogoIcon(size = 19.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Continue with Google", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     } else {

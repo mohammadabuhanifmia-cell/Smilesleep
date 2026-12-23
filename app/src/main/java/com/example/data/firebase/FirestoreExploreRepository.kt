@@ -12,9 +12,6 @@ import com.example.data.CreditTopUpOrder
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.MONTH_MILLIS
 import com.example.data.MusicRecommendation
-import com.example.data.SLEEP_AVATAR_STYLES
-import com.example.data.SleepCheer
-import com.example.data.SleepCircleMember
 import com.example.data.SleepStory
 import com.example.data.UserEntitlement
 import com.google.firebase.Firebase
@@ -149,8 +146,6 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_RECOMMENDATIONS = "music_recommendations"
         const val COLLECTION_BUG_REPORTS = "bug_reports"
         const val COLLECTION_CREDIT_ORDERS = "credit_orders"
-        const val COLLECTION_SLEEP_CIRCLE = "sleep_circle"
-        const val SUBCOLLECTION_CHEERS = "cheers"
         const val COLLECTION_USERS = "users"
         const val SUBCOLLECTION_FAVORITES = "favorites"
         const val SUBCOLLECTION_SUBSCRIPTION = "subscription"
@@ -622,6 +617,84 @@ class FirestoreExploreRepository(context: Context) {
         Result.failure(Exception(msg, e))
     }
 
+    suspend fun updateUserSleepStory(
+        storyId: String,
+        title: String,
+        subtitle: String,
+        body: String,
+        category: String,
+        authorName: String,
+        tags: List<String>,
+        coverImageUrl: String?,
+        coverImageBase64: String?,
+        moderationStatus: String = "approved",
+        moderationReason: String = "",
+    ): Result<SleepStory> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim()
+        val cleanSubtitle = subtitle.trim().ifBlank { cleanTitle.take(120) }
+        val cleanBody = body.trim()
+        val cleanCategory = if (category in ALLOWED_STORY_CATEGORIES) category else ALLOWED_STORY_CATEGORIES.first()
+        val cleanAuthor = authorName.trim().ifBlank { "Smilesleep Member" }.take(80)
+        val cleanTags = tags.map { it.trim().removePrefix("#").take(24) }.filter { it.isNotEmpty() }.distinct().take(10)
+        val cleanCoverUrl = coverImageUrl?.trim()?.takeIf { it.isNotBlank() && isValidHttpsUrl(it) }
+        val cleanCoverB64 = coverImageBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
+        val safeStatus = if (moderationStatus == "pending") "pending" else "approved"
+        val cleanReason = moderationReason.trim().take(280)
+        val wordCount = cleanBody.split(Regex("\\s+")).count { it.isNotBlank() }
+        val readMinutes = ((wordCount / 180.0).toInt() + 1).coerceIn(1, 30)
+
+        require(cleanTitle.length in 1..160) { "Title must be between 1 and 160 characters." }
+        require(cleanSubtitle.length in 1..280) { "Subtitle must be between 1 and 280 characters." }
+        require(cleanBody.length in 1..8000) { "Story content must be between 1 and 8000 characters." }
+        if (!coverImageUrl.isNullOrBlank() && cleanCoverUrl == null) {
+            throw IllegalArgumentException("Cover image URL must start with https://")
+        }
+
+        val updates = hashMapOf<String, Any>(
+            "title" to cleanTitle,
+            "subtitle" to cleanSubtitle,
+            "body" to cleanBody,
+            "category" to cleanCategory,
+            "authorName" to cleanAuthor,
+            "coverImageUrl" to (cleanCoverUrl ?: FieldValue.delete()),
+            "coverImageBase64" to (cleanCoverB64 ?: FieldValue.delete()),
+            "tags" to cleanTags,
+            "readMinutes" to readMinutes,
+            "moderationStatus" to safeStatus,
+            "moderationReason" to cleanReason,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+
+        db.collection(COLLECTION_STORIES).document(storyId).update(updates).await()
+
+        Result.success(
+            SleepStory(
+                id = storyId,
+                title = cleanTitle,
+                subtitle = cleanSubtitle,
+                body = cleanBody,
+                category = cleanCategory,
+                authorName = cleanAuthor,
+                authorUid = uid,
+                coverImageUrl = cleanCoverUrl,
+                coverImageBase64 = cleanCoverB64,
+                tags = cleanTags,
+                readMinutes = readMinutes,
+                moderationStatus = safeStatus,
+                moderationReason = cleanReason,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_STORIES/$storyId")
+        Result.failure(Exception(msg, e))
+    }
+
     suspend fun updateStoryModeration(
         storyId: String,
         approved: Boolean,
@@ -941,151 +1014,6 @@ class FirestoreExploreRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_RECOMMENDATIONS/$recId")
-        Result.failure(Exception(msg, e))
-    }
-
-    // --- Sleep Circle (Real Community Leaderboard, XP & Cheers) ---
-
-    private fun DocumentSnapshot.toSleepCircleMemberOrNull(): SleepCircleMember? {
-        val name = getString("displayName")?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val avatar = getString("avatarStyle")?.takeIf { it in SLEEP_AVATAR_STYLES } ?: "moon"
-        val xp = (getLong("xp") ?: 0L).coerceAtLeast(0L)
-        val level = (getLong("level") ?: 1L).toInt().coerceAtLeast(1)
-        val totalMinutes = (getLong("totalMinutes") ?: 0L).coerceAtLeast(0L)
-        val sessionsCompleted = (getLong("sessionsCompleted") ?: 0L).toInt().coerceAtLeast(0)
-        val streakDays = (getLong("streakDays") ?: 0L).toInt().coerceAtLeast(0)
-        val statusNote = getString("statusNote")?.trim()?.takeIf { it.isNotBlank() } ?: "Winding down peacefully"
-        val lastActiveMs = (getLong("lastActiveMs") ?: 0L).takeIf { it > 0L }
-            ?: getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
-            ?: System.currentTimeMillis()
-        val updatedAtMs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
-            ?: lastActiveMs
-        return SleepCircleMember(
-            userId = id,
-            displayName = name,
-            avatarStyle = avatar,
-            xp = xp,
-            level = level,
-            totalMinutes = totalMinutes,
-            sessionsCompleted = sessionsCompleted,
-            streakDays = streakDays,
-            statusNote = statusNote,
-            lastActiveMs = lastActiveMs,
-            updatedAt = updatedAtMs,
-        )
-    }
-
-    private fun DocumentSnapshot.toSleepCheerOrNull(): SleepCheer? {
-        val senderUid = getString("senderUid")?.takeIf { it.isNotBlank() } ?: return null
-        val senderName = getString("senderName")?.trim()?.takeIf { it.isNotBlank() } ?: "Sleeper"
-        val message = getString("message")?.trim()?.takeIf { it.isNotBlank() } ?: "Sweet dreams!"
-        val createdAtMs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
-            ?: System.currentTimeMillis()
-        return SleepCheer(
-            id = id,
-            senderUid = senderUid,
-            senderName = senderName,
-            message = message,
-            createdAt = createdAtMs,
-        )
-    }
-
-    fun observeSleepCircleMembers(): Flow<Result<List<SleepCircleMember>>> =
-        db.collection(COLLECTION_SLEEP_CIRCLE)
-            .orderBy("xp", Query.Direction.DESCENDING)
-            .limit(100)
-            .snapshots()
-            .map { snapshot ->
-                val members = snapshot.documents
-                    .mapNotNull { it.toSleepCircleMemberOrNull() }
-                    .sortedWith(
-                        compareByDescending<SleepCircleMember> { it.xp }
-                            .thenByDescending { it.streakDays }
-                            .thenByDescending { it.totalMinutes },
-                    )
-                Result.success(members)
-            }
-            .catch { error ->
-                if (error is CancellationException) throw error
-                val friendly = handleFirestoreError(error, OperationType.LIST, COLLECTION_SLEEP_CIRCLE)
-                emit(Result.failure(Exception(friendly, error)))
-            }
-
-    fun observeMyCheers(userId: String): Flow<Result<List<SleepCheer>>> =
-        db.collection(COLLECTION_SLEEP_CIRCLE)
-            .document(userId)
-            .collection(SUBCOLLECTION_CHEERS)
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(30)
-            .snapshots()
-            .map { snapshot ->
-                val cheers = snapshot.documents.mapNotNull { it.toSleepCheerOrNull() }
-                Result.success(cheers)
-            }
-            .catch { error ->
-                if (error is CancellationException) throw error
-                val friendly = handleFirestoreError(error, OperationType.LIST, "$COLLECTION_SLEEP_CIRCLE/$userId/$SUBCOLLECTION_CHEERS")
-                emit(Result.failure(Exception(friendly, error)))
-            }
-
-    suspend fun upsertSleepCircleMember(member: SleepCircleMember): Result<Unit> = try {
-        val uid = requireUid()
-        require(uid == member.userId) { "You can only update your own Sleep Circle profile." }
-        val cleanName = member.displayName.trim().ifBlank { "Sleeper" }.take(60)
-        val cleanAvatar = if (member.avatarStyle in SLEEP_AVATAR_STYLES) member.avatarStyle else "moon"
-        val cleanNote = member.statusNote.trim().ifBlank { "Winding down peacefully" }.take(120)
-        val payload = mapOf(
-            "displayName" to cleanName,
-            "avatarStyle" to cleanAvatar,
-            "xp" to member.xp.coerceIn(0L, 1_000_000L),
-            "level" to member.level.coerceIn(1, 500),
-            "totalMinutes" to member.totalMinutes.coerceIn(0L, 5_000_000L),
-            "sessionsCompleted" to member.sessionsCompleted.coerceIn(0, 100_000),
-            "streakDays" to member.streakDays.coerceIn(0, 36_500),
-            "statusNote" to cleanNote,
-            "lastActiveMs" to System.currentTimeMillis(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-        )
-        db.collection(COLLECTION_SLEEP_CIRCLE).document(uid).set(payload).await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: IllegalArgumentException) {
-        Result.failure(e)
-    } catch (e: Exception) {
-        val msg = handleFirestoreError(e, OperationType.WRITE, COLLECTION_SLEEP_CIRCLE)
-        Result.failure(Exception(msg, e))
-    }
-
-    suspend fun sendSleepCheer(
-        targetUserId: String,
-        senderName: String,
-        message: String,
-    ): Result<Unit> = try {
-        val uid = requireUid()
-        require(uid != targetUserId) { "You can cheer other sleepers in the circle." }
-        val cleanName = senderName.trim().ifBlank { "Sleeper" }.take(60)
-        val cleanMsg = message.trim().ifBlank { "Sweet dreams tonight!" }.take(140)
-        val payload = mapOf(
-            "senderUid" to uid,
-            "senderName" to cleanName,
-            "message" to cleanMsg,
-            "createdAt" to FieldValue.serverTimestamp(),
-        )
-        db.collection(COLLECTION_SLEEP_CIRCLE)
-            .document(targetUserId)
-            .collection(SUBCOLLECTION_CHEERS)
-            .document(uid)
-            .set(payload)
-            .await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: IllegalArgumentException) {
-        Result.failure(e)
-    } catch (e: Exception) {
-        val safeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "me"
-        val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_SLEEP_CIRCLE/$targetUserId/$SUBCOLLECTION_CHEERS/$safeUid")
         Result.failure(Exception(msg, e))
     }
 

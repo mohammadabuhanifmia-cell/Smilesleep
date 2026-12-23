@@ -100,7 +100,6 @@ enum class NotificationTarget(val label: String) {
     RECOMMENDATIONS("View Requests"),
     BUG_REPORT("View Bug Status"),
     SUBSCRIPTION("Smilesleep Pro"),
-    COMMUNITY("Sleep Circle"),
     CHAT_ARENA("Chat Arena"),
     PRAYER_ADHAN("Prayer & Adhan"),
     HOME("Go Home"),
@@ -340,15 +339,6 @@ data class AiChatMessageEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-val SLEEP_AVATAR_STYLES = listOf(
-    "moon",
-    "star",
-    "cloud",
-    "wave",
-    "lantern",
-    "owl",
-)
-
 fun sleepLevelForXp(xp: Long): Int = ((xp.coerceAtLeast(0L) / 100L) + 1L).toInt()
 
 fun sleepLevelProgress(xp: Long): Float = ((xp.coerceAtLeast(0L) % 100L) / 100f).coerceIn(0f, 1f)
@@ -364,27 +354,32 @@ fun sleepLevelTitle(level: Int): String = when {
     else -> "Aurora Master"
 }
 
-data class SleepCircleMember(
-    val userId: String,
-    val displayName: String,
-    val avatarStyle: String = "moon",
-    val xp: Long = 0L,
-    val level: Int = 1,
-    val totalMinutes: Long = 0L,
-    val sessionsCompleted: Int = 0,
-    val streakDays: Int = 0,
-    val statusNote: String = "Winding down peacefully",
-    val lastActiveMs: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis(),
-)
+const val HEALTHY_MIN_SLEEP_MINUTES = 360 // 6h healthy minimum threshold for low-sleep notice
 
-data class SleepCheer(
-    val id: String,
-    val senderUid: String,
-    val senderName: String,
-    val message: String,
-    val createdAt: Long = System.currentTimeMillis(),
-)
+fun todaySleepDateKey(nowMs: Long = System.currentTimeMillis()): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(nowMs))
+
+fun parseDailySleepMap(json: String): Map<String, Int> {
+    if (json.isBlank() || json == "{}") return emptyMap()
+    return runCatching {
+        val obj = org.json.JSONObject(json)
+        val out = linkedMapOf<String, Int>()
+        obj.keys().forEach { k ->
+            val v = obj.optInt(k, 0).coerceIn(0, 1440)
+            if (k.length == 10 && v > 0) out[k] = v
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
+
+fun todaySleepMinutesFromJson(json: String, nowMs: Long = System.currentTimeMillis()): Int =
+    parseDailySleepMap(json)[todaySleepDateKey(nowMs)] ?: 0
+
+fun averageSleepMinutesFromJson(json: String): Int {
+    val map = parseDailySleepMap(json)
+    if (map.isEmpty()) return 0
+    return (map.values.sum().toDouble() / map.size.toDouble()).toInt().coerceIn(0, 1440)
+}
 
 // --- Chat Arena (WhatsApp-style Safe Messaging, Contacts, Challenges & Events) ---
 
@@ -551,6 +546,8 @@ data class ArenaDirectoryMember(
     val dreamCoins: Int = 0,
     val bestNightMinutes: Int = 0,
     val guardianLevel: Int = 1,
+    val todaySleepMinutes: Int = 0,
+    val avgSleepMinutes: Int = 0,
     val lastSeenMs: Long = System.currentTimeMillis(),
 ) {
     fun activeStatus(nowMs: Long = System.currentTimeMillis()): Pair<String, String>? {
@@ -593,6 +590,8 @@ data class ArenaDirectoryMember(
         dreamCoins = dreamCoins,
         bestNightMinutes = bestNightMinutes,
         guardianLevel = guardianLevel,
+        todaySleepMinutes = todaySleepMinutes,
+        avgSleepMinutes = avgSleepMinutes,
         lastSeenMs = lastSeenMs,
     )
 }
@@ -776,6 +775,8 @@ data class ArenaUserProfile(
     val bestNightMinutes: Int = 0,
     val guardianLevel: Int = 1,
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
+    val todaySleepMinutes: Int = 0,
+    val avgSleepMinutes: Int = 0,
     val suspended: Boolean = false,
     val suspendReason: String = "",
     val lastSeenMs: Long = System.currentTimeMillis(),

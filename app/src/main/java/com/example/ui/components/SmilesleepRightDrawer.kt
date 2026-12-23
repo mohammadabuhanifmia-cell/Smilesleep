@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -72,6 +71,7 @@ import com.example.data.DreamGuardStats
 import com.example.data.guardianRankTitle
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
+import com.example.util.FormatUtils
 
 @Composable
 fun SmilesleepRightDrawer(
@@ -81,13 +81,12 @@ fun SmilesleepRightDrawer(
     cosmetics: List<ArenaCosmeticItem>,
     dreamGuardStats: DreamGuardStats,
     isProActive: Boolean,
-    circleMemberCount: Int,
-    myCircleRank: Int,
+    todaySleepMinutes: Int = 0,
+    avgSleepMinutes: Int = 0,
     themeMode: ThemeMode,
     onSelectTheme: (ThemeMode) -> Unit,
     onOpenDreamGuard: () -> Unit,
     onOpenAi: () -> Unit,
-    onOpenCommunity: () -> Unit,
     onOpenNightlyReads: () -> Unit,
     onOpenPrayerAdhan: () -> Unit,
     onOpenCredits: () -> Unit,
@@ -250,6 +249,40 @@ fun SmilesleepRightDrawer(
                                     modifier = Modifier.weight(0.8f),
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                val todayLabel = if (todaySleepMinutes > 0) {
+                                    "Today: ${FormatUtils.formatMinutesReadable(todaySleepMinutes)}"
+                                } else {
+                                    "Today: —"
+                                }
+                                val avgLabel = if (avgSleepMinutes > 0) {
+                                    "Avg: ${FormatUtils.formatMinutesReadable(avgSleepMinutes)}/day"
+                                } else {
+                                    "Avg: —"
+                                }
+                                DrawerStatPill(
+                                    label = todayLabel,
+                                    tint = primary,
+                                    bg = smile.blueSoft,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DrawerStatPill(
+                                    label = avgLabel,
+                                    tint = smile.successIcon,
+                                    bg = smile.successSoft,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Text(
+                                text = "Automatic sleep monitor active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
@@ -366,24 +399,6 @@ fun SmilesleepRightDrawer(
                         onClick = {
                             onDismiss()
                             onOpenAi()
-                        },
-                    )
-
-                    val circleSub = when {
-                        myCircleRank > 0 -> "Rank #$myCircleRank • Live XP & cheers"
-                        circleMemberCount > 0 -> "$circleMemberCount real sleepers • Leaderboard"
-                        else -> "Live XP leaderboard & cheers"
-                    }
-                    DrawerItemRow(
-                        title = "Sleep Circle",
-                        subtitle = circleSub,
-                        icon = Icons.Rounded.Groups,
-                        iconBg = smile.amberSoft,
-                        accentTint = smile.amberIcon,
-                        testTag = "nav_menu_community",
-                        onClick = {
-                            onDismiss()
-                            onOpenCommunity()
                         },
                     )
 

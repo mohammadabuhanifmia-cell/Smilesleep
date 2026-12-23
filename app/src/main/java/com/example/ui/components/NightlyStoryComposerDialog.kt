@@ -63,15 +63,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.NIGHTLY_CATEGORIES
+import com.example.data.SleepStory
 import java.io.ByteArrayOutputStream
 
 /**
- * Full-screen-safe, keyboard-aware story composer dialog for Nightly Reads.
+ * Full-screen-safe, keyboard-aware story composer/editor dialog for Nightly Reads.
  * Pinned header + scrollable form + pinned footer so nothing is ever cut off.
- * Stories are reviewed before saving — unapproved stories are never published live.
+ * Stories and edits are reviewed before saving live — unapproved content is never published.
  */
 @Composable
 fun NightlyStoryComposerDialog(
+    initialStory: SleepStory? = null,
     onSubmit: (
         title: String,
         subtitle: String,
@@ -85,16 +87,31 @@ fun NightlyStoryComposerDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val isEditing = initialStory != null
     val storyCategories = remember { NIGHTLY_CATEGORIES.filter { it != "All" } }
 
-    var title by remember { mutableStateOf("") }
-    var subtitle by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(storyCategories.firstOrNull() ?: "Evening Ritual") }
-    var tagsRaw by remember { mutableStateOf("") }
-    var coverModeUrl by remember { mutableStateOf(false) }
-    var coverImageUrl by remember { mutableStateOf("") }
-    var coverImageBase64 by remember { mutableStateOf<String?>(null) }
+    var title by remember(initialStory?.id) { mutableStateOf(initialStory?.title.orEmpty()) }
+    var subtitle by remember(initialStory?.id) { mutableStateOf(initialStory?.subtitle.orEmpty()) }
+    var body by remember(initialStory?.id) { mutableStateOf(initialStory?.body.orEmpty()) }
+    var category by remember(initialStory?.id) {
+        mutableStateOf(
+            initialStory?.category?.takeIf { it in storyCategories }
+                ?: storyCategories.firstOrNull()
+                ?: "Evening Ritual",
+        )
+    }
+    var tagsRaw by remember(initialStory?.id) {
+        mutableStateOf(initialStory?.tags?.joinToString(", ").orEmpty())
+    }
+    var coverModeUrl by remember(initialStory?.id) {
+        mutableStateOf(!initialStory?.coverImageUrl.isNullOrBlank())
+    }
+    var coverImageUrl by remember(initialStory?.id) {
+        mutableStateOf(initialStory?.coverImageUrl.orEmpty())
+    }
+    var coverImageBase64 by remember(initialStory?.id) {
+        mutableStateOf(initialStory?.coverImageBase64)
+    }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -183,12 +200,16 @@ fun NightlyStoryComposerDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Write a Nightly Story",
+                                text = if (isEditing) "Edit Nightly Story" else "Write a Nightly Story",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "Share a peaceful reflection, ritual, or calming bedtime read.",
+                                text = if (isEditing) {
+                                    "Update your story details. Approved edits publish immediately."
+                                } else {
+                                    "Share a peaceful reflection, ritual, or calming bedtime read."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -454,7 +475,11 @@ fun NightlyStoryComposerDialog(
                                 Spacer(Modifier.width(8.dp))
                             }
                             Text(
-                                text = if (isSubmitting) "Reviewing..." else "Publish Story",
+                                text = when {
+                                    isSubmitting -> if (isEditing) "Saving..." else "Reviewing..."
+                                    isEditing -> "Save Changes"
+                                    else -> "Publish Story"
+                                },
                                 maxLines = 1,
                                 softWrap = false,
                             )

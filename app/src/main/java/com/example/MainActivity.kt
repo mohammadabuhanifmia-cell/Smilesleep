@@ -120,7 +120,6 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SleepCircleScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
@@ -267,6 +266,7 @@ private fun SmilesleepRootApp(
     } else {
         SmilesleepMainApp(
             currentUser = currentUser,
+            isSigningIn = authBusy,
             vm = vm,
             showSplashInitially = showSplash,
             onSplashFinished = { showSplash = false },
@@ -282,6 +282,7 @@ private fun SmilesleepRootApp(
 @Composable
 private fun SmilesleepMainApp(
     currentUser: FirebaseUser?,
+    isSigningIn: Boolean = false,
     vm: SmilesleepViewModel,
     showSplashInitially: Boolean,
     onSplashFinished: () -> Unit,
@@ -332,10 +333,8 @@ private fun SmilesleepMainApp(
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
     val mediaVolumePercent by vm.mediaVolumePercent.collectAsStateWithLifecycle()
-    val circleMembers by vm.circleMembers.collectAsStateWithLifecycle()
-    val myCheers by vm.myCheers.collectAsStateWithLifecycle()
-    val circleBusy by vm.circleBusy.collectAsStateWithLifecycle()
-    val circleError by vm.circleError.collectAsStateWithLifecycle()
+    val todaySleepMinutes by vm.todaySleepMinutes.collectAsStateWithLifecycle()
+    val avgSleepMinutes by vm.avgSleepMinutes.collectAsStateWithLifecycle()
     val arenaProfileLoaded by vm.arenaProfileLoaded.collectAsStateWithLifecycle()
     val arenaProfile by vm.arenaProfile.collectAsStateWithLifecycle()
     val arenaContacts by vm.arenaContacts.collectAsStateWithLifecycle()
@@ -369,15 +368,6 @@ private fun SmilesleepMainApp(
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
     val arenaBlockedUsers by vm.arenaBlockedUsers.collectAsStateWithLifecycle()
-    val myCircleMember = remember(circleMembers, currentUser?.uid) {
-        val uid = currentUser?.uid ?: return@remember null
-        circleMembers.firstOrNull { it.userId == uid }
-    }
-    val myCircleRank = remember(circleMembers, currentUser?.uid) {
-        val uid = currentUser?.uid ?: return@remember 0
-        val idx = circleMembers.indexOfFirst { it.userId == uid }
-        if (idx >= 0) idx + 1 else 0
-    }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
     var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
@@ -394,7 +384,6 @@ private fun SmilesleepMainApp(
     var showCredits by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
-    var showSleepCircle by remember { mutableStateOf(false) }
     var showPrayerAdhan by remember { mutableStateOf(false) }
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
@@ -455,7 +444,6 @@ private fun SmilesleepMainApp(
                     showBugReportSheet = true
                 }
                 NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
-                NotificationTarget.COMMUNITY -> showSleepCircle = true
                 NotificationTarget.CHAT_ARENA -> {
                     currentTab = AppDestination.ARENA
                     if (!pendingArenaChatId.isNullOrBlank()) {
@@ -487,6 +475,7 @@ private fun SmilesleepMainApp(
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshPermissions()
                 vm.refreshMediaVolume()
+                vm.evaluateSleepActivityOnResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -718,7 +707,6 @@ private fun SmilesleepMainApp(
                                 onOpenBedsideClock = { showBedsideClock = true },
                                 onOpenCredits = { showCredits = true },
                                 onOpenAiAssistant = { showAiAssistant = true },
-                                onOpenCommunity = { showSleepCircle = true },
                                 onOpenNightlyReads = {
                                     currentTab = AppDestination.EXPLORE
                                     exploreSection = 1
@@ -758,8 +746,6 @@ private fun SmilesleepMainApp(
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onSignInClick = onSignInClick,
                                 onOpenPrayerAdhan = { showPrayerAdhan = true },
-                                circleMemberCount = circleMembers.size,
-                                myCircleRank = myCircleRank,
                                 openNavMenuTrigger = openNavMenuTrigger,
                                 onNavButtonBoundsChanged = { navButtonBounds = it },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
@@ -796,6 +782,13 @@ private fun SmilesleepMainApp(
                                 currentUid = currentUser?.uid,
                                 onSubmitUserStory = vm::submitUserStoryWithSilentReview,
                                 onToggleStoryLike = vm::toggleStoryLike,
+                                authorsDirectory = arenaDirectory,
+                                isSigningIn = isSigningIn,
+                                followingAuthorUids = followingUids,
+                                onToggleFollowAuthor = { uid ->
+                                    val authorName = arenaDirectory.firstOrNull { it.userId == uid }?.displayName ?: "Author"
+                                    vm.toggleFollowAuthor(uid, authorName)
+                                },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                             )
 
@@ -825,10 +818,13 @@ private fun SmilesleepMainApp(
                                 peerProfilesCache = peerProfilesCache,
                                 countryMemberCounts = countryMemberCounts,
                                 joinedEventIds = joinedEventIds,
-                                userXp = myCircleMember?.xp ?: 0L,
-                                userLevel = myCircleMember?.level ?: 1,
-                                userStreakDays = myCircleMember?.streakDays ?: 0,
+                                userXp = prefs.userXp,
+                                userLevel = com.example.data.sleepLevelForXp(prefs.userXp),
+                                userStreakDays = prefs.userStreakDays,
                                 xpHistory = xpHistory,
+                                todaySleepMinutes = todaySleepMinutes,
+                                avgSleepMinutes = avgSleepMinutes,
+                                isSigningIn = isSigningIn,
                                 activeLoungeCountryCode = activeLoungeCountryCode,
                                 activeLoungeChatId = activeLoungeChatId,
                                 activeLoungeTitle = activeLoungeTitle,
@@ -1016,6 +1012,7 @@ private fun SmilesleepMainApp(
                                 userEmail = currentUser?.email,
                                 isSignedIn = currentUser != null,
                                 isAdminUser = isAdminUser,
+                                isSigningIn = isSigningIn,
                                 entitlement = entitlement,
                                 entitlementLoading = entitlementLoading,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
@@ -1181,7 +1178,6 @@ private fun SmilesleepMainApp(
                                 showBugReportSheet = true
                             }
                             NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
-                            NotificationTarget.COMMUNITY -> showSleepCircle = true
                             NotificationTarget.CHAT_ARENA -> currentTab = AppDestination.ARENA
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
@@ -1227,6 +1223,19 @@ private fun SmilesleepMainApp(
                         onToggleFollow = { vm.toggleFollowAuthor(story.authorUid, story.authorName) },
                         onToggleLike = { vm.toggleStoryLike(story) },
                         onToggleDislike = { vm.toggleStoryDislike(story) },
+                        onUpdateStory = { title, subtitle, body, category, tags, coverImageUrl, coverImageBase64, onDone ->
+                            vm.updateUserStoryWithSilentReview(
+                                story = story,
+                                title = title,
+                                subtitle = subtitle,
+                                body = body,
+                                category = category,
+                                tags = tags,
+                                coverImageUrl = coverImageUrl,
+                                coverImageBase64 = coverImageBase64,
+                                onDone = onDone,
+                            )
+                        },
                         onDeleteStory = {
                             vm.deleteStoryByOwner(story) { activeReaderStory = null }
                         },
@@ -1254,29 +1263,6 @@ private fun SmilesleepMainApp(
                     onRunTaskNow = vm::runAiTaskNow,
                     onDeleteTask = vm::deleteAiTask,
                     onDismiss = { showAiAssistant = false },
-                )
-            }
-
-            // Sleep Circle Community Overlay (Real Users, Leaderboard, XP & Cheers)
-            AnimatedVisibility(
-                visible = showSleepCircle,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            ) {
-                SleepCircleScreen(
-                    isSignedIn = currentUser != null,
-                    currentUserUid = currentUser?.uid,
-                    members = circleMembers,
-                    myCheers = myCheers,
-                    lastDailyCheckInDay = prefs.lastDailyCheckInDay,
-                    isBusy = circleBusy,
-                    errorMessage = circleError,
-                    onSignInClick = onSignInClick,
-                    onJoinCircle = vm::joinSleepCircle,
-                    onDailyCheckIn = vm::dailyCircleCheckIn,
-                    onUpdateProfile = vm::updateCircleProfile,
-                    onSendCheer = vm::sendCheerToMember,
-                    onDismiss = { showSleepCircle = false },
                 )
             }
 
@@ -1399,13 +1385,12 @@ private fun SmilesleepMainApp(
                 cosmetics = arenaCosmetics,
                 dreamGuardStats = dreamGuardStats,
                 isProActive = entitlement.isProActive(),
-                circleMemberCount = circleMembers.size,
-                myCircleRank = myCircleRank,
+                todaySleepMinutes = todaySleepMinutes,
+                avgSleepMinutes = avgSleepMinutes,
                 themeMode = prefs.themeMode,
                 onSelectTheme = vm::setThemeMode,
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenAi = { showAiAssistant = true },
-                onOpenCommunity = { showSleepCircle = true },
                 onOpenNightlyReads = {
                     currentTab = AppDestination.EXPLORE
                     exploreSection = 1
@@ -1494,7 +1479,6 @@ private fun SmilesleepMainApp(
                 navButtonBounds != null &&
                 !showNotifications &&
                 !showNowPlaying &&
-                !showSleepCircle &&
                 !showPrayerAdhan &&
                 !showRightNavDrawer &&
                 !showDreamGuard &&
@@ -1573,6 +1557,7 @@ private fun SmilesleepMainApp(
         if (showBugReportSheet) {
             BugReportSheet(
                 isSignedIn = currentUser != null,
+                isSigningIn = isSigningIn,
                 myReports = myBugReports,
                 onSignInClick = onSignInClick,
                 onSubmitBugReport = vm::submitBugReport,
@@ -1584,6 +1569,7 @@ private fun SmilesleepMainApp(
             SubscriptionSheet(
                 entitlement = entitlement,
                 isSignedIn = currentUser != null,
+                isSigningIn = isSigningIn,
                 myCreditOrders = myCreditOrders,
                 promptReason = subscriptionPromptReason,
                 onSelectCountry = vm::setPreferredCountry,

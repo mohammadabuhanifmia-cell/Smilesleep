@@ -91,6 +91,7 @@ import kotlinx.coroutines.delay
 fun SubscriptionSheet(
     entitlement: UserEntitlement,
     isSignedIn: Boolean,
+    isSigningIn: Boolean = false,
     myCreditOrders: List<CreditTopUpOrder> = emptyList(),
     promptReason: String?,
     onSelectCountry: (String) -> Unit,
@@ -299,10 +300,8 @@ fun SubscriptionSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(
-                            onClick = {
-                                onDismiss()
-                                onSignInClick()
-                            },
+                            onClick = onSignInClick,
+                            enabled = !isSigningIn,
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
                             modifier = Modifier
@@ -310,7 +309,17 @@ fun SubscriptionSheet(
                                 .height(48.dp)
                                 .testTag("sub_guest_sign_in_button"),
                         ) {
-                            Text("Sign In with Google", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            if (isSigningIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Signing in…", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            } else {
+                                Text("Sign In with Google", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -339,6 +348,7 @@ fun SubscriptionSheet(
                 CreditTopUpFormContent(
                     pricing = pricing,
                     isSignedIn = isSignedIn,
+                    isSigningIn = isSigningIn,
                     selectedMethod = selectedPaymentMethod,
                     onSelectMethod = { selectedPaymentMethod = it },
                     onSignInClick = onSignInClick,
@@ -1051,6 +1061,7 @@ private fun SubscribedActiveView(
 private fun CreditTopUpFormContent(
     pricing: CountryPricing,
     isSignedIn: Boolean,
+    isSigningIn: Boolean = false,
     selectedMethod: String,
     onSelectMethod: (String) -> Unit,
     onSignInClick: () -> Unit,
@@ -1111,10 +1122,21 @@ private fun CreditTopUpFormContent(
                 )
                 Button(
                     onClick = onSignInClick,
+                    enabled = !isSigningIn,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
-                    Text("Sign In with Google", fontWeight = FontWeight.Bold)
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Signing in…", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Sign In with Google", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

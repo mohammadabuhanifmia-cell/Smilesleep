@@ -474,3 +474,97 @@ private fun BufferedSource.squashToDirectByteBuffer(): ByteBuffer {
     byteBuffer.flip()
     return byteBuffer
 }
+
+/**
+ * Plays a bundled `@DrawableRes` animated GIF (e.g. `anim_waterfall`, `anim_fire_flames`)
+ * at full native frame rate across all Android API levels without Coil bitmap flattening.
+ */
+@Composable
+fun AnimatedResourceGif(
+    @androidx.annotation.DrawableRes resId: Int,
+    contentDescription: String? = null,
+    contentScale: ContentScale = ContentScale.Crop,
+    alpha: Float = 1f,
+    modifier: Modifier = Modifier,
+) {
+    if (resId == 0) return
+    val context = LocalContext.current
+    var gifDrawable by remember(resId) { mutableStateOf<Drawable?>(null) }
+
+    LaunchedEffect(resId) {
+        gifDrawable = withContext(Dispatchers.IO) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val src = ImageDecoder.createSource(context.resources, resId)
+                    ImageDecoder.decodeDrawable(src) { decoder, _, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }.also { d ->
+                        if (d is AnimatedImageDrawable) {
+                            d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        }
+                    }
+                } else {
+                    val bytes = context.resources.openRawResource(resId).use { it.readBytes() }
+                    val bb = ByteBuffer.allocateDirect(bytes.size).apply {
+                        put(bytes)
+                        flip()
+                    }
+                    GifDrawable(Loader { ByteBufferReader(bb.duplicate()) }).apply {
+                        setLoopLimit(0)
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+
+    val scaleType = when (contentScale) {
+        ContentScale.Crop -> ImageView.ScaleType.CENTER_CROP
+        ContentScale.FillBounds -> ImageView.ScaleType.FIT_XY
+        ContentScale.FillWidth -> ImageView.ScaleType.FIT_CENTER
+        else -> ImageView.ScaleType.FIT_CENTER
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                isClickable = false
+                isFocusable = false
+                setOnTouchListener { _, _ -> false }
+                importantForAccessibility = if (contentDescription.isNullOrBlank()) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                }
+                this.contentDescription = contentDescription
+                this.scaleType = scaleType
+                this.alpha = alpha
+                adjustViewBounds = false
+            }
+        },
+        update = { iv ->
+            iv.scaleType = scaleType
+            iv.alpha = alpha
+            iv.contentDescription = contentDescription
+            val cur = iv.drawable
+            val next = gifDrawable
+            if (cur !== next) {
+                if (cur is Animatable && cur.isRunning) {
+                    runCatching { cur.stop() }
+                }
+                iv.setImageDrawable(next)
+            }
+            if (next is Animatable && !next.isRunning) {
+                runCatching { next.start() }
+            }
+        },
+        onRelease = { iv ->
+            val d = iv.drawable
+            if (d is Animatable && d.isRunning) {
+                runCatching { d.stop() }
+            }
+            iv.setImageDrawable(null)
+        },
+    )
+}
+

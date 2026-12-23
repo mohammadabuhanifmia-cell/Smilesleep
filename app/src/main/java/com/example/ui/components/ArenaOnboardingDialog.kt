@@ -99,6 +99,8 @@ fun ArenaProfileSetupDialog(
     userLevel: Int = 1,
     userStreakDays: Int = 0,
     xpHistory: List<XpHistoryEntry> = emptyList(),
+    todaySleepMinutes: Int = 0,
+    avgSleepMinutes: Int = 0,
     onOpenSubscription: () -> Unit,
     onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
     onSaveProfile: (
@@ -518,15 +520,55 @@ fun ArenaProfileSetupDialog(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        if (xpHistory.isNotEmpty()) {
-                            HorizontalDivider(color = smile.divider)
-                            Text(
-                                text = "Recent XP Earned",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ProfileStatPill(
+                                label = "Today Sleep",
+                                value = if (todaySleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
+                                bg = smile.blueSoft,
+                                fg = primary,
+                                modifier = Modifier.weight(1f),
                             )
+                            ProfileStatPill(
+                                label = "Avg / Day",
+                                value = if (avgSleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
+                                bg = smile.blueSoft,
+                                fg = primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (xpHistory.isNotEmpty()) {
+                            var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
+                            val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)
+                            HorizontalDivider(color = smile.divider)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Recent XP Earned (${xpHistory.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (xpHistory.size > 5) {
+                                    TextButton(
+                                        onClick = { showAllXp = !showAllXp },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = if (showAllXp) "Show less" else "Show all (${xpHistory.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
                             val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
-                            xpHistory.take(6).forEach { entry ->
+                            displayedXp.forEach { entry ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,

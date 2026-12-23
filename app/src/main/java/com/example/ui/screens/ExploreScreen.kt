@@ -117,6 +117,10 @@ fun ExploreScreen(
     currentUid: String? = null,
     onSubmitUserStory: ((title: String, subtitle: String, body: String, category: String, tags: List<String>, coverImageUrl: String?, coverImageBase64: String?, onDone: (Boolean, String) -> Unit) -> Unit)? = null,
     onToggleStoryLike: ((SleepStory) -> Unit)? = null,
+    authorsDirectory: List<com.example.data.ArenaDirectoryMember> = emptyList(),
+    isSigningIn: Boolean = false,
+    followingAuthorUids: Set<String> = emptySet(),
+    onToggleFollowAuthor: ((String) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
@@ -208,6 +212,10 @@ fun ExploreScreen(
                     onOpenStory = onOpenStory,
                     onToggleBookmark = onToggleStoryBookmark,
                     currentUid = currentUid,
+                    authorsDirectory = authorsDirectory,
+                    isSigningIn = isSigningIn,
+                    followingAuthorUids = followingAuthorUids,
+                    onToggleFollowAuthor = onToggleFollowAuthor,
                     onSubmitStory = onSubmitUserStory,
                     onToggleLike = onToggleStoryLike,
                 )
@@ -323,6 +331,7 @@ fun ExploreScreen(
                             Spacer(Modifier.height(16.dp))
                             androidx.compose.material3.OutlinedButton(
                                 onClick = onSignInClick,
+                                enabled = !isSigningIn,
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, smile.divider),
                                 colors = ButtonDefaults.outlinedButtonColors(
@@ -333,9 +342,19 @@ fun ExploreScreen(
                                     .fillMaxWidth()
                                     .height(50.dp),
                             ) {
-                                GoogleLogoIcon(size = 19.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text("Continue with Google", fontWeight = FontWeight.Bold)
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = primary,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Signing in…", fontWeight = FontWeight.Bold)
+                                } else {
+                                    GoogleLogoIcon(size = 19.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Continue with Google", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }

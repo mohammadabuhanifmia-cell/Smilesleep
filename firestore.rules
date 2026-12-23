@@ -163,34 +163,6 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
-    function isValidAvatarStyle(style) {
-      return style in ['moon', 'star', 'cloud', 'wave', 'lantern', 'owl'];
-    }
-
-    function isValidSleepCircleMember(d) {
-      return d.keys().hasAll(['displayName', 'avatarStyle', 'xp', 'level', 'totalMinutes', 'sessionsCompleted', 'streakDays', 'lastActiveMs', 'updatedAt'])
-        && d.keys().hasOnly(['displayName', 'avatarStyle', 'xp', 'level', 'totalMinutes', 'sessionsCompleted', 'streakDays', 'statusNote', 'lastActiveMs', 'updatedAt'])
-        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
-        && d.avatarStyle is string && isValidAvatarStyle(d.avatarStyle)
-        && d.xp is number && d.xp >= 0 && d.xp <= 1000000
-        && d.level is number && d.level >= 1 && d.level <= 100
-        && d.totalMinutes is number && d.totalMinutes >= 0 && d.totalMinutes <= 1000000
-        && d.sessionsCompleted is number && d.sessionsCompleted >= 0 && d.sessionsCompleted <= 100000
-        && d.streakDays is number && d.streakDays >= 0 && d.streakDays <= 3650
-        && (!('statusNote' in d) || (d.statusNote is string && d.statusNote.size() <= 120))
-        && d.lastActiveMs is number && d.lastActiveMs >= 0
-        && d.updatedAt is timestamp;
-    }
-
-    function isValidCheer(d) {
-      return d.keys().hasAll(['senderUid', 'senderName', 'message', 'createdAt'])
-        && d.keys().hasOnly(['senderUid', 'senderName', 'message', 'createdAt'])
-        && d.senderUid is string && d.senderUid.size() >= 1 && d.senderUid.size() <= 128
-        && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 60
-        && d.message is string && d.message.size() >= 1 && d.message.size() <= 160
-        && d.createdAt is timestamp;
-    }
-
     function isValidBugCategory(cat) {
       return cat in ['Technical Problem', 'Audio / Playback', 'Alarm / Prayer', 'UI / Layout', 'Other'];
     }
@@ -315,10 +287,11 @@ service cloud.firestore {
           ) || (
             isSignedIn()
             && existing().createdBy == request.auth.uid
-            && existing().moderationStatus == 'pending'
             && incoming().moderationStatus in ['approved', 'rejected']
             && incoming().updatedAt <= request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subtitle', 'body', 'category', 'authorName',
+              'coverImageUrl', 'coverImageBase64', 'tags', 'readMinutes',
               'moderationStatus', 'moderationReason', 'updatedAt'
             ])
           ) || (
@@ -393,29 +366,6 @@ service cloud.firestore {
         && incoming().updatedAt <= request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
       allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
-    }
-
-    // Sleep Circle community leaderboard profiles (no PII emails) & Sweet-Dreams cheers
-    match /sleep_circle/{userId} {
-      allow get, list: if isSignedIn();
-      allow create, update: if isOwner(userId)
-        && isValidId(userId)
-        && isValidSleepCircleMember(incoming())
-        && incoming().updatedAt <= request.time;
-      allow delete: if isOwner(userId) || isAdmin();
-
-      match /cheers/{senderUid} {
-        allow get, list: if isSignedIn();
-        allow create: if isSignedIn()
-          && isValidId(senderUid)
-          && senderUid == request.auth.uid
-          && senderUid != userId
-          && isValidCheer(incoming())
-          && incoming().senderUid == request.auth.uid
-          && incoming().createdAt <= request.time;
-        allow update: if false;
-        allow delete: if isOwner(userId) || isOwner(senderUid) || isAdmin();
-      }
     }
 
     // Per-user private profile & synced favorites
@@ -550,6 +500,7 @@ service cloud.firestore {
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
+          'todaySleepMinutes', 'avgSleepMinutes',
           'suspended', 'suspendReason',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
@@ -582,6 +533,8 @@ service cloud.firestore {
         && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
         && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
         && (!('dreamGameUpgrades' in d) || (d.dreamGameUpgrades is map && d.dreamGameUpgrades.size() <= 20))
+        && (!('todaySleepMinutes' in d) || (d.todaySleepMinutes is number && d.todaySleepMinutes >= 0 && d.todaySleepMinutes <= 1440))
+        && (!('avgSleepMinutes' in d) || (d.avgSleepMinutes is number && d.avgSleepMinutes >= 0 && d.avgSleepMinutes <= 1440))
         && (!('suspended' in d) || d.suspended is bool)
         && (!('suspendReason' in d) || (d.suspendReason is string && d.suspendReason.size() <= 300))
         && d.lastSeenMs is number && d.lastSeenMs >= 0
@@ -796,6 +749,7 @@ service cloud.firestore {
           'xp', 'level', 'streakDays',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel',
+          'todaySleepMinutes', 'avgSleepMinutes',
           'lastSeenMs', 'updatedAt'
         ])
         && isValidArenaHandle(d.handle)
@@ -823,6 +777,8 @@ service cloud.firestore {
         && (!('dreamCoins' in d) || (d.dreamCoins is number && d.dreamCoins >= 0 && d.dreamCoins <= 100000000))
         && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
         && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
+        && (!('todaySleepMinutes' in d) || (d.todaySleepMinutes is number && d.todaySleepMinutes >= 0 && d.todaySleepMinutes <= 1440))
+        && (!('avgSleepMinutes' in d) || (d.avgSleepMinutes is number && d.avgSleepMinutes >= 0 && d.avgSleepMinutes <= 1440))
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.updatedAt is timestamp;
     }

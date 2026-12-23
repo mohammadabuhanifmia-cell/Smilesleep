@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -363,7 +364,20 @@ class SmilesleepPlaybackService : MediaSessionService() {
             val ended = System.currentTimeMillis()
             val summary = PlaybackBridge.snapshot.value.displayTitle
             serviceScope.launch(Dispatchers.IO) {
-                (application as? SmilesleepApplication)?.repository?.logSleepSession(started, ended, summary)
+                val repo = (application as? SmilesleepApplication)?.repository
+                if (repo != null) {
+                    repo.logSleepSession(started, ended, summary)
+                    val minutes = (((ended - started) / 60_000L).toInt()).coerceAtLeast(1)
+                    val p = repo.preferencesFlow.first()
+                    com.example.util.SleepActivityMonitor.evaluateLowSleepAlert(
+                        context = applicationContext,
+                        repository = repo,
+                        todayTotalMin = p.todaySleepMinutes(ended),
+                        sessionMin = minutes,
+                        endedAtMs = ended,
+                        lastAlertDate = p.lastLowSleepAlertDate,
+                    )
+                }
             }
         }
         sessionStartedAtMs = 0L

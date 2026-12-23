@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -9,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +37,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mosque
@@ -49,12 +55,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +104,7 @@ import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
+import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
@@ -143,7 +153,6 @@ fun HomeScreen(
     onOpenBedsideClock: () -> Unit,
     onOpenCredits: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
-    onOpenCommunity: () -> Unit = {},
     onOpenNightlyReads: () -> Unit = {},
     onOpenExploreTab: () -> Unit = {},
     onHomeBannerAction: (String) -> Unit = {},
@@ -152,8 +161,6 @@ fun HomeScreen(
     onOpenSubscription: () -> Unit = {},
     onSignInClick: () -> Unit = {},
     onOpenPrayerAdhan: () -> Unit = {},
-    circleMemberCount: Int = 0,
-    myCircleRank: Int = 0,
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
@@ -249,6 +256,38 @@ fun HomeScreen(
         }
     }
 
+    var typedSuggestion by remember { mutableStateOf("rain sounds") }
+    LaunchedEffect(searchQuery.isEmpty()) {
+        if (!searchQuery.isEmpty()) return@LaunchedEffect
+        val prompts = listOf(
+            "rain sounds",
+            "Fajr Adhan",
+            "Call Reminder",
+            "sleep stories",
+            "Dream Guard",
+            "wake-up alarm",
+            "Chat Arena",
+            "Smilesleep AI",
+            "brown noise",
+            "breathing calm",
+        )
+        var idx = 0
+        while (true) {
+            val word = prompts[idx % prompts.size]
+            for (i in 1..word.length) {
+                typedSuggestion = word.substring(0, i)
+                delay(72L)
+            }
+            delay(1650L)
+            for (i in word.length - 1 downTo 0) {
+                typedSuggestion = word.substring(0, i)
+                delay(38L)
+            }
+            delay(260L)
+            idx++
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -276,11 +315,8 @@ fun HomeScreen(
                     onBellClick = onOpenPermissions,
                     onOpenCredits = onOpenCredits,
                     onAiClick = onOpenAiAssistant,
-                    onCommunityClick = onOpenCommunity,
                     onNightlyClick = onOpenNightlyReads,
                     onPrayerClick = onOpenPrayerAdhan,
-                    circleMemberCount = circleMemberCount,
-                    myCircleRank = myCircleRank,
                     isProActive = isProActive,
                     openNavMenuTrigger = openNavMenuTrigger,
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
@@ -292,7 +328,7 @@ fun HomeScreen(
             item {
                 PillSearchBar(
                     query = searchQuery,
-                    placeholder = "Search Smilesleep “Rain”, songs, alarms",
+                    placeholder = "Search Smilesleep for \"$typedSuggestion\"",
                     onQueryChange = onSearchQueryChange,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
@@ -667,6 +703,14 @@ fun HomeScreen(
                 }
             }
 
+            // 1B. Illustrated Sleep & Gratitude Quotes Card
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                SleepGratitudeQuotesBannerCard(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+
             // 2. Wake-Up Alarms Card
             item {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -930,21 +974,21 @@ fun HomeScreen(
             }
         }
 
-        // Waterfall from top + fire flames from bottom Easter Egg overlay (non-blocking)
+        // Waterfall from top + fire flames from bottom Easter Egg overlay (native animated GIFs, non-blocking)
         AnimatedVisibility(
             visible = showEasterEgg && waterfallResId != 0,
             enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { -it / 2 },
             exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            AsyncImage(
-                model = waterfallResId,
+            AnimatedResourceGif(
+                resId = waterfallResId,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alpha = 0.88f,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
-                    .graphicsLayer { alpha = 0.88f },
+                    .height(250.dp),
             )
         }
 
@@ -954,15 +998,250 @@ fun HomeScreen(
             exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            AsyncImage(
-                model = fireFlamesResId,
+            AnimatedResourceGif(
+                resId = fireFlamesResId,
                 contentDescription = null,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Crop,
+                alpha = 0.90f,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
-                    .graphicsLayer { alpha = 0.9f },
+                    .height(210.dp),
             )
+        }
+    }
+}
+
+private data class CalmQuoteItem(
+    val category: String,
+    val quote: String,
+    val author: String,
+)
+
+private val SLEEP_GRATITUDE_QUOTES = listOf(
+    CalmQuoteItem("GRATITUDE", "Gratitude turns the quiet end of today into tomorrow's gentlest strength.", "Evening Reflection"),
+    CalmQuoteItem("SLEEP PEACE", "Rest is not falling behind; it is how your heart repairs for dawn.", "Smilesleep Journal"),
+    CalmQuoteItem("NIGHT DUA", "In the stillness of the night, a whispered thank-you carries farther than any worry.", "Peaceful Heart"),
+    CalmQuoteItem("MINDFULNESS", "Set down what you could not finish today. The night asks only for your breath.", "Calm Reminder"),
+    CalmQuoteItem("GRATITUDE", "Count three soft blessings before closing your eyes—light for every dream.", "Bedtime Habit"),
+    CalmQuoteItem("SLEEP SCIENCE", "A calm breathing rhythm invites your nervous system to unlock deep restorative rest.", "Rest Wisdom"),
+    CalmQuoteItem("INNER CALM", "Peace comes the moment you trust the night to hold you.", "Midnight Thought"),
+    CalmQuoteItem("GRATITUDE", "Thank your body for every step it carried you through today.", "Evening Ritual"),
+    CalmQuoteItem("SPIRITUAL", "With every breath out, release fear; with every dawn, welcome mercy.", "Dawn Reflection"),
+    CalmQuoteItem("SLEEP PEACE", "Silence is not empty—it is full of gentle answers waiting in stillness.", "Quiet Sanctuary"),
+    CalmQuoteItem("MINDFULNESS", "Let softness replace hurry tonight. You deserve unhurried rest.", "Smilesleep Note"),
+    CalmQuoteItem("GRATITUDE", "Even a rainy evening becomes warm when met with a thankful heart.", "Night Rain"),
+    CalmQuoteItem("REST", "Sleep is the golden chain that ties health and peaceful clarity together.", "Thomas Dekker"),
+    CalmQuoteItem("INNER CALM", "Leave tomorrow's questions for tomorrow's daylight.", "Bedtime Rule"),
+    CalmQuoteItem("GRATITUDE", "A grateful heart sleeps lighter and wakes kinder.", "Calm Saying"),
+    CalmQuoteItem("SLEEP PEACE", "Soften your shoulders, unclench your jaw, and let the night cradle your thoughts.", "Body Scan"),
+    CalmQuoteItem("SPIRITUAL", "Before sleeping, forgive yourself and others so the heart enters night free.", "Heart Hygiene"),
+    CalmQuoteItem("MINDFULNESS", "Notice the quiet rhythm of raindrops and match your breath to its peace.", "Rain Mantra"),
+    CalmQuoteItem("GRATITUDE", "Small joys remembered at midnight become bright mornings.", "Daily Grace"),
+    CalmQuoteItem("SLEEP PEACE", "The stars do not rush across the sky; move through tonight at their pace.", "Night Sky"),
+    CalmQuoteItem("REST", "Deep rest is a gift you give to every person you will meet tomorrow.", "Gentle Wisdom"),
+    CalmQuoteItem("GRATITUDE", "Say Alhamdulillah for safe shelter, quiet air, and another breath of life.", "Nightly Shukr"),
+    CalmQuoteItem("MINDFULNESS", "Thoughts are passing clouds; your peace is the clear sky behind them.", "Calm Mind"),
+    CalmQuoteItem("SLEEP PEACE", "Dim the noise, welcome the dark, and trust the sunrise to arrive on time.", "Fajr Hope"),
+    CalmQuoteItem("GRATITUDE", "Celebrate even the tiniest victory you made today before drifting off.", "Evening Check-in"),
+    CalmQuoteItem("INNER CALM", "Your value is never measured by how exhausted you are. Rest well.", "Kindness Note"),
+    CalmQuoteItem("REST", "A peaceful night begins twenty minutes before your head meets the pillow.", "Sleep Craft"),
+    CalmQuoteItem("GRATITUDE", "Water the garden of your soul with gratitude before sleep.", "Calm Harvest"),
+    CalmQuoteItem("SPIRITUAL", "Guard your last five minutes awake with prayer, calm breath, and peace.", "Sacred Night"),
+    CalmQuoteItem("SLEEP PEACE", "May tonight wash away heaviness and return you to dawn renewed.", "Sweet Dreams"),
+)
+
+@Composable
+private fun SleepGratitudeQuotesBannerCard(
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val dayIndex = remember {
+        ((System.currentTimeMillis() / 86_400_000L) % SLEEP_GRATITUDE_QUOTES.size).toInt().coerceAtLeast(0)
+    }
+    var quoteIndex by remember { mutableIntStateOf(dayIndex) }
+    val current = SLEEP_GRATITUDE_QUOTES[quoteIndex % SLEEP_GRATITUDE_QUOTES.size]
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        shadowElevation = 3.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_quotes_card"),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_quotes_hero),
+                contentDescription = "Sleep and gratitude quotes banner",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xBD09162B),
+                                Color(0xD90E213F),
+                                Color(0xEB071022),
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.18f),
+                        ) {
+                            Text(
+                                text = current.category,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp,
+                                ),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        Text(
+                            text = "${(quoteIndex % SLEEP_GRATITUDE_QUOTES.size) + 1}/${SLEEP_GRATITUDE_QUOTES.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.FormatQuote,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = current,
+                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                    label = "quote_crossfade",
+                ) { item ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "“${item.quote}”",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontStyle = FontStyle.Italic,
+                                lineHeight = 23.sp,
+                            ),
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "— ${item.author}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFF93C5FD),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            onClick = {
+                                quoteIndex = (quoteIndex - 1 + SLEEP_GRATITUDE_QUOTES.size) % SLEEP_GRATITUDE_QUOTES.size
+                            },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("quotes_prev_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    contentDescription = "Previous quote",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                quoteIndex = (quoteIndex + 1) % SLEEP_GRATITUDE_QUOTES.size
+                            },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("quotes_next_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Next quote",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "“${current.quote}” — ${current.author}\n\nShared from Smilesleep",
+                                )
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, "Share quote")
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.20f),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("quotes_share_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Share quote",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Share",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

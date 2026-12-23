@@ -86,6 +86,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.ArenaAnnouncement
+import com.example.util.FormatUtils
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
@@ -151,6 +152,9 @@ fun ChatArenaScreen(
     userLevel: Int = 1,
     userStreakDays: Int = 0,
     xpHistory: List<XpHistoryEntry> = emptyList(),
+    todaySleepMinutes: Int = 0,
+    avgSleepMinutes: Int = 0,
+    isSigningIn: Boolean = false,
     activeLoungeCountryCode: String = "BD",
     activeLoungeChatId: String = "lounge_bd",
     activeLoungeTitle: String = "Bangladesh Lounge",
@@ -386,10 +390,21 @@ fun ChatArenaScreen(
                             )
                             Button(
                                 onClick = onSignInClick,
+                                enabled = !isSigningIn,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
                             ) {
-                                Text("Sign In to Join Arena", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Signing in…", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                } else {
+                                    Text("Sign In to Join Arena", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -1446,6 +1461,8 @@ fun ChatArenaScreen(
             userLevel = userLevel,
             userStreakDays = userStreakDays,
             xpHistory = xpHistory,
+            todaySleepMinutes = todaySleepMinutes,
+            avgSleepMinutes = avgSleepMinutes,
             onOpenSubscription = onOpenSubscription,
             onSaveStatus = onSaveStatus,
             onSaveProfile = onSaveProfile,
@@ -2269,7 +2286,7 @@ private fun ArenaPeerProfileDialog(
                             )
                         }
 
-                        // Public Dream Guard Achievement Row (visible to everyone)
+                        // Public Dream Guard & Automatic Sleep Monitor Stats (visible to everyone)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2293,6 +2310,43 @@ private fun ArenaPeerProfileDialog(
                                             text = value,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                             color = tint,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "TODAY SLEEP" to (if (peer.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(peer.todaySleepMinutes) else "—"),
+                                "AVG SLEEP / DAY" to (if (peer.avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(peer.avgSleepMinutes) else "—"),
+                            ).forEach { (label, value) ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = smile.blueSoft.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = primary,
                                             maxLines = 1,
                                             softWrap = false,
                                         )

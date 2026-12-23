@@ -74,4 +74,15 @@ object FormatUtils {
             else -> "In ${minutes}m"
         }
     }
+
+    fun formatMinutesReadable(totalMinutes: Int): String {
+        val safe = totalMinutes.coerceAtLeast(0)
+        val hours = safe / 60
+        val mins = safe % 60
+        return when {
+            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+            hours > 0 -> "${hours}h"
+            else -> "${mins}m"
+        }
+    }
 }

@@ -66,6 +66,7 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
         val cloudExplore = FirestoreExploreRepository(this)
         val cloudArena = FirestoreArenaRepository(this)
         repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, cloudExplore, cloudArena)
+        com.example.util.SleepActivityMonitor.register(this)
 
         // Ensure all enabled wake-up alarms and active AI scheduled tasks stay registered with AlarmManager
         appScope.launch {

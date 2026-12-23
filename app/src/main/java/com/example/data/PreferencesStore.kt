@@ -38,10 +38,14 @@ data class UserPreferences(
     val lastDailyCheckInDay: Long = 0L,
     val lastStreakDay: Long = 0L,
     val xpReadStoryIds: Set<String> = emptySet(),
-    val notifiedCheerIds: Set<String> = emptySet(),
-    val lastKnownRank: Int = 0,
+    val userXp: Long = 0L,
+    val userStreakDays: Int = 0,
     val lastKnownLevel: Int = 1,
     val hasSeenNavGuide: Boolean = false,
+    val dailySleepJson: String = "{}",
+    val activeSleepStartMs: Long = 0L,
+    val activeSleepSource: String = "",
+    val lastLowSleepAlertDate: String = "",
     val prayerMasterEnabled: Boolean = false,
     val prayerAdhanEnabledSet: Set<String> = emptySet(),
     val prayerUseAutoLocation: Boolean = true,
@@ -74,6 +78,13 @@ data class UserPreferences(
     val seenNotifKeys: Set<String> = emptySet(),
     val lastMentionAllDay: String = "",
 ) {
+    fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
+        todaySleepMinutesFromJson(dailySleepJson, nowMs)
+
+    fun averageSleepMinutes(): Int = averageSleepMinutesFromJson(dailySleepJson)
+
+    fun sleepTrackedDays(): Int = parseDailySleepMap(dailySleepJson).size
+
     fun toEntitlement(): UserEntitlement = UserEntitlement(
         planType = planType,
         aiCredits = aiCredits,
@@ -110,10 +121,14 @@ class PreferencesStore(private val context: Context) {
         val LAST_DAILY_CHECK_IN_DAY = longPreferencesKey("last_daily_check_in_day")
         val LAST_STREAK_DAY = longPreferencesKey("last_streak_day")
         val XP_READ_STORY_IDS = stringPreferencesKey("xp_read_story_ids")
-        val NOTIFIED_CHEER_IDS = stringPreferencesKey("notified_cheer_ids")
-        val LAST_KNOWN_RANK = intPreferencesKey("last_known_rank")
+        val USER_XP = longPreferencesKey("user_xp")
+        val USER_STREAK_DAYS = intPreferencesKey("user_streak_days")
         val LAST_KNOWN_LEVEL = intPreferencesKey("last_known_level")
         val HAS_SEEN_NAV_GUIDE = booleanPreferencesKey("has_seen_nav_guide")
+        val DAILY_SLEEP_JSON = stringPreferencesKey("daily_sleep_json")
+        val ACTIVE_SLEEP_START_MS = longPreferencesKey("active_sleep_start_ms")
+        val ACTIVE_SLEEP_SOURCE = stringPreferencesKey("active_sleep_source")
+        val LAST_LOW_SLEEP_ALERT_DATE = stringPreferencesKey("last_low_sleep_alert_date")
         val PRAYER_MASTER_ENABLED = booleanPreferencesKey("prayer_master_enabled")
         val PRAYER_ADHAN_SET = stringPreferencesKey("prayer_adhan_set")
         val PRAYER_USE_AUTO_LOCATION = booleanPreferencesKey("prayer_use_auto_location")
@@ -187,14 +202,14 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
-            notifiedCheerIds = prefs[Keys.NOTIFIED_CHEER_IDS]
-                ?.split(",")
-                ?.filter { it.isNotBlank() }
-                ?.toSet()
-                ?: emptySet(),
-            lastKnownRank = prefs[Keys.LAST_KNOWN_RANK] ?: 0,
+            userXp = prefs[Keys.USER_XP] ?: 0L,
+            userStreakDays = prefs[Keys.USER_STREAK_DAYS] ?: 0,
             lastKnownLevel = prefs[Keys.LAST_KNOWN_LEVEL] ?: 1,
             hasSeenNavGuide = prefs[Keys.HAS_SEEN_NAV_GUIDE] ?: false,
+            dailySleepJson = prefs[Keys.DAILY_SLEEP_JSON] ?: "{}",
+            activeSleepStartMs = prefs[Keys.ACTIVE_SLEEP_START_MS] ?: 0L,
+            activeSleepSource = prefs[Keys.ACTIVE_SLEEP_SOURCE] ?: "",
+            lastLowSleepAlertDate = prefs[Keys.LAST_LOW_SLEEP_ALERT_DATE] ?: "",
             prayerMasterEnabled = prefs[Keys.PRAYER_MASTER_ENABLED] ?: false,
             prayerAdhanEnabledSet = prefs[Keys.PRAYER_ADHAN_SET]
                 ?.split(",")
@@ -364,21 +379,55 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun markCheerNotified(cheerKey: String) {
+    suspend fun addUserXpAndStreak(xpDelta: Long, streakDays: Int? = null): Pair<Long, Int> {
+        var resultXp = 0L
+        var resultLevel = 1
         context.dataStore.edit { prefs ->
-            val current = prefs[Keys.NOTIFIED_CHEER_IDS]
-                ?.split(",")
-                ?.filter { it.isNotBlank() }
-                ?.toMutableSet()
-                ?: mutableSetOf()
-            current.add(cheerKey)
-            // Keep bounded to last 100 entries
-            prefs[Keys.NOTIFIED_CHEER_IDS] = current.toList().takeLast(100).joinToString(",")
+            val currentXp = prefs[Keys.USER_XP] ?: 0L
+            val nextXp = (currentXp + xpDelta).coerceAtLeast(0L)
+            prefs[Keys.USER_XP] = nextXp
+            if (streakDays != null) {
+                prefs[Keys.USER_STREAK_DAYS] = streakDays.coerceAtLeast(0)
+            }
+            resultXp = nextXp
+            resultLevel = sleepLevelForXp(nextXp)
+            prefs[Keys.LAST_KNOWN_LEVEL] = resultLevel
+        }
+        return resultXp to resultLevel
+    }
+
+    suspend fun setActiveSleepStart(startMs: Long, source: String) {
+        context.dataStore.edit {
+            it[Keys.ACTIVE_SLEEP_START_MS] = startMs.coerceAtLeast(0L)
+            it[Keys.ACTIVE_SLEEP_SOURCE] = source.take(80)
         }
     }
 
-    suspend fun setLastKnownRank(rank: Int) {
-        context.dataStore.edit { it[Keys.LAST_KNOWN_RANK] = rank }
+    suspend fun recordDailySleepMinutes(dateKey: String, deltaMinutes: Int): Pair<Int, Int> {
+        var todayTotal = 0
+        var avgTotal = 0
+        context.dataStore.edit { prefs ->
+            val map = parseDailySleepMap(prefs[Keys.DAILY_SLEEP_JSON] ?: "{}").toMutableMap()
+            val updatedDay = ((map[dateKey] ?: 0) + deltaMinutes).coerceIn(0, 1440)
+            if (updatedDay > 0) {
+                map[dateKey] = updatedDay
+            }
+            // Keep at most last 30 tracked days ordered chronologically
+            val trimmed = map.entries
+                .sortedBy { it.key }
+                .takeLast(30)
+            val obj = org.json.JSONObject()
+            trimmed.forEach { (k, v) -> obj.put(k, v) }
+            val json = obj.toString()
+            prefs[Keys.DAILY_SLEEP_JSON] = json
+            todayTotal = trimmed.firstOrNull { it.key == dateKey }?.value ?: updatedDay
+            avgTotal = if (trimmed.isEmpty()) 0 else (trimmed.sumOf { it.value }.toDouble() / trimmed.size).toInt()
+        }
+        return todayTotal to avgTotal
+    }
+
+    suspend fun markLowSleepAlertDate(dateKey: String) {
+        context.dataStore.edit { it[Keys.LAST_LOW_SLEEP_ALERT_DATE] = dateKey }
     }
 
     suspend fun setLastKnownLevel(level: Int) {
@@ -511,7 +560,7 @@ class PreferencesStore(private val context: Context) {
             }
             val next = org.json.JSONArray()
             next.put(obj)
-            val maxItems = minOf(current.length(), 49)
+            val maxItems = minOf(current.length(), 39)
             for (i in 0 until maxItems) {
                 next.put(current.get(i))
             }

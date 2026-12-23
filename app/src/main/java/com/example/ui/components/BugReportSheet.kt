@@ -87,6 +87,7 @@ import kotlin.math.max
 @Composable
 fun BugReportSheet(
     isSignedIn: Boolean,
+    isSigningIn: Boolean = false,
     myReports: List<BugReport>,
     onSignInClick: () -> Unit,
     onSubmitBugReport: (
@@ -226,10 +227,21 @@ fun BugReportSheet(
                         )
                         Button(
                             onClick = onSignInClick,
+                            enabled = !isSigningIn,
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                            Text("Continue with Google", fontWeight = FontWeight.Bold)
+                            if (isSigningIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Signing in…", fontWeight = FontWeight.Bold)
+                            } else {
+                                Text("Continue with Google", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -383,222 +384,435 @@ private fun DrawScope.drawWeatherMiniArt(mood: WeatherMood, accent: Color, isDar
 }
 
 /**
- * Subtle, non-blocking ambient weather atmosphere overlay for HomeScreen.
- * Gently falls sparse snowflakes in winter/cold weather, shows soft shimmering heat vapour
- * when hot (>= 30C), delicate rain streaks when raining, or calm mist wisps when foggy.
- * Never blocks touch input or obscures text readability.
+ * Non-blocking ambient weather atmosphere overlay for HomeScreen.
+ * Uses a smooth `withFrameNanos` clock and pure Compose Canvas vector shapes (no font/emoji glitches)
+ * so every weather mood renders visibly and gracefully across every Android device.
+ *
+ * When live Open-Meteo weather is still unavailable (e.g. before location permission is granted),
+ * uses a calm seasonal ambiance so the Home screen always feels alive without showing fake weather data.
  */
 @Composable
 fun WeatherAtmosphereOverlay(
     weather: LocalWeatherSnapshot?,
     modifier: Modifier = Modifier,
 ) {
-    if (weather == null) return
-    val mood = weather.mood
+    val mood = remember(weather?.mood) {
+        weather?.mood ?: LocalWeatherHelper.seasonalFallbackMood()
+    }
     val smile = SmileTheme.colors
 
-    val particles = remember(mood) {
-        when (mood) {
-            WeatherMood.SNOW_WINTER -> listOf(
-                AmbientParticle(0.08f, 0.05f, 1.0f, 13f, 18f, true),
-                AmbientParticle(0.22f, 0.42f, 0.85f, 10f, 14f, true),
-                AmbientParticle(0.39f, 0.18f, 0.72f, 6f, 12f, false),
-                AmbientParticle(0.55f, 0.67f, 1.05f, 12f, 16f, true),
-                AmbientParticle(0.71f, 0.31f, 0.78f, 5f, 14f, false),
-                AmbientParticle(0.84f, 0.82f, 0.92f, 11f, 20f, true),
-                AmbientParticle(0.93f, 0.14f, 0.80f, 6f, 12f, false),
-                AmbientParticle(0.15f, 0.74f, 0.90f, 5f, 16f, false),
-                AmbientParticle(0.63f, 0.90f, 0.88f, 9f, 15f, true),
-                AmbientParticle(0.47f, 0.50f, 0.75f, 4.5f, 11f, false),
-            )
-            WeatherMood.RAIN, WeatherMood.STORM -> List(14) { i ->
-                AmbientParticle(
-                    xFraction = (i * 0.073f + 0.03f) % 0.96f,
-                    phaseOffset = (i * 0.19f) % 1f,
-                    speed = 1.6f + (i % 3) * 0.25f,
-                    sizeDp = 18f + (i % 4) * 5f,
-                    swayAmplitude = 0f,
-                    isGlyph = false,
-                )
+    // Frame-driven continuous elapsed time in seconds — immune to mood resets and AnimatorScale quirks.
+    var timeSec by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var lastNs = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
+                    timeSec += dt
+                }
+                lastNs = ns
             }
-            WeatherMood.HOT_SUN -> List(6) { i ->
-                AmbientParticle(
-                    xFraction = 0.12f + i * 0.15f,
-                    phaseOffset = (i * 0.23f) % 1f,
-                    speed = 0.65f + (i % 2) * 0.15f,
-                    sizeDp = 50f + (i % 3) * 14f,
-                    swayAmplitude = 18f,
-                    isGlyph = false,
-                )
-            }
-            WeatherMood.FOG_MIST -> List(3) { i ->
-                AmbientParticle(
-                    xFraction = 0.1f + i * 0.35f,
-                    phaseOffset = i * 0.33f,
-                    speed = 0.45f,
-                    sizeDp = 140f,
-                    swayAmplitude = 35f,
-                    isGlyph = false,
-                )
-            }
-            WeatherMood.CLEAR_NIGHT -> List(6) { i ->
-                AmbientParticle(
-                    xFraction = 0.10f + i * 0.16f,
-                    phaseOffset = (i * 0.27f) % 1f,
-                    speed = 0.8f,
-                    sizeDp = 3f + (i % 2),
-                    swayAmplitude = 0f,
-                    isGlyph = false,
-                )
-            }
-            else -> emptyList()
         }
     }
 
-    if (particles.isEmpty() && mood != WeatherMood.HOT_SUN) return
-
-    val infinite = rememberInfiniteTransition(label = "weather_atmosphere")
-    val progress by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (mood == WeatherMood.RAIN || mood == WeatherMood.STORM) 3_600 else 11_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "weather_progress",
-    )
-
-    val paint = remember {
-        android.graphics.Paint().apply {
-            isAntiAlias = true
-            textAlign = android.graphics.Paint.Align.CENTER
+    val particles = remember(mood) {
+        when (mood) {
+            WeatherMood.SNOW_WINTER -> List(28) { i ->
+                val isCrystal = i % 2 == 0
+                AmbientParticle(
+                    xFraction = ((i * 0.137f + 0.04f) % 0.94f) + 0.03f,
+                    phaseOffset = (i * 0.083f) % 1f,
+                    speed = if (isCrystal) 0.075f + (i % 4) * 0.018f else 0.105f + (i % 3) * 0.022f,
+                    sizeDp = if (isCrystal) 5.5f + (i % 3) * 2.2f else 2.2f + (i % 3) * 1.1f,
+                    swayAmplitude = if (isCrystal) 22f + (i % 4) * 6f else 14f + (i % 3) * 5f,
+                    isGlyph = isCrystal,
+                )
+            }
+            WeatherMood.RAIN, WeatherMood.STORM -> List(30) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.097f + 0.02f) % 0.98f),
+                    phaseOffset = (i * 0.131f) % 1f,
+                    speed = if (mood == WeatherMood.STORM) 0.85f + (i % 4) * 0.18f else 0.60f + (i % 4) * 0.14f,
+                    sizeDp = 22f + (i % 4) * 8f,
+                    swayAmplitude = 0f,
+                    isGlyph = i % 5 == 0,
+                )
+            }
+            WeatherMood.HOT_SUN -> List(12) { i ->
+                AmbientParticle(
+                    xFraction = 0.07f + (i * 0.08f) % 0.88f,
+                    phaseOffset = (i * 0.17f) % 1f,
+                    speed = 0.11f + (i % 3) * 0.03f,
+                    sizeDp = 42f + (i % 3) * 16f,
+                    swayAmplitude = 18f + (i % 2) * 8f,
+                    isGlyph = i < 7,
+                )
+            }
+            WeatherMood.CLEAR_SUN -> List(18) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.113f + 0.05f) % 0.92f) + 0.04f,
+                    phaseOffset = (i * 0.149f) % 1f,
+                    speed = 0.055f + (i % 4) * 0.015f,
+                    sizeDp = 2.6f + (i % 3) * 1.4f,
+                    swayAmplitude = 18f + (i % 3) * 7f,
+                    isGlyph = i % 4 == 0,
+                )
+            }
+            WeatherMood.CLOUDY -> List(14) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.17f + 0.03f) % 0.94f),
+                    phaseOffset = (i * 0.21f) % 1f,
+                    speed = if (i < 4) 0.025f + i * 0.008f else 0.07f + (i % 3) * 0.02f,
+                    sizeDp = if (i < 4) 90f + i * 24f else 2.5f + (i % 3) * 1.0f,
+                    swayAmplitude = 16f,
+                    isGlyph = i < 4,
+                )
+            }
+            WeatherMood.FOG_MIST -> List(10) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.19f + 0.02f) % 0.95f),
+                    phaseOffset = (i * 0.25f) % 1f,
+                    speed = if (i < 5) 0.03f + i * 0.006f else 0.08f,
+                    sizeDp = if (i < 5) 140f else 3f,
+                    swayAmplitude = 28f,
+                    isGlyph = i < 5,
+                )
+            }
+            WeatherMood.CLEAR_NIGHT -> List(20) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.143f + 0.04f) % 0.92f) + 0.04f,
+                    phaseOffset = (i * 0.193f) % 1f,
+                    speed = 0.35f + (i % 4) * 0.12f,
+                    sizeDp = if (i % 3 == 0) 4.5f else 2.2f + (i % 2) * 0.8f,
+                    swayAmplitude = 0f,
+                    isGlyph = i % 3 == 0,
+                )
+            }
         }
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        val tBase = timeSec
 
         when (mood) {
             WeatherMood.SNOW_WINTER -> {
-                // Very gentle top cool sheen
+                // Soft crisp wintry sheen along top edge
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF93C5FD).copy(alpha = if (smile.isNight) 0.08f else 0.09f),
+                            Color(0xFF93C5FD).copy(alpha = if (smile.isNight) 0.13f else 0.16f),
+                            Color(0xFFDBEAFE).copy(alpha = if (smile.isNight) 0.03f else 0.06f),
                             Color.Transparent,
                         ),
-                        endY = h * 0.28f,
+                        endY = h * 0.32f,
                     ),
                 )
-                particles.forEach { p ->
-                    val t = (progress * p.speed + p.phaseOffset) % 1f
-                    val x = w * p.xFraction + sin(t * 2.0 * PI + p.phaseOffset * 8f).toFloat() * p.swayAmplitude.dp.toPx()
-                    val y = -30f + t * (h * 0.85f + 60f)
+                val flakeColor = if (smile.isNight) Color(0xFFEAF4FF) else Color(0xFF3B82F6)
+                val coreColor = if (smile.isNight) Color.White else Color(0xFF60A5FA)
+                particles.forEachIndexed { idx, p ->
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    val sway = sin(t * 2.0 * PI * 1.6 + idx * 1.1).toFloat() * p.swayAmplitude.dp.toPx()
+                    val x = w * p.xFraction + sway
+                    val y = -28.dp.toPx() + t * (h + 56.dp.toPx())
                     val fade = when {
-                        t < 0.08f -> t / 0.08f
-                        t > 0.82f -> (1f - t) / 0.18f
+                        t < 0.07f -> t / 0.07f
+                        t > 0.86f -> (1f - t) / 0.14f
                         else -> 1f
                     }.coerceIn(0f, 1f)
                     if (p.isGlyph) {
-                        paint.textSize = p.sizeDp.dp.toPx()
-                        paint.alpha = (fade * if (smile.isNight) 150 else 125).toInt()
-                        drawContext.canvas.nativeCanvas.drawText("❄️", x, y, paint)
+                        val r = p.sizeDp.dp.toPx()
+                        val alpha = fade * if (smile.isNight) 0.72f else 0.62f
+                        val spin = (tBase * (0.45f + (idx % 3) * 0.18f) + idx) * (if (idx % 2 == 0) 1f else -1f)
+                        drawSnowflakeCrystal(
+                            center = Offset(x, y),
+                            radius = r,
+                            rotationRad = spin,
+                            color = flakeColor.copy(alpha = alpha),
+                            strokePx = (1.35.dp.toPx()).coerceAtLeast(1.6f),
+                        )
                     } else {
+                        val r = p.sizeDp.dp.toPx()
                         drawCircle(
-                            color = (if (smile.isNight) Color.White else Color(0xFF60A5FA)).copy(alpha = fade * 0.34f),
-                            radius = p.sizeDp.dp.toPx() / 2f,
+                            color = coreColor.copy(alpha = fade * if (smile.isNight) 0.56f else 0.42f),
+                            radius = r,
                             center = Offset(x, y),
                         )
                     }
                 }
             }
 
-            WeatherMood.HOT_SUN -> {
-                // Subtle warm amber glow at the very top edge
+            WeatherMood.RAIN, WeatherMood.STORM -> {
+                val topAlpha = if (mood == WeatherMood.STORM) 0.18f else 0.11f
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFFF97316).copy(alpha = if (smile.isNight) 0.09f else 0.08f),
-                            Color(0xFFFBBF24).copy(alpha = 0.03f),
+                            Color(if (mood == WeatherMood.STORM) 0xFF334155 else 0xFF3B82F6).copy(alpha = if (smile.isNight) topAlpha else topAlpha * 0.8f),
                             Color.Transparent,
                         ),
-                        endY = h * 0.34f,
+                        endY = h * 0.30f,
                     ),
                 )
-                // Rising gentle heat-vapour wisps (noticeable but very delicate)
+                val dropColor = if (smile.isNight) Color(0xFF93C5FD) else Color(0xFF2563EB)
                 particles.forEachIndexed { idx, p ->
-                    val t = (progress * p.speed + p.phaseOffset) % 1f
-                    val startX = w * p.xFraction + sin(t * 2.0 * PI).toFloat() * p.swayAmplitude.dp.toPx()
-                    val yBottom = h * 0.48f - t * (h * 0.36f)
-                    val alpha = sin(t * PI).toFloat().coerceIn(0f, 1f) * if (smile.isNight) 0.11f else 0.13f
-                    val path = Path().apply {
-                        moveTo(startX, yBottom)
-                        cubicTo(
-                            startX - 18f, yBottom - 26f,
-                            startX + 18f, yBottom - 54f,
-                            startX - 4f + (idx % 2) * 8f, yBottom - 84f,
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    val x = (w * p.xFraction - t * 34.dp.toPx() + w) % w
+                    val y = -36.dp.toPx() + t * (h + 72.dp.toPx())
+                    val fade = when {
+                        t < 0.08f -> t / 0.08f
+                        t > 0.88f -> (1f - t) / 0.12f
+                        else -> 1f
+                    }.coerceIn(0f, 1f)
+                    val len = p.sizeDp.dp.toPx()
+                    drawLine(
+                        color = dropColor.copy(alpha = fade * if (smile.isNight) 0.42f else 0.34f),
+                        start = Offset(x, y),
+                        end = Offset(x - len * 0.18f, y + len),
+                        strokeWidth = (1.6.dp.toPx()).coerceAtLeast(1.8f),
+                        cap = StrokeCap.Round,
+                    )
+                    if (p.isGlyph && t > 0.90f) {
+                        val ripple = (t - 0.90f) / 0.10f
+                        drawOval(
+                            color = dropColor.copy(alpha = (1f - ripple) * 0.25f),
+                            topLeft = Offset(x - 10.dp.toPx() * ripple, h - 18.dp.toPx() - (idx % 3) * 14.dp.toPx()),
+                            size = Size(20.dp.toPx() * ripple, 5.dp.toPx() * ripple),
+                            style = Stroke(width = 1.dp.toPx()),
                         )
                     }
-                    drawPath(
-                        path = path,
-                        color = Color(0xFFFB923C).copy(alpha = alpha),
-                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-                    )
                 }
             }
 
-            WeatherMood.RAIN, WeatherMood.STORM -> {
+            WeatherMood.HOT_SUN -> {
+                val pulse = 0.85f + 0.15f * sin(tBase * 1.4f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF3B82F6).copy(alpha = if (smile.isNight) 0.08f else 0.05f),
+                            Color(0xFFF97316).copy(alpha = (if (smile.isNight) 0.13f else 0.12f) * pulse),
+                            Color(0xFFFBBF24).copy(alpha = 0.05f * pulse),
                             Color.Transparent,
                         ),
-                        endY = h * 0.25f,
+                        endY = h * 0.38f,
                     ),
                 )
-                particles.forEach { p ->
-                    val t = (progress * p.speed + p.phaseOffset) % 1f
-                    val x = w * p.xFraction
-                    val y = -40f + t * (h * 0.78f + 80f)
-                    val alpha = (1f - t * 0.4f).coerceIn(0f, 1f) * if (smile.isNight) 0.24f else 0.18f
-                    val len = p.sizeDp.dp.toPx()
-                    drawLine(
-                        color = Color(0xFF60A5FA).copy(alpha = alpha),
-                        start = Offset(x, y),
-                        end = Offset(x - len * 0.16f, y + len),
-                        strokeWidth = 1.6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
+                particles.forEachIndexed { idx, p ->
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    val fade = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                    val startX = w * p.xFraction + sin(t * 2.0 * PI + idx).toFloat() * p.swayAmplitude.dp.toPx()
+                    if (p.isGlyph) {
+                        // Delicate rising amber heat-vapour ribbon
+                        val yBottom = h * 0.72f - t * (h * 0.62f)
+                        val waveH = p.sizeDp.dp.toPx() * 1.7f
+                        val path = Path().apply {
+                            moveTo(startX, yBottom)
+                            cubicTo(
+                                startX - 20.dp.toPx(), yBottom - waveH * 0.33f,
+                                startX + 20.dp.toPx(), yBottom - waveH * 0.66f,
+                                startX - 4.dp.toPx() + (idx % 2) * 8.dp.toPx(), yBottom - waveH,
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color(0xFFFB923C).copy(alpha = fade * if (smile.isNight) 0.19f else 0.22f),
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    } else {
+                        // Warm floating sun-dust motes drifting slowly upward
+                        val y = h * 0.85f - t * (h * 0.80f)
+                        drawCircle(
+                            color = Color(0xFFFBBF24).copy(alpha = fade * 0.42f),
+                            radius = (2.8.dp.toPx() + (idx % 3) * 1.0.dp.toPx()),
+                            center = Offset(startX, y),
+                        )
+                    }
+                }
+            }
+
+            WeatherMood.CLEAR_SUN -> {
+                // Soft golden sun glow in upper right corner
+                val glowRadius = w * 0.65f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFDE047).copy(alpha = if (smile.isNight) 0.08f else 0.14f),
+                            Color(0xFFFBBF24).copy(alpha = if (smile.isNight) 0.02f else 0.04f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.88f, 0f),
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = Offset(w * 0.88f, 0f),
+                )
+                // Gently falling golden pollen / sunlight motes
+                particles.forEachIndexed { idx, p ->
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    val sway = sin(t * 2.0 * PI * 1.3 + idx * 0.9f).toFloat() * p.swayAmplitude.dp.toPx()
+                    val x = w * p.xFraction + sway
+                    val y = -16.dp.toPx() + t * (h * 0.85f + 32.dp.toPx())
+                    val fade = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                    if (p.isGlyph) {
+                        drawSparkleStar(
+                            center = Offset(x, y),
+                            radius = p.sizeDp.dp.toPx() * 1.4f,
+                            color = Color(0xFFF59E0B).copy(alpha = fade * 0.46f),
+                        )
+                    } else {
+                        drawCircle(
+                            color = Color(0xFFFBBF24).copy(alpha = fade * 0.36f),
+                            radius = p.sizeDp.dp.toPx(),
+                            center = Offset(x, y),
+                        )
+                    }
+                }
+            }
+
+            WeatherMood.CLOUDY -> {
+                val puffColor = if (smile.isNight) Color(0xFF94A3B8) else Color(0xFF64748B)
+                particles.forEachIndexed { idx, p ->
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    if (p.isGlyph) {
+                        val cx = -p.sizeDp.dp.toPx() + t * (w + p.sizeDp.dp.toPx() * 2f)
+                        val cy = h * (0.06f + (idx % 4) * 0.08f)
+                        drawOval(
+                            color = puffColor.copy(alpha = if (smile.isNight) 0.09f else 0.08f),
+                            topLeft = Offset(cx - p.sizeDp.dp.toPx() / 2f, cy - 18.dp.toPx()),
+                            size = Size(p.sizeDp.dp.toPx(), 36.dp.toPx()),
+                        )
+                    } else {
+                        val x = w * p.xFraction + sin(t * 2.0 * PI + idx).toFloat() * p.swayAmplitude.dp.toPx()
+                        val y = -12.dp.toPx() + t * (h * 0.72f)
+                        val fade = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                        drawCircle(
+                            color = puffColor.copy(alpha = fade * 0.25f),
+                            radius = p.sizeDp.dp.toPx(),
+                            center = Offset(x, y),
+                        )
+                    }
                 }
             }
 
             WeatherMood.FOG_MIST -> {
-                particles.forEach { p ->
-                    val t = (progress * p.speed + p.phaseOffset) % 1f
-                    val x = w * p.xFraction + sin(t * 2.0 * PI).toFloat() * p.swayAmplitude.dp.toPx()
-                    val y = h * (0.08f + p.phaseOffset * 0.22f)
-                    drawOval(
-                        color = (if (smile.isNight) Color.White else Color(0xFF94A3B8)).copy(alpha = 0.06f),
-                        topLeft = Offset(x - 180f, y - 38f),
-                        size = Size(360f, 76f),
-                    )
+                val mistColor = if (smile.isNight) Color(0xFFE2E8F0) else Color(0xFF94A3B8)
+                particles.forEachIndexed { idx, p ->
+                    val t = (tBase * p.speed + p.phaseOffset) % 1f
+                    if (p.isGlyph) {
+                        val cx = -120.dp.toPx() + t * (w + 240.dp.toPx())
+                        val cy = h * (0.07f + (idx % 5) * 0.10f)
+                        drawOval(
+                            color = mistColor.copy(alpha = if (smile.isNight) 0.09f else 0.11f),
+                            topLeft = Offset(cx - 120.dp.toPx(), cy - 28.dp.toPx()),
+                            size = Size(240.dp.toPx(), 56.dp.toPx()),
+                        )
+                    } else {
+                        val x = w * p.xFraction + sin(t * 2.0 * PI + idx).toFloat() * 14.dp.toPx()
+                        val y = -10.dp.toPx() + t * (h * 0.65f)
+                        val fade = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                        drawCircle(
+                            color = mistColor.copy(alpha = fade * 0.30f),
+                            radius = p.sizeDp.dp.toPx(),
+                            center = Offset(x, y),
+                        )
+                    }
                 }
             }
 
             WeatherMood.CLEAR_NIGHT -> {
-                particles.forEach { p ->
-                    val twinkle = (0.35f + 0.65f * sin((progress * 2.0 * PI + p.phaseOffset * 12f)).toFloat() * 0.5f + 0.32f).coerceIn(0.1f, 0.7f)
-                    drawCircle(
-                        color = Color(0xFFFDE68A).copy(alpha = twinkle * 0.35f),
-                        radius = p.sizeDp.dp.toPx(),
-                        center = Offset(w * p.xFraction, h * (0.04f + p.phaseOffset * 0.18f)),
+                val starColor = if (smile.isNight) Color(0xFFFDE68A) else Color(0xFF6366F1)
+                particles.forEachIndexed { idx, p ->
+                    val twinkle = (0.35f + 0.65f * ((sin(tBase * p.speed * 2.2f + idx * 1.7f) + 1f) * 0.5f))
+                        .coerceIn(0.15f, 1f)
+                    val cx = w * p.xFraction
+                    val cy = h * (0.03f + ((idx * 0.071f) % 0.42f))
+                    if (p.isGlyph) {
+                        drawSparkleStar(
+                            center = Offset(cx, cy),
+                            radius = p.sizeDp.dp.toPx() * (0.7f + twinkle * 0.5f),
+                            color = starColor.copy(alpha = twinkle * if (smile.isNight) 0.65f else 0.38f),
+                        )
+                    } else {
+                        drawCircle(
+                            color = starColor.copy(alpha = twinkle * if (smile.isNight) 0.52f else 0.28f),
+                            radius = p.sizeDp.dp.toPx(),
+                            center = Offset(cx, cy),
+                        )
+                    }
+                }
+                // Delicate periodic shooting star across the upper sky every 8 seconds
+                val meteorCycle = tBase % 8.0f
+                if (meteorCycle < 1.1f) {
+                    val m = meteorCycle / 1.1f
+                    val startX = w * 0.85f - m * w * 0.65f
+                    val startY = h * 0.04f + m * h * 0.16f
+                    val fade = sin(m * PI).toFloat().coerceIn(0f, 1f)
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(starColor.copy(alpha = 0.72f * fade), Color.Transparent),
+                            start = Offset(startX, startY),
+                            end = Offset(startX + 46.dp.toPx(), startY - 11.dp.toPx()),
+                        ),
+                        start = Offset(startX, startY),
+                        end = Offset(startX + 46.dp.toPx(), startY - 11.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
                     )
                 }
             }
-
-            else -> Unit
         }
     }
+}
+
+private fun DrawScope.drawSnowflakeCrystal(
+    center: Offset,
+    radius: Float,
+    rotationRad: Float,
+    color: Color,
+    strokePx: Float,
+) {
+    for (i in 0 until 6) {
+        val angle = rotationRad + i * (PI / 3.0)
+        val dx = cos(angle).toFloat()
+        val dy = sin(angle).toFloat()
+        val tip = Offset(center.x + dx * radius, center.y + dy * radius)
+        drawLine(color = color, start = center, end = tip, strokeWidth = strokePx, cap = StrokeCap.Round)
+        // Tiny side branches for a delicate real crystal silhouette
+        val branchAnchor = Offset(center.x + dx * radius * 0.62f, center.y + dy * radius * 0.62f)
+        val bLen = radius * 0.34f
+        val leftAngle = angle + 0.65
+        val rightAngle = angle - 0.65
+        drawLine(
+            color = color.copy(alpha = color.alpha * 0.85f),
+            start = branchAnchor,
+            end = Offset(branchAnchor.x + cos(leftAngle).toFloat() * bLen, branchAnchor.y + sin(leftAngle).toFloat() * bLen),
+            strokeWidth = strokePx * 0.75f,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color.copy(alpha = color.alpha * 0.85f),
+            start = branchAnchor,
+            end = Offset(branchAnchor.x + cos(rightAngle).toFloat() * bLen, branchAnchor.y + sin(rightAngle).toFloat() * bLen),
+            strokeWidth = strokePx * 0.75f,
+            cap = StrokeCap.Round,
+        )
+    }
+    drawCircle(color = color.copy(alpha = (color.alpha * 0.9f).coerceIn(0f, 1f)), radius = strokePx * 0.9f, center = center)
+}
+
+private fun DrawScope.drawSparkleStar(
+    center: Offset,
+    radius: Float,
+    color: Color,
+) {
+    val inner = radius * 0.28f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        quadraticTo(center.x + inner * 0.4f, center.y - inner * 0.4f, center.x + radius, center.y)
+        quadraticTo(center.x + inner * 0.4f, center.y + inner * 0.4f, center.x, center.y + radius)
+        quadraticTo(center.x - inner * 0.4f, center.y + inner * 0.4f, center.x - radius, center.y)
+        quadraticTo(center.x - inner * 0.4f, center.y - inner * 0.4f, center.x, center.y - radius)
+        close()
+    }
+    drawPath(path = path, color = color)
 }

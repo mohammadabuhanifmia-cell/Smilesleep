@@ -62,7 +62,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.audio.PlaybackSnapshot
 import com.example.data.DownloadState
 import com.example.data.TrackEntity
@@ -132,52 +143,207 @@ fun LibraryScreen(
                 .widthIn(max = 600.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 140.dp),
         ) {
+            // Illustrated Hero Banner with embedded counts & scan button
+            item {
+                val deviceCount = remember(tracks) {
+                    tracks.count {
+                        it.parsedSource == TrackSourceType.LOCAL_MEDIASTORE ||
+                            it.parsedSource == TrackSourceType.IMPORTED_SAF
+                    }
+                }
+                val offlineCount = remember(tracks) {
+                    tracks.count {
+                        it.parsedSource == TrackSourceType.DOWNLOADED_URL ||
+                            it.parsedSource == TrackSourceType.STREAM_URL
+                    }
+                }
+                val favCount = remember(tracks) { tracks.count { it.isFavorite } }
+
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xFF1A2340),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .height(176.dp),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_library_hero),
+                            contentDescription = "Your sleep audio library",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF121A35).copy(alpha = 0.88f),
+                                            Color(0xFF1E2B54).copy(alpha = 0.58f),
+                                            Color(0xFF121A35).copy(alpha = 0.18f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White.copy(alpha = 0.18f),
+                                    ) {
+                                        Text(
+                                            text = "PERSONAL COLLECTION",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                                letterSpacing = 0.8.sp,
+                                            ),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = "Your Library",
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "${tracks.size} saved track${if (tracks.size == 1) "" else "s"} ready for bedtime",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.84f),
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (audioPermissionGranted) onScanDeviceMusic() else onRequestAudioPermission()
+                                        }
+                                        .testTag("scan_device_music_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (isScanning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White,
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Rounded.Refresh,
+                                                contentDescription = "Scan phone music",
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    "Device" to deviceCount,
+                                    "Offline" to offlineCount,
+                                    "Favorites" to favCount,
+                                ).forEach { (label, count) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color.Black.copy(alpha = 0.30f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            Text(
+                                                text = "$count",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = Color(0xFFFDE68A),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.90f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Actions Strip
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column {
-                        Text(
-                            text = "Your Library",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Text(
-                            text = "${tracks.size} saved track${if (tracks.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("Scan Phone", Icons.Rounded.Refresh) {
+                            if (audioPermissionGranted) onScanDeviceMusic() else onRequestAudioPermission()
+                        },
+                        Triple("Pick Files", Icons.Rounded.FolderOpen, onPickSafFiles),
+                        Triple("Paste Link", Icons.Rounded.Link, onOpenAddSheet),
+                    ).forEach { (label, icon, action) ->
                         Surface(
-                            shape = CircleShape,
-                            color = smile.blueSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            color = smile.cardSurface,
+                            border = BorderStroke(1.dp, smile.divider),
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (audioPermissionGranted) onScanDeviceMusic() else onRequestAudioPermission()
-                                }
-                                .testTag("scan_device_music_button"),
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = action),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (isScanning) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.Refresh,
-                                        contentDescription = "Scan phone music",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }
@@ -191,63 +357,6 @@ fun LibraryScreen(
                     onQueryChange = onSearchQueryChange,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
-            }
-
-            if (tracks.isNotEmpty()) {
-                item {
-                    val deviceCount = remember(tracks) {
-                        tracks.count {
-                            it.parsedSource == TrackSourceType.LOCAL_MEDIASTORE ||
-                                it.parsedSource == TrackSourceType.IMPORTED_SAF
-                        }
-                    }
-                    val offlineCount = remember(tracks) {
-                        tracks.count {
-                            it.parsedSource == TrackSourceType.DOWNLOADED_URL ||
-                                it.parsedSource == TrackSourceType.STREAM_URL
-                        }
-                    }
-                    val favCount = remember(tracks) { tracks.count { it.isFavorite } }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            Triple("Device", deviceCount, MaterialTheme.colorScheme.primary),
-                            Triple("Offline", offlineCount, smile.successIcon),
-                            Triple("Favorites", favCount, smile.coralIcon),
-                        ).forEach { (label, count, tint) ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = tint.copy(alpha = 0.09f),
-                                border = BorderStroke(1.dp, tint.copy(alpha = 0.18f)),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Text(
-                                        text = "$count",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = tint,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // Active Download Banner
@@ -403,20 +512,14 @@ fun LibraryScreen(
                                 .padding(horizontal = 24.dp, vertical = 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(
+                            Image(
+                                painter = painterResource(id = R.drawable.img_library_hero),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(smile.blueSoft),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(30.dp),
-                                )
-                            }
+                                    .size(92.dp)
+                                    .clip(CircleShape),
+                            )
                             Spacer(Modifier.height(14.dp))
                             Text(
                                 text = if (searchQuery.isNotBlank()) "No matches found" else "Add your sleep music",

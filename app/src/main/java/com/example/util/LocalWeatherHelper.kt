@@ -35,6 +35,10 @@ data class LocalWeatherSnapshot(
     val mood: WeatherMood,
     val updatedAtMs: Long,
     val fromGps: Boolean,
+    val sunriseLabel: String = "",
+    val sunsetLabel: String = "",
+    val sunriseHour: Float = 6.5f,
+    val sunsetHour: Float = 18.0f,
 )
 
 object LocalWeatherHelper {
@@ -62,6 +66,10 @@ object LocalWeatherHelper {
                 mood = classifyMood(code, temp, isDay),
                 updatedAtMs = o.optLong("updatedAtMs", 0L),
                 fromGps = o.optBoolean("fromGps", false),
+                sunriseLabel = o.optString("sunriseLabel", ""),
+                sunsetLabel = o.optString("sunsetLabel", ""),
+                sunriseHour = o.optDouble("sunriseHour", 6.5).toFloat(),
+                sunsetHour = o.optDouble("sunsetHour", 18.0).toFloat(),
             )
         }.getOrNull()
     }
@@ -77,6 +85,10 @@ object LocalWeatherHelper {
             put("isDay", snap.isDay)
             put("updatedAtMs", snap.updatedAtMs)
             put("fromGps", snap.fromGps)
+            put("sunriseLabel", snap.sunriseLabel)
+            put("sunsetLabel", snap.sunsetLabel)
+            put("sunriseHour", snap.sunriseHour.toDouble())
+            put("sunsetHour", snap.sunsetHour.toDouble())
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -121,6 +133,7 @@ object LocalWeatherHelper {
                 "https://api.open-meteo.com/v1/forecast" +
                     "?latitude=$latStr&longitude=$lonStr" +
                     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m" +
+                    "&daily=sunrise,sunset&forecast_days=1" +
                     "&timezone=auto",
             )
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -134,13 +147,20 @@ object LocalWeatherHelper {
                     error("Weather service returned HTTP ${conn.responseCode}")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val current = JSONObject(body).getJSONObject("current")
+                val root = JSONObject(body)
+                val current = root.getJSONObject("current")
                 val temp = current.getDouble("temperature_2m")
                 val feelsLike = current.optDouble("apparent_temperature", temp)
                 val humidity = current.optInt("relative_humidity_2m", 0)
                 val wind = current.optDouble("wind_speed_10m", 0.0)
                 val code = current.optInt("weather_code", 0)
                 val isDay = current.optInt("is_day", 1) == 1
+
+                val daily = root.optJSONObject("daily")
+                val sunriseIso = daily?.optJSONArray("sunrise")?.optString(0).orEmpty()
+                val sunsetIso = daily?.optJSONArray("sunset")?.optString(0).orEmpty()
+                val sunrisePair = parseIsoTime(sunriseIso, 6.5f)
+                val sunsetPair = parseIsoTime(sunsetIso, 18.0f)
 
                 val snap = LocalWeatherSnapshot(
                     cityName = place.cityName,
@@ -154,6 +174,10 @@ object LocalWeatherHelper {
                     mood = classifyMood(code, temp, isDay),
                     updatedAtMs = now,
                     fromGps = place.fromGps,
+                    sunriseLabel = sunrisePair.first,
+                    sunsetLabel = sunsetPair.first,
+                    sunriseHour = sunrisePair.second,
+                    sunsetHour = sunsetPair.second,
                 )
                 saveCache(context, snap)
                 snap
@@ -189,13 +213,52 @@ object LocalWeatherHelper {
         else -> "Calm Sky"
     }
 
+    private fun parseIsoTime(iso: String, fallbackHour: Float): Pair<String, Float> {
+        val timePart = iso.substringAfter('T', "")
+        val hm = timePart.split(":")
+        if (hm.size >= 2) {
+            val h = hm[0].toIntOrNull()
+            val m = hm[1].toIntOrNull()
+            if (h != null && m != null && h in 0..23 && m in 0..59) {
+                val ampm = if (h >= 12) "PM" else "AM"
+                val h12 = when {
+                    h == 0 -> 12
+                    h > 12 -> h - 12
+                    else -> h
+                }
+                val label = String.format(Locale.US, "%d:%02d %s", h12, m, ampm)
+                return label to (h + m / 60f)
+            }
+        }
+        val fh = fallbackHour.toInt()
+        val fm = ((fallbackHour - fh) * 60f).roundToInt()
+        val ampm = if (fh >= 12) "PM" else "AM"
+        val h12 = if (fh == 0) 12 else if (fh > 12) fh - 12 else fh
+        return String.format(Locale.US, "%d:%02d %s", h12, fm, ampm) to fallbackHour
+    }
+
+    /**
+     * Gentle seasonal atmosphere used ONLY for HomeScreen visual ambiance when live
+     * weather has not yet been fetched (never displayed as fake city/temp data).
+     */
+    fun seasonalFallbackMood(): WeatherMood {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        return when {
+            isWinterMonth() -> WeatherMood.SNOW_WINTER
+            hour !in 6..17 -> WeatherMood.CLEAR_NIGHT
+            cal.get(Calendar.MONTH) in Calendar.JUNE..Calendar.AUGUST && hour in 11..16 -> WeatherMood.HOT_SUN
+            else -> WeatherMood.CLEAR_SUN
+        }
+    }
+
     fun classifyMood(code: Int, tempC: Double, isDay: Boolean): WeatherMood = when {
         code in listOf(71, 73, 75, 77, 85, 86, 56, 57, 66, 67) -> WeatherMood.SNOW_WINTER
         code in listOf(95, 96, 99) -> WeatherMood.STORM
         code in listOf(51, 53, 55, 61, 63, 65, 80, 81, 82) -> WeatherMood.RAIN
         code in listOf(45, 48) -> WeatherMood.FOG_MIST
         tempC >= 30.0 -> WeatherMood.HOT_SUN
-        isWinterMonth() && tempC <= 18.0 -> WeatherMood.SNOW_WINTER
+        tempC <= 12.0 || (isWinterMonth() && tempC <= 22.0) -> WeatherMood.SNOW_WINTER
         code in listOf(0, 1) && isDay -> WeatherMood.CLEAR_SUN
         code in listOf(0, 1) && !isDay -> WeatherMood.CLEAR_NIGHT
         else -> WeatherMood.CLOUDY

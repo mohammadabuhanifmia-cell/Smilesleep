@@ -171,6 +171,7 @@ fun HomeScreen(
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
     weather: LocalWeatherSnapshot? = null,
+    onOpenSleepOrbit: (Int) -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -716,6 +717,123 @@ fun HomeScreen(
                 SleepGratitudeQuotesBannerCard(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
+            }
+
+            // 1C. Rare Feature: Sleep Orbit & Sky Lanterns Entry Card
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF0E162E),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable { onOpenSleepOrbit(0) }
+                        .testTag("home_sleep_orbit_card"),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_wall_lanterns),
+                            contentDescription = "Sleep Orbit and Sky Lanterns",
+                            contentScale = ContentScale.Crop,
+                            alpha = 0.45f,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF0B1228).copy(alpha = 0.90f),
+                                            Color(0xFF142147).copy(alpha = 0.62f),
+                                            Color(0xFF0B1228).copy(alpha = 0.25f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFF59E0B).copy(alpha = 0.26f),
+                                    border = BorderStroke(1.dp, Color(0xFFFDE68A).copy(alpha = 0.42f)),
+                                ) {
+                                    Text(
+                                        text = "NIGHT RITUAL",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            letterSpacing = 0.8.sp,
+                                        ),
+                                        color = Color(0xFFFDE68A),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Sleep Orbit & Sky Lanterns",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Dial your 24h solar-lunar bedtime arc or release a glowing paper lantern into your private night sky.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.20f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onOpenSleepOrbit(0) },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "24h Sleep Orbit",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFF59E0B),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onOpenSleepOrbit(1) },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Release Lantern",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color(0xFF1A1205),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // 2. Wake-Up Alarms Card

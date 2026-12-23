@@ -54,6 +54,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.audio.PlaybackSnapshot
 import com.example.data.AmbientTemplates
 import com.example.data.MixPresetEntity
@@ -91,45 +103,225 @@ fun SoundsScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Illustrated Aurora Soundscape Hero Banner
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                val activeCount = playback.activeAmbientLevels.size
+                val waveTransition = rememberInfiniteTransition(label = "sounds_eq")
+                val wavePhase by waveTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 6.283185f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "wave_phase",
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xFF0E1B2E),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(178.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Sleep Sounds",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_sounds_hero),
+                            contentDescription = "Sleep soundscapes",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                        Text(
-                            text = "Offline templates • Blend with your music",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF091326).copy(alpha = 0.88f),
+                                            Color(0xFF0F253E).copy(alpha = 0.56f),
+                                            Color(0xFF091326).copy(alpha = 0.22f),
+                                        ),
+                                    ),
+                                ),
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(
-                            onClick = { showSaveDialog = true },
-                            modifier = Modifier.testTag("save_mix_preset_button"),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(
-                                Icons.Rounded.BookmarkAdd,
-                                contentDescription = "Save current mix",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        if (playback.activeAmbientLevels.isNotEmpty()) {
-                            IconButton(
-                                onClick = onClearAllAmbient,
-                                modifier = Modifier.testTag("clear_ambient_button"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(
-                                    Icons.Rounded.ClearAll,
-                                    contentDescription = "Mute all ambient sounds",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (activeCount > 0) Color(0xFF14B8A6).copy(alpha = 0.30f) else Color.White.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            if (activeCount > 0) {
+                                                for (bar in 0..3) {
+                                                    val h = (6f + 6f * kotlin.math.abs(kotlin.math.sin(wavePhase + bar * 0.9f))).dp
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .width(2.5.dp)
+                                                            .height(h)
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(Color(0xFF5EEAD4)),
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = if (activeCount > 0) "$activeCount LAYER${if (activeCount == 1) "" else "S"} PLAYING" else "OFFLINE STUDIO",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp,
+                                                    letterSpacing = 0.8.sp,
+                                                ),
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = "Sleep Sounds",
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Blend rain, ocean & soft noise offline",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.84f),
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.20f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { showSaveDialog = true }
+                                        .testTag("save_mix_preset_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.BookmarkAdd,
+                                            contentDescription = "Save current mix",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Save Mix",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                                if (activeCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.34f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable(onClick = onClearAllAmbient)
+                                            .testTag("clear_ambient_button"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.ClearAll,
+                                                contentDescription = "Mute all ambient sounds",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Mute All",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // One-tap Curated Mood Soundscapes (always visible)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Instant Moods",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val moods = listOf(
+                            Triple("Midnight Rain", "rain", 0.72f),
+                            Triple("Deep Ocean", "ocean", 0.65f),
+                            Triple("Warm Brown", "brown", 0.58f),
+                            Triple("Forest Night", "forest", 0.62f),
+                            Triple("Cozy Fire", "fireplace", 0.55f),
+                        )
+                        items(moods) { (label, id, lvl) ->
+                            val tpl = AmbientTemplates.all.firstOrNull { it.id == id }
+                            val accent = if (tpl != null) {
+                                if (smile.isNight) tpl.accentColorNight else tpl.accentColor
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                            val isOn = (playback.activeAmbientLevels[id] ?: 0f) > 0.01f
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isOn) accent else smile.cardSurface,
+                                border = BorderStroke(1.dp, if (isOn) accent else smile.divider),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onToggleSound(id, lvl) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = ambientIconFor(id),
+                                        contentDescription = null,
+                                        tint = if (isOn) Color.White else accent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isOn) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -260,18 +452,32 @@ fun SoundsScreen(
                 val softBg = if (smile.isNight) tpl.softBgColorNight else tpl.softBgColor
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = smile.cardSurface,
                     border = BorderStroke(
                         width = if (isActive) 2.dp else 1.dp,
                         color = if (isActive) accent else smile.divider,
                     ),
+                    shadowElevation = if (isActive) 3.dp else 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable { onToggleSound(tpl.id, tpl.defaultLevel) }
                         .testTag("ambient_card_${tpl.id}"),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (isActive) {
+                                    Brush.verticalGradient(
+                                        colors = listOf(softBg.copy(alpha = 0.65f), smile.cardSurface),
+                                    )
+                                } else {
+                                    Brush.verticalGradient(listOf(smile.cardSurface, smile.cardSurface))
+                                },
+                            ),
+                    ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                     ) {
@@ -332,6 +538,7 @@ fun SoundsScreen(
                                 inactiveTrackColor = softBg,
                             ),
                         )
+                    }
                     }
                 }
             }

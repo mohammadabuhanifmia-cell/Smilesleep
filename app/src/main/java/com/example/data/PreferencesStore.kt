@@ -77,6 +77,7 @@ data class UserPreferences(
     val notificationsBaselineMs: Long = 0L,
     val seenNotifKeys: Set<String> = emptySet(),
     val lastMentionAllDay: String = "",
+    val skyLanternsJson: String = "[]",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -160,6 +161,7 @@ class PreferencesStore(private val context: Context) {
         val NOTIF_BASELINE_MS = longPreferencesKey("notif_baseline_ms")
         val SEEN_NOTIF_KEYS = stringPreferencesKey("seen_notif_keys")
         val LAST_MENTION_ALL_DAY = stringPreferencesKey("last_mention_all_day")
+        val SKY_LANTERNS_JSON = stringPreferencesKey("sky_lanterns_json")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -265,6 +267,7 @@ class PreferencesStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet(),
             lastMentionAllDay = prefs[Keys.LAST_MENTION_ALL_DAY] ?: "",
+            skyLanternsJson = prefs[Keys.SKY_LANTERNS_JSON] ?: "[]",
         )
     }
 
@@ -626,6 +629,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setLastMentionAllDay(dayKey: String) {
         context.dataStore.edit { it[Keys.LAST_MENTION_ALL_DAY] = dayKey.trim() }
+    }
+
+    suspend fun setSkyLanternsJson(json: String) {
+        context.dataStore.edit { it[Keys.SKY_LANTERNS_JSON] = json }
     }
 
     suspend fun clearEntitlementForLogout() {

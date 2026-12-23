@@ -233,6 +233,8 @@ class SmilesleepRepository(
         cloudArena.updateSleepActivityStats(todaySleepMinutes, avgSleepMinutes)
 
     suspend fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
+
+    suspend fun setSkyLanternsJson(json: String) = preferencesStore.setSkyLanternsJson(json)
     suspend fun setDefaultTimerMinutes(min: Int) = preferencesStore.setDefaultTimerMinutes(min)
     suspend fun setDefaultFadeOutSeconds(sec: Int) = preferencesStore.setDefaultFadeOutSeconds(sec)
     suspend fun setLoopMode(mode: LoopMode) = preferencesStore.setLoopMode(mode)

@@ -121,6 +121,7 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SkyLanternsOrbitScreen
 import com.example.ui.screens.SleepAnalyticsScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
@@ -394,6 +395,8 @@ private fun SmilesleepMainApp(
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
     var showSleepAnalytics by remember { mutableStateOf(false) }
+    var showSleepOrbit by remember { mutableStateOf(false) }
+    var sleepOrbitInitialTab by remember { mutableIntStateOf(0) }
     var showAppIcons by remember { mutableStateOf(false) }
     var activeAppIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
     var localWeather by remember { mutableStateOf(LocalWeatherHelper.readCached(context)) }
@@ -752,6 +755,10 @@ private fun SmilesleepMainApp(
                                 preferences = prefs,
                                 permissions = permissions,
                                 weather = localWeather,
+                                onOpenSleepOrbit = { tab ->
+                                    sleepOrbitInitialTab = tab
+                                    showSleepOrbit = true
+                                },
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 alarms = alarms,
@@ -1489,6 +1496,10 @@ private fun SmilesleepMainApp(
                 onSelectTheme = vm::setThemeMode,
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenSleepAnalytics = { showSleepAnalytics = true },
+                onOpenSleepOrbit = {
+                    sleepOrbitInitialTab = 0
+                    showSleepOrbit = true
+                },
                 onOpenAi = { showAiAssistant = true },
                 onOpenNightlyReads = {
                     currentTab = AppDestination.EXPLORE
@@ -1613,6 +1624,26 @@ private fun SmilesleepMainApp(
                 )
             }
 
+            // Rare Illustrated Feature: Sleep Orbit & Sky Lanterns Overlay
+            AnimatedVisibility(
+                visible = showSleepOrbit,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SkyLanternsOrbitScreen(
+                    nextAlarm = nextAlarm,
+                    weather = localWeather,
+                    savedLanternsJson = prefs.skyLanternsJson,
+                    currentBedtimeHour = prefs.bedtimeHour,
+                    currentBedtimeMinute = prefs.bedtimeMinute,
+                    onSaveLanternsJson = vm::setSkyLanternsJson,
+                    onSetBedtimeReminder = vm::setBedtimeTime,
+                    onStatusMessage = vm::showMessage,
+                    initialTab = sleepOrbitInitialTab,
+                    onDismiss = { showSleepOrbit = false },
+                )
+            }
+
             // First-Time Pixel-Accurate Spotlight Guide for the Top-Right Nav Button
             val canShowNavGuide = !showSplash &&
                 currentTab == AppDestination.HOME &&
@@ -1624,6 +1655,7 @@ private fun SmilesleepMainApp(
                 !showRightNavDrawer &&
                 !showDreamGuard &&
                 !showSleepAnalytics &&
+                !showSleepOrbit &&
                 !showAppIcons &&
                 !showAiAssistant &&
                 !showAdmin &&

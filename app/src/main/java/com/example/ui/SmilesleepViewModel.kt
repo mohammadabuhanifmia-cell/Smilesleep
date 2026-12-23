@@ -1225,6 +1225,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { repo.setThemeMode(mode) }
     }
 
+    fun setSkyLanternsJson(json: String) {
+        viewModelScope.launch { repo.setSkyLanternsJson(json) }
+    }
+
     fun setDefaultTimerMinutes(min: Int) {
         viewModelScope.launch { repo.setDefaultTimerMinutes(min) }
     }

@@ -232,6 +232,12 @@ class SmilesleepRepository(
     suspend fun syncSleepActivityStatsToCloud(todaySleepMinutes: Int, avgSleepMinutes: Int) =
         cloudArena.updateSleepActivityStats(todaySleepMinutes, avgSleepMinutes)
 
+    suspend fun setActiveAccountScope(uid: String?) =
+        preferencesStore.setActiveAccountScope(uid)
+
+    suspend fun setSleepMoodForDate(dateKey: String, moodId: String) =
+        preferencesStore.setSleepMoodForDate(dateKey, moodId)
+
     suspend fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
 
     suspend fun setSkyLanternsJson(json: String) = preferencesStore.setSkyLanternsJson(json)

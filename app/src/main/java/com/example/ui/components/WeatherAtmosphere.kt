@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -401,11 +402,13 @@ fun WeatherAtmosphereOverlay(
     }
     val smile = SmileTheme.colors
 
-    // Frame-driven continuous elapsed time in seconds — immune to mood resets and AnimatorScale quirks.
-    var timeSec by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    // Plays one calm ~11-second welcome burst, then gracefully fades away so it never loops or disturbs.
+    val burstDurationSec = 11.0f
+    var timeSec by remember(mood, weather?.updatedAtMs) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(mood, weather?.updatedAtMs) {
+        timeSec = 0f
         var lastNs = 0L
-        while (true) {
+        while (timeSec < burstDurationSec) {
             androidx.compose.runtime.withFrameNanos { ns ->
                 if (lastNs != 0L) {
                     val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.08f)
@@ -414,6 +417,14 @@ fun WeatherAtmosphereOverlay(
                 lastNs = ns
             }
         }
+    }
+
+    if (timeSec >= burstDurationSec) return
+
+    val burstEnvelope = when {
+        timeSec < 1.2f -> (timeSec / 1.2f).coerceIn(0f, 1f)
+        timeSec > burstDurationSec - 2.4f -> ((burstDurationSec - timeSec) / 2.4f).coerceIn(0f, 1f)
+        else -> 1f
     }
 
     val particles = remember(mood) {
@@ -492,7 +503,11 @@ fun WeatherAtmosphereOverlay(
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = burstEnvelope },
+    ) {
         val w = size.width
         val h = size.height
         val tBase = timeSec

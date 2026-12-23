@@ -72,6 +72,50 @@ object SleepActivityMonitor {
         scope.launch { finalizeActiveWindow(context.applicationContext, repository) }
     }
 
+    /**
+     * Returns true when [timeMs] is inside the allowed overnight sleep window:
+     * 9:00 PM (21:00) through 3:00 PM (15:00) the next day.
+     * Hours from 3:00 PM to 8:59 PM (15:00–20:59) are strictly excluded.
+     */
+    fun isInsideSleepWindow(timeMs: Long = System.currentTimeMillis()): Boolean {
+        val hour = Calendar.getInstance().apply { timeInMillis = timeMs }.get(Calendar.HOUR_OF_DAY)
+        return hour >= 21 || hour < 15
+    }
+
+    /**
+     * Computes exact overlap minutes between [startMs, endMs] and the allowed sleep windows
+     * ([21:00, next day 15:00]). Any minutes between 15:00 and 20:59 are strictly ignored.
+     */
+    fun computeAllowedSleepOverlapMinutes(startMs: Long, endMs: Long): Pair<Long, Int> {
+        if (endMs <= startMs) return 0L to 0
+        val cappedEnd = minOf(endMs, startMs + 24L * 60L * 60L * 1000L)
+        var totalOverlapMs = 0L
+        var firstOverlapStart = 0L
+
+        // Evaluate candidate overnight windows anchored at day-1, day, day+1
+        val anchor = Calendar.getInstance().apply {
+            timeInMillis = startMs
+            set(Calendar.HOUR_OF_DAY, 21)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        repeat(3) {
+            val winStart = anchor.timeInMillis
+            val winEnd = winStart + 18L * 60L * 60L * 1000L // 21:00 -> next day 15:00 = 18 hours
+            val ovStart = maxOf(startMs, winStart)
+            val ovEnd = minOf(cappedEnd, winEnd)
+            if (ovEnd > ovStart) {
+                if (firstOverlapStart == 0L) firstOverlapStart = ovStart
+                totalOverlapMs += (ovEnd - ovStart)
+            }
+            anchor.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val overlapMin = (totalOverlapMs / 60_000L).toInt().coerceIn(0, 1080)
+        return firstOverlapStart to overlapMin
+    }
+
     private suspend fun onScreenOff(repository: SmilesleepRepository) {
         mutex.withLock {
             val prefs = repository.preferencesFlow.first()
@@ -94,24 +138,22 @@ object SleepActivityMonitor {
             val nowMs = System.currentTimeMillis()
             repository.setActiveSleepStart(0L, "")
 
-            val elapsedMin = ((nowMs - startMs) / 60_000L).toInt()
-            if (elapsedMin < 20) return
+            // Clip strictly to 9:00 PM – 3:00 PM; 3:00 PM – 8:59 PM is never counted.
+            val (clippedStartMs, validSleepMin) = computeAllowedSleepOverlapMinutes(startMs, nowMs)
+            if (validSleepMin < 20 || validSleepMin > 840) return
 
-            val startHour = Calendar.getInstance().apply { timeInMillis = startMs }.get(Calendar.HOUR_OF_DAY)
-            val isNightWindow = startHour >= 20 || startHour <= 8
-            val qualifiesAsSleep = if (isNightWindow) elapsedMin in 20..840 else elapsedMin in 45..600
-            if (!qualifiesAsSleep) return
-
+            val effectiveStartMs = if (clippedStartMs > 0L) clippedStartMs else startMs
+            val effectiveEndMs = (effectiveStartMs + validSleepMin * 60_000L).coerceAtMost(nowMs)
             val source = prefs.activeSleepSource.ifBlank { "Overnight Screen Rest" }
-            repository.logSleepSession(startMs, nowMs, source)
+            repository.logSleepSession(effectiveStartMs, effectiveEndMs, "$source (9 PM–3 PM)")
 
-            val updatedToday = (prefs.todaySleepMinutes(nowMs) + elapsedMin).coerceIn(0, 1440)
+            val updatedToday = (prefs.todaySleepMinutes(nowMs) + validSleepMin).coerceIn(0, 1440)
             evaluateLowSleepAlert(
                 context = context,
                 repository = repository,
                 todayTotalMin = updatedToday,
-                sessionMin = elapsedMin,
-                endedAtMs = nowMs,
+                sessionMin = validSleepMin,
+                endedAtMs = effectiveEndMs,
                 lastAlertDate = prefs.lastLowSleepAlertDate,
             )
         }

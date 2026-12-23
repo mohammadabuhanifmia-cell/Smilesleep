@@ -78,6 +78,8 @@ data class UserPreferences(
     val seenNotifKeys: Set<String> = emptySet(),
     val lastMentionAllDay: String = "",
     val skyLanternsJson: String = "[]",
+    val sleepMoodJson: String = "{}",
+    val activeAccountScope: String = "guest",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -162,6 +164,17 @@ class PreferencesStore(private val context: Context) {
         val SEEN_NOTIF_KEYS = stringPreferencesKey("seen_notif_keys")
         val LAST_MENTION_ALL_DAY = stringPreferencesKey("last_mention_all_day")
         val SKY_LANTERNS_JSON = stringPreferencesKey("sky_lanterns_json")
+        val ACTIVE_ACCOUNT_SCOPE = stringPreferencesKey("active_account_scope")
+
+        fun dailySleepKey(scope: String) = stringPreferencesKey("daily_sleep_json_${sanitizeScope(scope)}")
+        fun activeSleepStartKey(scope: String) = longPreferencesKey("active_sleep_start_ms_${sanitizeScope(scope)}")
+        fun activeSleepSourceKey(scope: String) = stringPreferencesKey("active_sleep_source_${sanitizeScope(scope)}")
+        fun lastLowSleepAlertKey(scope: String) = stringPreferencesKey("last_low_sleep_alert_date_${sanitizeScope(scope)}")
+        fun sleepMoodKey(scope: String) = stringPreferencesKey("sleep_mood_json_${sanitizeScope(scope)}")
+        fun skyLanternsKey(scope: String) = stringPreferencesKey("sky_lanterns_json_${sanitizeScope(scope)}")
+
+        private fun sanitizeScope(raw: String): String =
+            raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -208,10 +221,22 @@ class PreferencesStore(private val context: Context) {
             userStreakDays = prefs[Keys.USER_STREAK_DAYS] ?: 0,
             lastKnownLevel = prefs[Keys.LAST_KNOWN_LEVEL] ?: 1,
             hasSeenNavGuide = prefs[Keys.HAS_SEEN_NAV_GUIDE] ?: false,
-            dailySleepJson = prefs[Keys.DAILY_SLEEP_JSON] ?: "{}",
-            activeSleepStartMs = prefs[Keys.ACTIVE_SLEEP_START_MS] ?: 0L,
-            activeSleepSource = prefs[Keys.ACTIVE_SLEEP_SOURCE] ?: "",
-            lastLowSleepAlertDate = prefs[Keys.LAST_LOW_SLEEP_ALERT_DATE] ?: "",
+            dailySleepJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.dailySleepKey(scope)] ?: "{}"
+            },
+            activeSleepStartMs = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.activeSleepStartKey(scope)] ?: 0L
+            },
+            activeSleepSource = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.activeSleepSourceKey(scope)] ?: ""
+            },
+            lastLowSleepAlertDate = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.lastLowSleepAlertKey(scope)] ?: ""
+            },
             prayerMasterEnabled = prefs[Keys.PRAYER_MASTER_ENABLED] ?: false,
             prayerAdhanEnabledSet = prefs[Keys.PRAYER_ADHAN_SET]
                 ?.split(",")
@@ -267,7 +292,16 @@ class PreferencesStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet(),
             lastMentionAllDay = prefs[Keys.LAST_MENTION_ALL_DAY] ?: "",
-            skyLanternsJson = prefs[Keys.SKY_LANTERNS_JSON] ?: "[]",
+            skyLanternsJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.skyLanternsKey(scope)]
+                    ?: if (scope == "guest") (prefs[Keys.SKY_LANTERNS_JSON] ?: "[]") else "[]"
+            },
+            sleepMoodJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.sleepMoodKey(scope)] ?: "{}"
+            },
+            activeAccountScope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest",
         )
     }
 
@@ -399,10 +433,18 @@ class PreferencesStore(private val context: Context) {
         return resultXp to resultLevel
     }
 
-    suspend fun setActiveSleepStart(startMs: Long, source: String) {
+    suspend fun setActiveAccountScope(uid: String?) {
+        val normalized = uid?.trim()?.takeIf { it.isNotEmpty() } ?: "guest"
         context.dataStore.edit {
-            it[Keys.ACTIVE_SLEEP_START_MS] = startMs.coerceAtLeast(0L)
-            it[Keys.ACTIVE_SLEEP_SOURCE] = source.take(80)
+            it[Keys.ACTIVE_ACCOUNT_SCOPE] = normalized
+        }
+    }
+
+    suspend fun setActiveSleepStart(startMs: Long, source: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.activeSleepStartKey(scope)] = startMs.coerceAtLeast(0L)
+            prefs[Keys.activeSleepSourceKey(scope)] = source.take(80)
         }
     }
 
@@ -410,7 +452,9 @@ class PreferencesStore(private val context: Context) {
         var todayTotal = 0
         var avgTotal = 0
         context.dataStore.edit { prefs ->
-            val map = parseDailySleepMap(prefs[Keys.DAILY_SLEEP_JSON] ?: "{}").toMutableMap()
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.dailySleepKey(scope)
+            val map = parseDailySleepMap(prefs[key] ?: "{}").toMutableMap()
             val updatedDay = ((map[dateKey] ?: 0) + deltaMinutes).coerceIn(0, 1440)
             if (updatedDay > 0) {
                 map[dateKey] = updatedDay
@@ -421,8 +465,7 @@ class PreferencesStore(private val context: Context) {
                 .takeLast(30)
             val obj = org.json.JSONObject()
             trimmed.forEach { (k, v) -> obj.put(k, v) }
-            val json = obj.toString()
-            prefs[Keys.DAILY_SLEEP_JSON] = json
+            prefs[key] = obj.toString()
             todayTotal = trimmed.firstOrNull { it.key == dateKey }?.value ?: updatedDay
             avgTotal = if (trimmed.isEmpty()) 0 else (trimmed.sumOf { it.value }.toDouble() / trimmed.size).toInt()
         }
@@ -430,7 +473,25 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun markLowSleepAlertDate(dateKey: String) {
-        context.dataStore.edit { it[Keys.LAST_LOW_SLEEP_ALERT_DATE] = dateKey }
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.lastLowSleepAlertKey(scope)] = dateKey
+        }
+    }
+
+    suspend fun setSleepMoodForDate(dateKey: String, moodId: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.sleepMoodKey(scope)
+            val obj = runCatching { org.json.JSONObject(prefs[key] ?: "{}") }.getOrElse { org.json.JSONObject() }
+            if (moodId.isBlank()) obj.remove(dateKey) else obj.put(dateKey, moodId.take(24))
+            // Keep last 45 entries
+            val keys = obj.keys().asSequence().toList().sorted()
+            if (keys.size > 45) {
+                keys.take(keys.size - 45).forEach { obj.remove(it) }
+            }
+            prefs[key] = obj.toString()
+        }
     }
 
     suspend fun setLastKnownLevel(level: Int) {
@@ -632,7 +693,10 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setSkyLanternsJson(json: String) {
-        context.dataStore.edit { it[Keys.SKY_LANTERNS_JSON] = json }
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.skyLanternsKey(scope)] = json
+        }
     }
 
     suspend fun clearEntitlementForLogout() {

@@ -97,7 +97,7 @@ fun SmilesleepRightDrawer(
     onOpenNightlyReads: () -> Unit,
     onOpenPrayerAdhan: () -> Unit,
     onOpenSleepAnalytics: () -> Unit = {},
-    onOpenSleepOrbit: () -> Unit = {},
+    onOpenSkyLanterns: () -> Unit = {},
     onOpenCredits: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -480,15 +480,15 @@ fun SmilesleepRightDrawer(
                     )
 
                     DrawerItemRow(
-                        title = "Sleep Orbit & Lanterns",
-                        subtitle = "24h sleep dial & sky lantern ritual",
-                        icon = Icons.Rounded.Bedtime,
+                        title = "Sky Lanterns",
+                        subtitle = "Release worries with floating lanterns",
+                        icon = Icons.Rounded.NightsStay,
                         iconBg = smile.amberSoft,
                         accentTint = smile.amberIcon,
-                        testTag = "nav_menu_sleep_orbit",
+                        testTag = "nav_menu_sky_lanterns",
                         onClick = {
                             onDismiss()
-                            onOpenSleepOrbit()
+                            onOpenSkyLanterns()
                         },
                     )
 

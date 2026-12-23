@@ -1229,6 +1229,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { repo.setSkyLanternsJson(json) }
     }
 
+    fun setSleepMoodForDate(dateKey: String, moodId: String) {
+        viewModelScope.launch { repo.setSleepMoodForDate(dateKey, moodId) }
+    }
+
     fun setDefaultTimerMinutes(min: Int) {
         viewModelScope.launch { repo.setDefaultTimerMinutes(min) }
     }
@@ -1324,6 +1328,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _entitlementLoading.value = true
 
         viewModelScope.launch {
+            repo.setActiveAccountScope(user.uid)
             val savedLoungeCc = repo.preferencesFlow.first().selectedLoungeCountryCode.trim().uppercase()
             val resolvedCc = if (savedLoungeCc.length == 2) savedLoungeCc else _detectedCountryCode.value
             _activeLoungeCountryCode.value = resolvedCc
@@ -1691,10 +1696,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         _peerProfilesCache.value = _peerProfilesCache.value + (profile.userId to profile)
                         refreshFollowCounts(profile.userId)
                         val prefsSnap = repo.preferencesFlow.first()
-                        val todaySleep = maxOf(profile.todaySleepMinutes, prefsSnap.todaySleepMinutes())
-                        val avgSleep = maxOf(profile.avgSleepMinutes, prefsSnap.averageSleepMinutes())
+                        val scopeMatchesUser = prefsSnap.activeAccountScope == user.uid
+                        val localToday = if (scopeMatchesUser) prefsSnap.todaySleepMinutes() else 0
+                        val localAvg = if (scopeMatchesUser) prefsSnap.averageSleepMinutes() else 0
+                        val todaySleep = maxOf(profile.todaySleepMinutes, localToday)
+                        val avgSleep = maxOf(profile.avgSleepMinutes, localAvg)
                         val syncKey = "${profile.userId}_${profile.displayName}_${profile.avatarBase64?.length ?: 0}_${profile.isPro}_${profile.countryCode}_${profile.avatarDecorationId}_${profile.nameplateId}_${profile.statusText}_${todaySleep}_${avgSleep}"
-                        if (syncKey != lastAutoSyncedDirectoryKey) {
+                        if (scopeMatchesUser && syncKey != lastAutoSyncedDirectoryKey) {
                             lastAutoSyncedDirectoryKey = syncKey
                             viewModelScope.launch {
                                 val enrichedProfile = profile.copy(
@@ -1881,6 +1889,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         peerProfilesInFlight.clear()
         peerProfilesAttempted.clear()
         lastAutoSyncedDirectoryKey = ""
+        viewModelScope.launch {
+            val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            if (currentUid == null) {
+                repo.setActiveAccountScope(null)
+            }
+        }
         _arenaDmRooms.value = emptyList()
         _arenaGlobalRoom.value = null
         _activeArenaChatId.value = null

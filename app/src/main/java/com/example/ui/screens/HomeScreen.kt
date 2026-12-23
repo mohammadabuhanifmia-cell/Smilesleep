@@ -171,7 +171,7 @@ fun HomeScreen(
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
     weather: LocalWeatherSnapshot? = null,
-    onOpenSleepOrbit: (Int) -> Unit = {},
+    onOpenSkyLanterns: () -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -719,117 +719,107 @@ fun HomeScreen(
                 )
             }
 
-            // 1C. Rare Feature: Sleep Orbit & Sky Lanterns Entry Card
+            // 1C. Sky Lanterns Ritual Card (Clean white / adaptive surface matching Home cards)
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF0E162E),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    shadowElevation = 3.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    shadowElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { onOpenSleepOrbit(0) }
-                        .testTag("home_sleep_orbit_card"),
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onOpenSkyLanterns() }
+                        .testTag("home_sky_lanterns_card"),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_wall_lanterns),
-                            contentDescription = "Sleep Orbit and Sky Lanterns",
-                            contentScale = ContentScale.Crop,
-                            alpha = 0.45f,
-                            modifier = Modifier.matchParentSize(),
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        // Compact twilight preview hosting the user's real animated lantern GIF
                         Box(
                             modifier = Modifier
-                                .matchParentSize()
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF0B1228).copy(alpha = 0.90f),
-                                            Color(0xFF142147).copy(alpha = 0.62f),
-                                            Color(0xFF0B1228).copy(alpha = 0.25f),
-                                        ),
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color(0xFF0E172F), Color(0xFF1E2E5A)),
                                     ),
                                 ),
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            AnimatedResourceGif(
+                                resId = R.drawable.anim_sky_lantern,
+                                contentDescription = "Animated sky lantern",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(62.dp),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = smile.amberSoft,
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color(0xFFF59E0B).copy(alpha = 0.26f),
-                                    border = BorderStroke(1.dp, Color(0xFFFDE68A).copy(alpha = 0.42f)),
-                                ) {
-                                    Text(
-                                        text = "NIGHT RITUAL",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                            letterSpacing = 0.8.sp,
-                                        ),
-                                        color = Color(0xFFFDE68A),
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    )
-                                }
+                                Text(
+                                    text = "NIGHT RITUAL",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 0.6.sp,
+                                    ),
+                                    color = smile.amberIcon,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
                             }
                             Text(
-                                text = "Sleep Orbit & Sky Lanterns",
+                                text = "Sky Lanterns",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Dial your 24h solar-lunar bedtime arc or release a glowing paper lantern into your private night sky.",
+                                text = "Release worries or save quiet gratitudes in your private night sky.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.82f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.White.copy(alpha = 0.20f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { onOpenSleepOrbit(0) },
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "24h Sleep Orbit",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color(0xFFF59E0B),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { onOpenSleepOrbit(1) },
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "Release Lantern",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = Color(0xFF1A1205),
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = smile.amberSoft,
+                            border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.28f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Open",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = smile.amberIcon,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open Sky Lanterns",
+                                    tint = smile.amberIcon,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                     }

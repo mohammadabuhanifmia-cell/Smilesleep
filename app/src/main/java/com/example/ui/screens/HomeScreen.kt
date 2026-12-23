@@ -112,10 +112,12 @@ import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
+import com.example.ui.components.WeatherAtmosphereOverlay
 import com.example.ui.components.ambientIconFor
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
+import com.example.util.LocalWeatherSnapshot
 import com.example.util.PermissionStatusSummary
 import kotlinx.coroutines.delay
 
@@ -168,6 +170,7 @@ fun HomeScreen(
     openNavMenuTrigger: Int = 0,
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
+    weather: LocalWeatherSnapshot? = null,
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -977,6 +980,12 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Subtle, non-blocking local weather atmosphere overlay
+        WeatherAtmosphereOverlay(
+            weather = weather,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         // Waterfall from top + fire flames from bottom Easter Egg overlay (native animated GIFs, non-blocking)
         AnimatedVisibility(

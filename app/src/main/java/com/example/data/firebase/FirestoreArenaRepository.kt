@@ -1205,13 +1205,13 @@ class FirestoreArenaRepository(context: Context) {
     }
 
     suspend fun deleteArenaEventAndRoom(eventId: String, chatId: String): Result<Unit> = try {
-        requireUid()
+        val uid = requireUid()
         if (eventId.isNotBlank()) {
             runCatching { db.collection(COLLECTION_EVENTS).document(eventId).delete().await() }
         }
         val targetChatId = chatId.ifBlank { if (eventId.isNotBlank()) eventChatIdFor(eventId) else "" }
         if (targetChatId.isNotBlank()) {
-            deleteChatMessagesAndRoom(targetChatId)
+            deleteChatMessagesAndRoom(targetChatId, uid)
         }
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -1221,8 +1221,8 @@ class FirestoreArenaRepository(context: Context) {
     }
 
     suspend fun deleteArenaConversation(chatId: String): Result<Unit> = try {
-        requireUid()
-        deleteChatMessagesAndRoom(chatId)
+        val uid = requireUid()
+        deleteChatMessagesAndRoom(chatId, uid)
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1230,10 +1230,19 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Failed to delete conversation."))
     }
 
-    private suspend fun deleteChatMessagesAndRoom(chatId: String) {
+    private suspend fun deleteChatMessagesAndRoom(chatId: String, currentUid: String) {
         val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val isPublicRoom = isRegionalLoungeChatId(chatId) || isEventChatId(chatId)
         while (true) {
-            val msgsSnap = roomRef.collection(SUBCOLLECTION_MESSAGES).limit(200).get().await()
+            val baseCol = roomRef.collection(SUBCOLLECTION_MESSAGES)
+            val query = if (isPublicRoom) {
+                baseCol.limit(200)
+            } else {
+                // Required by Firestore list rules: DM messages allow list only when
+                // the query proves membership via memberUids array-contains.
+                baseCol.whereArrayContains("memberUids", currentUid).limit(200)
+            }
+            val msgsSnap = query.get().await()
             if (msgsSnap.isEmpty) break
             val batch = db.batch()
             msgsSnap.documents.forEach { batch.delete(it.reference) }

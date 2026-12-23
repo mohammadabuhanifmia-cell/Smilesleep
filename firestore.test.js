@@ -634,6 +634,13 @@ test("chat arena profiles, unique handles, private phones, and DM isolation", as
       updatedAt: past,
     })
   );
+  // Listing DM messages MUST include memberUids array-contains (matches FirestoreArenaRepository.deleteChatMessagesAndRoom)
+  await assertFails(
+    alice.collection("arena_chats").doc(dmId).collection("messages").limit(200).get()
+  );
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).collection("messages").where("memberUids", "array-contains", "alice-1").limit(200).get()
+  );
   await assertFails(
     carol.collection("arena_chats").doc(dmId).collection("messages").doc("msg_1").delete()
   );

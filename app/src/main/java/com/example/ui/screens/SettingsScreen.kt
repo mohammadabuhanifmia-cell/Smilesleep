@@ -91,6 +91,8 @@ import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.data.UserEntitlement
+import com.example.util.AppIconManager
+import com.example.util.AppIconOption
 import com.example.widget.PrayerAdhanWidgetProvider
 import com.example.widget.SmilesleepQuickWidgetProvider
 import com.example.widget.WidgetSyncHelper
@@ -111,6 +113,8 @@ fun SettingsScreen(
     onOpenSubscription: () -> Unit = {},
     onOpenBugReport: () -> Unit = {},
     onSelectProPalette: (String) -> Unit = {},
+    activeAppIcon: AppIconOption? = null,
+    onOpenAppIcons: () -> Unit = {},
     onSignInClick: () -> Unit,
     onSignOut: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -624,6 +628,81 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    // Dynamic App Icon Switcher (Telegram-style)
+                    HorizontalDivider(
+                        color = smile.divider,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                    val resolvedAppIcon = activeAppIcon ?: remember(context) {
+                        AppIconManager.getActiveIcon(context)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = smile.mutedPill,
+                        border = BorderStroke(1.dp, smile.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenAppIcons)
+                            .testTag("settings_app_icon_row"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(
+                                painter = painterResource(id = resolvedAppIcon.previewRes),
+                                contentDescription = "${resolvedAppIcon.title} app icon",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "App Icon",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (!isPro) {
+                                        Surface(shape = RoundedCornerShape(50), color = smile.amberSoft) {
+                                            Text(
+                                                text = "PRO",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp,
+                                                ),
+                                                color = smile.amberIcon,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "Current: ${resolvedAppIcon.title} · Tap to customize",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Open App Icon picker",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

@@ -108,6 +108,7 @@ import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.components.TopFloatingNoticeOverlay
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.AppIconScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatArenaScreen
 import com.example.ui.screens.CreditsScreen
@@ -126,7 +127,10 @@ import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
+import com.example.util.AppIconManager
+import com.example.util.LocalWeatherHelper
 import com.example.util.PermissionHelper
+import com.example.util.PrayerLocationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -390,6 +394,51 @@ private fun SmilesleepMainApp(
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
     var showSleepAnalytics by remember { mutableStateOf(false) }
+    var showAppIcons by remember { mutableStateOf(false) }
+    var activeAppIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
+    var localWeather by remember { mutableStateOf(LocalWeatherHelper.readCached(context)) }
+    var weatherLoading by remember { mutableStateOf(false) }
+    var hasWeatherLocationPerm by remember {
+        mutableStateOf(PrayerLocationHelper.hasLocationPermission(context))
+    }
+
+    fun triggerWeatherRefresh(force: Boolean) {
+        if (weatherLoading) return
+        scope.launch {
+            weatherLoading = true
+            try {
+                LocalWeatherHelper.fetchLocalWeather(
+                    context = context,
+                    fallbackLat = prefs.prayerLatitude,
+                    fallbackLon = prefs.prayerLongitude,
+                    fallbackCity = prefs.prayerCityName,
+                    forceRefresh = force,
+                ).onSuccess { fetched ->
+                    localWeather = fetched
+                }.onFailure { err ->
+                    if (force) {
+                        vm.showMessage(err.message ?: "Could not refresh weather right now.")
+                    }
+                }
+            } finally {
+                weatherLoading = false
+            }
+        }
+    }
+
+    val weatherLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        hasWeatherLocationPerm = PrayerLocationHelper.hasLocationPermission(context)
+        if (granted) {
+            triggerWeatherRefresh(force = true)
+        } else {
+            vm.showMessage("Location permission denied — showing saved location weather if available.")
+        }
+    }
+
     val isDetectingPrayerLocation by vm.prayerDetectingLocation.collectAsStateWithLifecycle()
     val prayerPreviewReciterId by vm.prayerPreviewReciterId.collectAsStateWithLifecycle()
     val prayerCachingReciterId by vm.prayerCachingReciterId.collectAsStateWithLifecycle()
@@ -406,6 +455,27 @@ private fun SmilesleepMainApp(
 
     LaunchedEffect(Unit) {
         RewardedAdManager.ensureInitialized(context)
+        triggerWeatherRefresh(force = false)
+    }
+
+    // Safely revert Pro launcher icon to Classic only when Pro status is fully settled & inactive.
+    LaunchedEffect(
+        currentUser?.uid,
+        isDeviceOnline,
+        entitlementLoading,
+        entitlement.isProActive(),
+    ) {
+        val reverted = AppIconManager.revertIfProExpired(
+            context = context,
+            isSignedIn = currentUser != null,
+            isOnline = isDeviceOnline,
+            isEntitlementLoading = entitlementLoading,
+            isProActive = entitlement.isProActive(),
+        )
+        if (reverted) {
+            activeAppIcon = AppIconManager.getActiveIcon(context)
+            vm.showMessage("Pro expired — app icon reset to Classic.")
+        }
     }
 
     // Keep system media volume indicator accurate while playing
@@ -681,6 +751,7 @@ private fun SmilesleepMainApp(
                                 playback = playback,
                                 preferences = prefs,
                                 permissions = permissions,
+                                weather = localWeather,
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 alarms = alarms,
@@ -1026,6 +1097,8 @@ private fun SmilesleepMainApp(
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onOpenBugReport = { showBugReportSheet = true },
                                 onSelectProPalette = vm::setProPaletteId,
+                                activeAppIcon = activeAppIcon,
+                                onOpenAppIcons = { showAppIcons = true },
                                 onSignInClick = onSignInClick,
                                 onSignOut = {
                                     scope.launch {
@@ -1401,6 +1474,18 @@ private fun SmilesleepMainApp(
                 todaySleepMinutes = todaySleepMinutes,
                 avgSleepMinutes = avgSleepMinutes,
                 themeMode = prefs.themeMode,
+                weather = localWeather,
+                weatherLoading = weatherLoading,
+                hasLocationPermission = hasWeatherLocationPerm,
+                onRequestLocationPermission = {
+                    weatherLocationLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                        ),
+                    )
+                },
+                onRefreshWeather = { triggerWeatherRefresh(force = true) },
                 onSelectTheme = vm::setThemeMode,
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenSleepAnalytics = { showSleepAnalytics = true },
@@ -1513,6 +1598,21 @@ private fun SmilesleepMainApp(
                 })
             }
 
+            // Dynamic App Icon Switcher Overlay
+            AnimatedVisibility(
+                visible = showAppIcons,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                AppIconScreen(
+                    isProUser = entitlement.isProActive(),
+                    onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                    onStatusMessage = vm::showMessage,
+                    onIconChanged = { activeAppIcon = it },
+                    onDismiss = { showAppIcons = false },
+                )
+            }
+
             // First-Time Pixel-Accurate Spotlight Guide for the Top-Right Nav Button
             val canShowNavGuide = !showSplash &&
                 currentTab == AppDestination.HOME &&
@@ -1524,6 +1624,7 @@ private fun SmilesleepMainApp(
                 !showRightNavDrawer &&
                 !showDreamGuard &&
                 !showSleepAnalytics &&
+                !showAppIcons &&
                 !showAiAssistant &&
                 !showAdmin &&
                 !showCredits &&

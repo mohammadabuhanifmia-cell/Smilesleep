@@ -73,6 +73,7 @@ import com.example.data.guardianRankTitle
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
+import com.example.util.LocalWeatherSnapshot
 
 @Composable
 fun SmilesleepRightDrawer(
@@ -85,6 +86,11 @@ fun SmilesleepRightDrawer(
     todaySleepMinutes: Int = 0,
     avgSleepMinutes: Int = 0,
     themeMode: ThemeMode,
+    weather: LocalWeatherSnapshot? = null,
+    weatherLoading: Boolean = false,
+    hasLocationPermission: Boolean = false,
+    onRequestLocationPermission: () -> Unit = {},
+    onRefreshWeather: () -> Unit = {},
     onSelectTheme: (ThemeMode) -> Unit,
     onOpenDreamGuard: () -> Unit,
     onOpenAi: () -> Unit,
@@ -523,6 +529,14 @@ fun SmilesleepRightDrawer(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    DrawerWeatherCard(
+                        weather = weather,
+                        isLoading = weatherLoading,
+                        hasLocationPermission = hasLocationPermission,
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onRefresh = onRefreshWeather,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }

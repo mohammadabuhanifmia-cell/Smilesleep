@@ -457,4 +457,34 @@ class GroqAiAgentService {
             list.take(20)
         }
     }
+
+    suspend fun generateReleaseNotesDraft(
+        versionTag: String,
+        rawCommitOrReleaseNotes: String,
+    ): Result<Triple<String, String, String>> {
+        val sys = """
+            You write official, warm, concise, user-facing release notes for the Smilesleep Android app.
+            CRITICAL SECURITY RULE: Never include API keys, tokens, secrets, passwords, internal URLs, emails, file paths, commit hashes, or technical stack traces.
+            Focus strictly on what users feel and get (features, smoother animations, reliability, bug fixes).
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"title":"Short exciting headline (under 52 chars)","description":"3-4 short bullet points starting with • ","notices":"Optional short user action note if needed, or empty string"}
+        """.trimIndent()
+        val prompt = """
+            Version: $versionTag
+            Raw notes / recent changes (summarize safely for end users):
+            ${rawCommitOrReleaseNotes.ifBlank { "General performance improvements, smoother experience, and bug fixes." }.take(2200)}
+        """.trimIndent()
+        return callJsonCompletion(
+            systemPrompt = sys,
+            userPrompt = prompt,
+            maxTokens = 700,
+            forceJsonObject = true,
+        ).mapCatching { obj ->
+            Triple(
+                obj.optString("title").trim(),
+                obj.optString("description").trim(),
+                obj.optString("notices").trim(),
+            )
+        }
+    }
 }

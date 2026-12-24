@@ -102,10 +102,17 @@ import com.example.data.NotificationTarget
 import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.ui.components.AppUpdateFullScreenModal
+import com.example.ui.components.AppUpdateTopBanner
 import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.components.FriendMemoryDuelOverlay
 import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.components.TopFloatingNoticeOverlay
+import com.example.ui.components.WhatsNewUpdatedPill
+import com.example.update.AppUpdateInstaller
+import com.example.update.AppUpdateNotificationHelper
+import com.example.update.UpdateDownloadState
+import com.example.update.VersionHelper
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AppIconScreen
@@ -142,19 +149,23 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val pendingNavTarget = mutableStateOf<String?>(null)
     private val pendingArenaChatId = mutableStateOf<String?>(null)
+    private val pendingOpenUpdate = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
+        pendingOpenUpdate.value = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true
         setContent {
             SmilesleepRootApp(
                 pendingNavTarget = pendingNavTarget.value,
                 pendingArenaChatId = pendingArenaChatId.value,
+                pendingOpenUpdate = pendingOpenUpdate.value,
                 onConsumedNavTarget = {
                     pendingNavTarget.value = null
                     pendingArenaChatId.value = null
+                    pendingOpenUpdate.value = false
                 },
             )
         }
@@ -165,6 +176,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         pendingNavTarget.value = intent.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
+        if (intent.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
+            pendingOpenUpdate.value = true
+        }
     }
 }
 
@@ -172,6 +186,7 @@ class MainActivity : ComponentActivity() {
 private fun SmilesleepRootApp(
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
+    pendingOpenUpdate: Boolean = false,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -279,6 +294,7 @@ private fun SmilesleepRootApp(
             onSignInClick = triggerGoogleSignIn,
             pendingNavTarget = pendingNavTarget,
             pendingArenaChatId = pendingArenaChatId,
+            pendingOpenUpdate = pendingOpenUpdate,
             onConsumedNavTarget = onConsumedNavTarget,
         )
     }
@@ -295,6 +311,7 @@ private fun SmilesleepMainApp(
     onSignInClick: () -> Unit,
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
+    pendingOpenUpdate: Boolean = false,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -379,6 +396,37 @@ private fun SmilesleepMainApp(
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
     val arenaBlockedUsers by vm.arenaBlockedUsers.collectAsStateWithLifecycle()
+    val activeAppUpdate by vm.activeAppUpdate.collectAsStateWithLifecycle()
+    val appUpdateHistory by vm.appUpdateHistory.collectAsStateWithLifecycle()
+    val githubReleases by vm.githubReleases.collectAsStateWithLifecycle()
+    val githubReleasesLoading by vm.githubReleasesLoading.collectAsStateWithLifecycle()
+    val githubReleasesError by vm.githubReleasesError.collectAsStateWithLifecycle()
+    val updateDownloadState by vm.updateDownloadState.collectAsStateWithLifecycle()
+    val showAppUpdateModal by vm.showAppUpdateModal.collectAsStateWithLifecycle()
+    val whatsNewVersionLabel by vm.whatsNewVersionLabel.collectAsStateWithLifecycle()
+    var canInstallUnknownApps by remember { mutableStateOf(AppUpdateInstaller.canRequestPackageInstalls(context)) }
+    val hasUpdateAvailable = remember(activeAppUpdate) {
+        val upd = activeAppUpdate
+        upd != null && upd.isValidForDelivery() &&
+            VersionHelper.isNewerThanInstalled(upd.versionCode, upd.versionName.ifBlank { upd.releaseTag })
+    }
+
+    LaunchedEffect(pendingOpenUpdate) {
+        if (pendingOpenUpdate) {
+            vm.openAppUpdateModal()
+            onConsumedNavTarget()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canInstallUnknownApps = AppUpdateInstaller.canRequestPackageInstalls(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
     var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
@@ -755,6 +803,28 @@ private fun SmilesleepMainApp(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        // Persistent In-App Update progress / "Complete installing the update" banner
+                        AppUpdateTopBanner(
+                            downloadState = updateDownloadState,
+                            onOpenSheet = vm::openAppUpdateModal,
+                            onInstallNow = vm::installDownloadedAppUpdate,
+                            onRetry = vm::retryAppUpdateDownload,
+                        )
+
+                        // Celebratory "What's New" banner right after upgrading
+                        AnimatedVisibility(
+                            visible = !whatsNewVersionLabel.isNullOrBlank() && updateDownloadState is UpdateDownloadState.Idle,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            whatsNewVersionLabel?.let { lbl ->
+                                WhatsNewUpdatedPill(
+                                    versionLabel = lbl,
+                                    onDismiss = vm::dismissWhatsNewBanner,
+                                )
                             }
                         }
 
@@ -1145,6 +1215,18 @@ private fun SmilesleepMainApp(
                                 onOpenCredits = { showCredits = true },
                                 onOpenAdmin = { showAdmin = true },
                                 onVersionTapHint = vm::showMessage,
+                                hasUpdateAvailable = hasUpdateAvailable,
+                                updateDownloadState = updateDownloadState,
+                                onCheckForUpdates = {
+                                    if (updateDownloadState is UpdateDownloadState.ReadyToInstall ||
+                                        updateDownloadState is UpdateDownloadState.Downloading ||
+                                        hasUpdateAvailable
+                                    ) {
+                                        vm.openAppUpdateModal()
+                                    } else {
+                                        vm.checkForUpdatesManually()
+                                    }
+                                },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                             )
                         }
@@ -1607,8 +1689,50 @@ private fun SmilesleepMainApp(
                     onDeleteHomeBanner = vm::adminDeleteHomeBanner,
                     onRefreshExplore = { vm.refreshExploreTracks() },
                     onClearUploadState = vm::clearAdminUploadState,
+                    activeAppUpdate = activeAppUpdate,
+                    appUpdateHistory = appUpdateHistory,
+                    githubReleases = githubReleases,
+                    githubReleasesLoading = githubReleasesLoading,
+                    githubReleasesError = githubReleasesError,
+                    onFetchGitHubReleases = vm::fetchGitHubReleasesForAdmin,
+                    onSetUpdateMode = vm::adminSetUpdateMode,
+                    onAiDraftUpdateNotes = vm::adminAiDraftUpdateNotes,
+                    onPublishAppUpdate = vm::adminPublishAppUpdate,
+                    onClearActiveAppUpdate = vm::adminClearActiveAppUpdate,
+                    onDeleteAppUpdateHistoryItem = vm::adminDeleteAppUpdateHistoryItem,
                     onDismiss = { showAdmin = false },
                 )
+            }
+
+            // Full-Screen Bottom-Up Illustrated In-App Update Modal
+            AnimatedVisibility(
+                visible = showAppUpdateModal && activeAppUpdate != null && activeAppUpdate!!.isValidForDelivery(),
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                activeAppUpdate?.let { release ->
+                    AppUpdateFullScreenModal(
+                        release = release,
+                        downloadState = updateDownloadState,
+                        history = appUpdateHistory,
+                        hasNotificationPermission = permissions.notificationsGranted,
+                        hasInstallPermission = canInstallUnknownApps,
+                        onRequestNotifications = requestNotifications,
+                        onRequestInstallPermission = {
+                            AppUpdateInstaller.openUnknownAppsSettings(context)
+                        },
+                        onStartDownload = {
+                            if (!permissions.notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            vm.startAppUpdateDownload()
+                        },
+                        onCancelDownload = vm::cancelAppUpdateDownload,
+                        onRetryDownload = vm::retryAppUpdateDownload,
+                        onInstallNow = vm::installDownloadedAppUpdate,
+                        onLater = vm::dismissAppUpdateModalForLater,
+                    )
+                }
             }
 
             // Pure Illustrated Animated Launch Splash Screen

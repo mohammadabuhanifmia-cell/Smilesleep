@@ -88,7 +88,22 @@ import com.example.data.ai.AiToolAction
 import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
+import com.example.data.firebase.FirestoreAppUpdateRepository
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.update.AppUpdateAiDrafter
+import com.example.update.AppUpdateDownloadService
+import com.example.update.AppUpdateInstaller
+import com.example.update.AppUpdateNotificationHelper
+import com.example.update.AppUpdateRelease
+import com.example.update.AppUpdateReminderReceiver
+import com.example.update.GitHubReleaseInfo
+import com.example.update.InstallLaunchResult
+import com.example.update.UPDATE_MODE_AUTO
+import com.example.update.UPDATE_MODE_MANUAL
+import com.example.update.UpdateDownloadState
+import com.example.update.VersionHelper
+import com.example.update.GitHubReleasesClient
+import com.example.update.AppUpdateDraft
 import com.example.ui.components.CelebrationEvent
 import com.example.util.AsrSchool
 import com.example.util.FormatUtils
@@ -302,6 +317,34 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val groqAgent = GroqAiAgentService()
     val isAiConfigured: Boolean get() = groqAgent.isConfigured
+
+    private val appUpdateRepo = FirestoreAppUpdateRepository(app)
+    private val _activeAppUpdate = MutableStateFlow<AppUpdateRelease?>(null)
+    val activeAppUpdate: StateFlow<AppUpdateRelease?> = _activeAppUpdate.asStateFlow()
+
+    private val _appUpdateHistory = MutableStateFlow<List<AppUpdateRelease>>(emptyList())
+    val appUpdateHistory: StateFlow<List<AppUpdateRelease>> = _appUpdateHistory.asStateFlow()
+
+    private val _githubReleases = MutableStateFlow<List<GitHubReleaseInfo>>(emptyList())
+    val githubReleases: StateFlow<List<GitHubReleaseInfo>> = _githubReleases.asStateFlow()
+
+    private val _githubReleasesLoading = MutableStateFlow(false)
+    val githubReleasesLoading: StateFlow<Boolean> = _githubReleasesLoading.asStateFlow()
+
+    private val _githubReleasesError = MutableStateFlow<String?>(null)
+    val githubReleasesError: StateFlow<String?> = _githubReleasesError.asStateFlow()
+
+    val updateDownloadState: StateFlow<UpdateDownloadState> = AppUpdateDownloadService.state
+
+    private val _showAppUpdateModal = MutableStateFlow(false)
+    val showAppUpdateModal: StateFlow<Boolean> = _showAppUpdateModal.asStateFlow()
+
+    private val _whatsNewVersionLabel = MutableStateFlow<String?>(null)
+    val whatsNewVersionLabel: StateFlow<String?> = _whatsNewVersionLabel.asStateFlow()
+
+    private var appUpdateListenerJob: Job? = null
+    private var appUpdateHistoryListenerJob: Job? = null
+    private var autoUpdateCheckedThisSession = false
 
     private val _aiBusy = MutableStateFlow(false)
     val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
@@ -711,6 +754,77 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }.onFailure {
                     _homeBannersLoaded.value = true
                 }
+            }
+        }
+
+        // Start real-time In-App Update listener & restore downloaded APK state (if still newer than installed)
+        viewModelScope.launch {
+            val prefs = repo.preferencesFlow.first()
+            val installedCode = VersionHelper.currentInstalledCode()
+
+            // Post-upgrade cleanup & celebratory "What's New" banner
+            if (prefs.updateLastSeenInstalledCode in 1 until installedCode) {
+                _whatsNewVersionLabel.value = VersionHelper.currentInstalledDisplay()
+                AppUpdateInstaller.cleanupOldApks(app)
+                AppUpdateReminderReceiver.cancel(app)
+                AppUpdateNotificationHelper.cancelInstallNotifications(app)
+                repo.preferencesStore.clearDownloadedUpdate()
+                repo.preferencesStore.setUpdateLastSeenInstalledCode(installedCode)
+            } else if (prefs.updateLastSeenInstalledCode == 0) {
+                repo.preferencesStore.setUpdateLastSeenInstalledCode(installedCode)
+            }
+
+            if (prefs.updateDownloadedVersionCode > 0 && prefs.updateDownloadedApkPath.isNotBlank()) {
+                if (installedCode >= prefs.updateDownloadedVersionCode) {
+                    AppUpdateInstaller.cleanupOldApks(app)
+                    AppUpdateReminderReceiver.cancel(app)
+                    AppUpdateNotificationHelper.cancelInstallNotifications(app)
+                    repo.preferencesStore.clearDownloadedUpdate()
+                } else {
+                    AppUpdateDownloadService.restorePersistedReadyState(
+                        apkPath = prefs.updateDownloadedApkPath,
+                        versionName = prefs.updateDownloadedVersionName,
+                        versionCode = prefs.updateDownloadedVersionCode,
+                        releaseTag = prefs.updateDownloadedReleaseTag,
+                        sizeBytes = prefs.updateDownloadedSizeBytes,
+                    )
+                }
+            }
+        }
+
+        appUpdateListenerJob = viewModelScope.launch {
+            appUpdateRepo.observeActiveUpdate().collect { res ->
+                res.onSuccess { release ->
+                    _activeAppUpdate.value = release
+                    if (release != null && release.isValidForDelivery()) {
+                        val isNewer = VersionHelper.isNewerThanInstalled(
+                            remoteVersionCode = release.versionCode,
+                            remoteVersionName = release.versionName.ifBlank { release.releaseTag },
+                        )
+                        if (isNewer) {
+                            val prefs = repo.preferencesFlow.first()
+                            val tagKey = release.releaseTag.ifBlank { release.displayVersion() }
+                            if (prefs.updateLastNotifiedTag != tagKey) {
+                                repo.preferencesStore.setUpdateLastNotifiedTag(tagKey)
+                                AppUpdateNotificationHelper.postNewUpdateNotification(app, release)
+                            }
+                            if (release.forceUpdate || prefs.updateDismissedTag != tagKey) {
+                                _showAppUpdateModal.value = true
+                            }
+                        } else if (_showAppUpdateModal.value) {
+                            _showAppUpdateModal.value = false
+                        }
+                    }
+                    if (_isAdminUser.value && release?.mode == UPDATE_MODE_AUTO && !autoUpdateCheckedThisSession) {
+                        maybeAutoPublishFromGitHub(release)
+                    }
+                }
+            }
+        }
+
+        appUpdateHistoryListenerJob = viewModelScope.launch {
+            appUpdateRepo.observeUpdateHistory().collect { res ->
+                res.onSuccess { _appUpdateHistory.value = it }
             }
         }
 
@@ -1406,6 +1520,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             val adminFlag = repo.checkIsCloudAdmin(user) || GoogleAuthHelper.isPrimaryAdmin(user)
             _isAdminUser.value = adminFlag
             if (adminFlag) {
+                val active = _activeAppUpdate.value
+                if (active?.mode == UPDATE_MODE_AUTO && !autoUpdateCheckedThisSession) {
+                    maybeAutoPublishFromGitHub(active)
+                }
                 allRecsListenerJob?.cancel()
                 allRecsListenerJob = viewModelScope.launch {
                     repo.observeAllRecommendations().collect { res ->
@@ -4928,9 +5046,262 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // --- In-App Update System ---
+
+    fun openAppUpdateModal() {
+        _showAppUpdateModal.value = true
+    }
+
+    fun dismissAppUpdateModalForLater() {
+        val active = _activeAppUpdate.value
+        _showAppUpdateModal.value = false
+        if (active != null && active.isValidForDelivery() && !active.forceUpdate) {
+            val tagKey = active.releaseTag.ifBlank { active.displayVersion() }
+            viewModelScope.launch {
+                repo.preferencesStore.setUpdateDismissedTag(tagKey)
+            }
+        }
+    }
+
+    fun dismissWhatsNewBanner() {
+        _whatsNewVersionLabel.value = null
+    }
+
+    fun startAppUpdateDownload() {
+        val release = _activeAppUpdate.value ?: return
+        if (!release.isValidForDelivery()) {
+            showMessage("No valid update package is available right now.")
+            return
+        }
+        AppUpdateDownloadService.startDownload(app, release)
+    }
+
+    fun cancelAppUpdateDownload() {
+        AppUpdateDownloadService.cancelDownload(app)
+    }
+
+    fun retryAppUpdateDownload(failed: UpdateDownloadState.Failed) {
+        AppUpdateDownloadService.retryDownload(app, failed)
+    }
+
+    fun installDownloadedAppUpdate() {
+        val ready = updateDownloadState.value as? UpdateDownloadState.ReadyToInstall
+        if (ready == null) {
+            showMessage("Download the update first.")
+            return
+        }
+        when (AppUpdateInstaller.launchInstall(app, ready.apkPath)) {
+            InstallLaunchResult.Launched -> Unit
+            InstallLaunchResult.NeedsInstallPermission ->
+                showMessage("Allow 'Install unknown apps' for Smilesleep, then tap Install.")
+            InstallLaunchResult.InvalidFile -> {
+                showMessage("Update file expired — starting a fresh download.")
+                viewModelScope.launch { repo.preferencesStore.clearDownloadedUpdate() }
+                AppUpdateDownloadService.resetToIdle()
+                startAppUpdateDownload()
+            }
+            InstallLaunchResult.Failed ->
+                showMessage("Could not open the installer. Try again.")
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        viewModelScope.launch {
+            val active = _activeAppUpdate.value
+            if (active != null && active.isValidForDelivery() &&
+                VersionHelper.isNewerThanInstalled(active.versionCode, active.versionName.ifBlank { active.releaseTag })
+            ) {
+                _showAppUpdateModal.value = true
+                return@launch
+            }
+            val ghRes = GitHubReleasesClient.fetchReleases()
+            ghRes.onSuccess { list ->
+                _githubReleases.value = list
+                val latest = list.firstOrNull()
+                if (latest != null && VersionHelper.isNewerThanInstalled(latest.versionCode, latest.tagName)) {
+                    // Offer direct latest release even if admin hasn't published a custom card yet
+                    _activeAppUpdate.value = AppUpdateRelease(
+                        id = "gh_${latest.versionCode}",
+                        mode = UPDATE_MODE_AUTO,
+                        releaseTag = latest.tagName,
+                        versionName = latest.tagName,
+                        versionCode = latest.versionCode,
+                        apkUrl = latest.apkUrl,
+                        apkSizeBytes = latest.apkSizeBytes,
+                        title = "Smilesleep ${latest.displayVersion()} is available",
+                        description = latest.body.ifBlank {
+                            "A newer Smilesleep release is available on GitHub with the latest fixes and improvements."
+                        },
+                        isActive = true,
+                    )
+                    _showAppUpdateModal.value = true
+                } else {
+                    showMessage("You're up to date (${VersionHelper.currentInstalledDisplay()}).")
+                }
+            }.onFailure { err ->
+                showMessage(err.message ?: "Unable to check for updates right now.")
+            }
+        }
+    }
+
+    fun fetchGitHubReleasesForAdmin() {
+        if (_githubReleasesLoading.value) return
+        viewModelScope.launch {
+            _githubReleasesLoading.value = true
+            _githubReleasesError.value = null
+            GitHubReleasesClient.fetchReleases()
+                .onSuccess { list ->
+                    _githubReleases.value = list
+                    val active = _activeAppUpdate.value
+                    if (active?.mode == UPDATE_MODE_AUTO && !autoUpdateCheckedThisSession) {
+                        maybeAutoPublishFromGitHub(active)
+                    }
+                }
+                .onFailure { err ->
+                    _githubReleasesError.value = err.message ?: "Failed to load GitHub releases."
+                }
+            _githubReleasesLoading.value = false
+        }
+    }
+
+    fun adminSetUpdateMode(mode: String) {
+        viewModelScope.launch {
+            appUpdateRepo.setUpdateMode(mode)
+                .onSuccess { savedMode ->
+                    showMessage(
+                        if (savedMode == UPDATE_MODE_AUTO) "Auto Update Mode enabled (GitHub + AI)."
+                        else "Manual Update Mode enabled.",
+                    )
+                    if (savedMode == UPDATE_MODE_AUTO) {
+                        autoUpdateCheckedThisSession = false
+                        maybeAutoPublishFromGitHub(_activeAppUpdate.value)
+                    }
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Could not switch update mode.")
+                }
+        }
+    }
+
+    fun adminAiDraftUpdateNotes(
+        versionTag: String,
+        rawNotes: String,
+        onDone: (AppUpdateDraft) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val draft = AppUpdateAiDrafter.draftReleaseNotes(
+                groq = groqAgent,
+                releaseTag = versionTag,
+                rawNotes = rawNotes,
+            )
+            onDone(draft)
+        }
+    }
+
+    fun adminPublishAppUpdate(
+        mode: String,
+        releaseTag: String,
+        versionName: String,
+        versionCode: Int,
+        apkUrl: String,
+        apkSizeBytes: Long,
+        title: String,
+        description: String,
+        coverImageUrl: String,
+        notices: String,
+        forceUpdate: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            appUpdateRepo.publishUpdate(
+                mode = mode,
+                releaseTag = releaseTag,
+                versionName = versionName,
+                versionCode = versionCode,
+                apkUrl = apkUrl,
+                apkSizeBytes = apkSizeBytes,
+                title = title,
+                description = description,
+                coverImageUrl = coverImageUrl,
+                notices = notices,
+                forceUpdate = forceUpdate,
+            ).onSuccess { published ->
+                repo.preferencesStore.setUpdateLastAutoPublishedTag(published.releaseTag)
+                onDone(true, "Published ${published.displayVersion()} to all users!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not publish update.")
+            }
+        }
+    }
+
+    fun adminClearActiveAppUpdate() {
+        viewModelScope.launch {
+            appUpdateRepo.clearActiveUpdate()
+                .onSuccess { showMessage("Active update prompt cleared.") }
+                .onFailure { err -> showMessage(err.message ?: "Could not clear update.") }
+        }
+    }
+
+    fun adminDeleteAppUpdateHistoryItem(updateId: String) {
+        viewModelScope.launch {
+            appUpdateRepo.deleteHistoryItem(updateId)
+                .onSuccess { showMessage("Update record removed.") }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete update record.") }
+        }
+    }
+
+    private fun maybeAutoPublishFromGitHub(currentActive: AppUpdateRelease?) {
+        if (!_isAdminUser.value || autoUpdateCheckedThisSession) return
+        autoUpdateCheckedThisSession = true
+        viewModelScope.launch {
+            val releases = _githubReleases.value.ifEmpty {
+                GitHubReleasesClient.fetchReleases().getOrNull().orEmpty().also {
+                    if (it.isNotEmpty()) _githubReleases.value = it
+                }
+            }
+            val latest = releases.firstOrNull() ?: return@launch
+            val prefs = repo.preferencesFlow.first()
+            if (prefs.updateLastAutoPublishedTag == latest.tagName) return@launch
+
+            val refCode = currentActive?.versionCode ?: 0
+            val refTag = currentActive?.releaseTag.orEmpty()
+            val isNewerThanPublished = VersionHelper.isNewerThan(
+                candidateCode = latest.versionCode,
+                candidateTag = latest.tagName,
+                referenceCode = refCode,
+                referenceTag = refTag,
+            )
+            if (!isNewerThanPublished) return@launch
+
+            val draft = AppUpdateAiDrafter.draftReleaseNotes(
+                groq = groqAgent,
+                releaseTag = latest.tagName,
+                rawNotes = latest.body,
+            )
+            appUpdateRepo.publishUpdate(
+                mode = UPDATE_MODE_AUTO,
+                releaseTag = latest.tagName,
+                versionName = latest.tagName,
+                versionCode = latest.versionCode,
+                apkUrl = latest.apkUrl,
+                apkSizeBytes = latest.apkSizeBytes,
+                title = draft.title,
+                description = draft.description,
+                coverImageUrl = "",
+                notices = draft.notices,
+                forceUpdate = false,
+            ).onSuccess {
+                repo.preferencesStore.setUpdateLastAutoPublishedTag(latest.tagName)
+                showMessage("Auto-published ${latest.displayVersion()} with AI release notes.")
+            }
+        }
+    }
+
     override fun onCleared() {
         stopReciterPreview()
         homeBannersListenerJob?.cancel()
+        appUpdateListenerJob?.cancel()
+        appUpdateHistoryListenerJob?.cancel()
         arenaOutboxRetryJob?.cancel()
         if (networkCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(arenaNetworkCallback) }

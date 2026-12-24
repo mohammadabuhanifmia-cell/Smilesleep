@@ -128,6 +128,9 @@ import kotlinx.coroutines.launch
 import com.example.util.FormatUtils
 import com.example.util.PaymentBadgeSpec
 import com.example.util.SubscriptionPricingHelper
+import com.example.update.AppUpdateDraft
+import com.example.update.AppUpdateRelease
+import com.example.update.GitHubReleaseInfo
 
 private val PUBLISH_CATEGORIES = FirestoreExploreRepository.ALLOWED_CATEGORIES
 private val STORY_CATEGORIES = FirestoreExploreRepository.ALLOWED_STORY_CATEGORIES
@@ -179,6 +182,30 @@ fun AdminScreen(
     onDeleteHomeBanner: (HomeBanner) -> Unit = {},
     onRefreshExplore: () -> Unit,
     onClearUploadState: () -> Unit,
+    activeAppUpdate: AppUpdateRelease? = null,
+    appUpdateHistory: List<AppUpdateRelease> = emptyList(),
+    githubReleases: List<GitHubReleaseInfo> = emptyList(),
+    githubReleasesLoading: Boolean = false,
+    githubReleasesError: String? = null,
+    onFetchGitHubReleases: () -> Unit = {},
+    onSetUpdateMode: (String) -> Unit = {},
+    onAiDraftUpdateNotes: (tag: String, rawBody: String, onDone: (AppUpdateDraft) -> Unit) -> Unit = { _, _, _ -> },
+    onPublishAppUpdate: (
+        mode: String,
+        releaseTag: String,
+        versionName: String,
+        versionCode: Int,
+        apkUrl: String,
+        apkSizeBytes: Long,
+        title: String,
+        description: String,
+        coverImageUrl: String,
+        notices: String,
+        forceUpdate: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onClearActiveAppUpdate: () -> Unit = {},
+    onDeleteAppUpdateHistoryItem: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -348,6 +375,7 @@ fun AdminScreen(
                     if (safetyReportCount > 0) "Reports ($safetyReportCount)" else "Reports",
                     "Arena",
                     "Cosmetics",
+                    "Updates",
                     "Manage",
                 )
                 LazyRow(
@@ -391,7 +419,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 2 },
                         onGoNightly = { activeSection = 3 },
-                        onGoManage = { activeSection = 10 },
+                        onGoManage = { activeSection = 11 },
                     )
 
                     1 -> AdminHomeBannersSection(
@@ -459,7 +487,21 @@ fun AdminScreen(
                         onDelete = onDeleteArenaCosmetic,
                     )
 
-                    10 -> AdminManageSection(
+                    10 -> AdminUpdatesSection(
+                        activeUpdate = activeAppUpdate,
+                        updateHistory = appUpdateHistory,
+                        githubReleases = githubReleases,
+                        githubLoading = githubReleasesLoading,
+                        githubError = githubReleasesError,
+                        onFetchGitHubReleases = onFetchGitHubReleases,
+                        onSetMode = onSetUpdateMode,
+                        onAiDraftNotes = onAiDraftUpdateNotes,
+                        onPublishUpdate = onPublishAppUpdate,
+                        onClearActiveUpdate = onClearActiveAppUpdate,
+                        onDeleteHistoryItem = onDeleteAppUpdateHistoryItem,
+                    )
+
+                    11 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },

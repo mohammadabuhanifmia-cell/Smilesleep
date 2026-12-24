@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -165,13 +167,25 @@ jobs:
           echo "tag_name=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           ls -lh "$OUT_NAME"
 
+      - name: Prepare clean release notes (no secrets)
+        id: notes
+        run: |
+          {
+            echo "### Smilesleep v1.0.${{ github.run_number }}"
+            echo "Direct APK download for Android — tap the \`.apk\` asset below or update automatically inside Smilesleep."
+            echo ""
+            echo "#### Recent Improvements"
+            git log -n 8 --pretty=format:"- %s" \
+              | grep -viE "(secret|token|password|apikey|api_key|keystore|credential|\.env|google-services)" \
+              | head -n 6 || echo "- Stability refinements and performance improvements."
+          } > release_notes.md
+
       - name: Publish raw APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag_name }}
           name: Smilesleep ${{ steps.apk.outputs.tag_name }}
-          body: |
-            Direct **raw APK** download for Android — tap the `.apk` asset below to download and install directly without unzipping!
+          body_path: release_notes.md
           files: ${{ steps.apk.outputs.apk_path }}
           make_latest: true
           generate_release_notes: false

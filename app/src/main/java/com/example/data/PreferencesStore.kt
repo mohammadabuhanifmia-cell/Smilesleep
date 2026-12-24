@@ -81,6 +81,15 @@ data class UserPreferences(
     val sleepMoodJson: String = "{}",
     val arenaLastReadJson: String = "{}",
     val activeAccountScope: String = "guest",
+    val updateDownloadedVersionCode: Int = 0,
+    val updateDownloadedVersionName: String = "",
+    val updateDownloadedReleaseTag: String = "",
+    val updateDownloadedApkPath: String = "",
+    val updateDownloadedSizeBytes: Long = 0L,
+    val updateDismissedTag: String = "",
+    val updateLastNotifiedTag: String = "",
+    val updateLastAutoPublishedTag: String = "",
+    val updateLastSeenInstalledCode: Int = 0,
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -166,6 +175,15 @@ class PreferencesStore(private val context: Context) {
         val LAST_MENTION_ALL_DAY = stringPreferencesKey("last_mention_all_day")
         val SKY_LANTERNS_JSON = stringPreferencesKey("sky_lanterns_json")
         val ACTIVE_ACCOUNT_SCOPE = stringPreferencesKey("active_account_scope")
+        val UPDATE_DL_VERSION_CODE = intPreferencesKey("update_dl_version_code")
+        val UPDATE_DL_VERSION_NAME = stringPreferencesKey("update_dl_version_name")
+        val UPDATE_DL_RELEASE_TAG = stringPreferencesKey("update_dl_release_tag")
+        val UPDATE_DL_APK_PATH = stringPreferencesKey("update_dl_apk_path")
+        val UPDATE_DL_SIZE_BYTES = longPreferencesKey("update_dl_size_bytes")
+        val UPDATE_DISMISSED_TAG = stringPreferencesKey("update_dismissed_tag")
+        val UPDATE_LAST_NOTIFIED_TAG = stringPreferencesKey("update_last_notified_tag")
+        val UPDATE_LAST_AUTO_PUBLISHED_TAG = stringPreferencesKey("update_last_auto_published_tag")
+        val UPDATE_LAST_SEEN_INSTALLED_CODE = intPreferencesKey("update_last_seen_installed_code")
 
         fun dailySleepKey(scope: String) = stringPreferencesKey("daily_sleep_json_${sanitizeScope(scope)}")
         fun activeSleepStartKey(scope: String) = longPreferencesKey("active_sleep_start_ms_${sanitizeScope(scope)}")
@@ -308,6 +326,15 @@ class PreferencesStore(private val context: Context) {
                 prefs[Keys.arenaLastReadKey(scope)] ?: "{}"
             },
             activeAccountScope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest",
+            updateDownloadedVersionCode = prefs[Keys.UPDATE_DL_VERSION_CODE] ?: 0,
+            updateDownloadedVersionName = prefs[Keys.UPDATE_DL_VERSION_NAME] ?: "",
+            updateDownloadedReleaseTag = prefs[Keys.UPDATE_DL_RELEASE_TAG] ?: "",
+            updateDownloadedApkPath = prefs[Keys.UPDATE_DL_APK_PATH] ?: "",
+            updateDownloadedSizeBytes = prefs[Keys.UPDATE_DL_SIZE_BYTES] ?: 0L,
+            updateDismissedTag = prefs[Keys.UPDATE_DISMISSED_TAG] ?: "",
+            updateLastNotifiedTag = prefs[Keys.UPDATE_LAST_NOTIFIED_TAG] ?: "",
+            updateLastAutoPublishedTag = prefs[Keys.UPDATE_LAST_AUTO_PUBLISHED_TAG] ?: "",
+            updateLastSeenInstalledCode = prefs[Keys.UPDATE_LAST_SEEN_INSTALLED_CODE] ?: 0,
         )
     }
 
@@ -731,6 +758,48 @@ class PreferencesStore(private val context: Context) {
             it[Keys.PAYMENT_METHOD_LABEL] = ""
             it[Keys.PRO_PALETTE_ID] = AppColorPalette.OCEAN_BLUE.id
         }
+    }
+
+    suspend fun saveDownloadedUpdate(
+        versionCode: Int,
+        versionName: String,
+        releaseTag: String,
+        apkPath: String,
+        sizeBytes: Long,
+    ) {
+        context.dataStore.edit {
+            it[Keys.UPDATE_DL_VERSION_CODE] = versionCode
+            it[Keys.UPDATE_DL_VERSION_NAME] = versionName
+            it[Keys.UPDATE_DL_RELEASE_TAG] = releaseTag
+            it[Keys.UPDATE_DL_APK_PATH] = apkPath
+            it[Keys.UPDATE_DL_SIZE_BYTES] = sizeBytes
+        }
+    }
+
+    suspend fun clearDownloadedUpdate() {
+        context.dataStore.edit {
+            it[Keys.UPDATE_DL_VERSION_CODE] = 0
+            it[Keys.UPDATE_DL_VERSION_NAME] = ""
+            it[Keys.UPDATE_DL_RELEASE_TAG] = ""
+            it[Keys.UPDATE_DL_APK_PATH] = ""
+            it[Keys.UPDATE_DL_SIZE_BYTES] = 0L
+        }
+    }
+
+    suspend fun setUpdateDismissedTag(tag: String) {
+        context.dataStore.edit { it[Keys.UPDATE_DISMISSED_TAG] = tag.trim() }
+    }
+
+    suspend fun setUpdateLastNotifiedTag(tag: String) {
+        context.dataStore.edit { it[Keys.UPDATE_LAST_NOTIFIED_TAG] = tag.trim() }
+    }
+
+    suspend fun setUpdateLastAutoPublishedTag(tag: String) {
+        context.dataStore.edit { it[Keys.UPDATE_LAST_AUTO_PUBLISHED_TAG] = tag.trim() }
+    }
+
+    suspend fun setUpdateLastSeenInstalledCode(code: Int) {
+        context.dataStore.edit { it[Keys.UPDATE_LAST_SEEN_INSTALLED_CODE] = code }
     }
 }
 

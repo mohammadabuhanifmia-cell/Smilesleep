@@ -1007,5 +1007,41 @@ service cloud.firestore {
         isSignedIn() && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
       );
     }
+
+    // In-App Update configuration & changelog history (public read; verified admin write only)
+    function isValidAppUpdateDoc(d) {
+      return d.keys().hasOnly([
+          'mode', 'releaseTag', 'versionName', 'versionCode', 'apkUrl', 'apkSizeBytes',
+          'title', 'description', 'coverImageUrl', 'notices', 'forceUpdate',
+          'publishedAtMs', 'publishedBy', 'updatedAt'
+        ])
+        && (!('mode' in d) || d.mode in ['manual', 'auto'])
+        && (!('releaseTag' in d) || (d.releaseTag is string && d.releaseTag.size() <= 40))
+        && (!('versionName' in d) || (d.versionName is string && d.versionName.size() <= 40))
+        && (!('versionCode' in d) || (d.versionCode is number && d.versionCode >= 0 && d.versionCode <= 1000000))
+        && (!('apkUrl' in d) || d.apkUrl == '' || isHttpsUrl(d.apkUrl))
+        && (!('apkSizeBytes' in d) || (d.apkSizeBytes is number && d.apkSizeBytes >= 0 && d.apkSizeBytes <= 2000000000))
+        && (!('title' in d) || (d.title is string && d.title.size() <= 140))
+        && (!('description' in d) || (d.description is string && d.description.size() <= 2200))
+        && (!('coverImageUrl' in d) || d.coverImageUrl == '' || isHttpsUrl(d.coverImageUrl))
+        && (!('notices' in d) || (d.notices is string && d.notices.size() <= 900))
+        && (!('forceUpdate' in d) || d.forceUpdate is bool)
+        && (!('publishedAtMs' in d) || (d.publishedAtMs is number && d.publishedAtMs >= 0))
+        && (!('publishedBy' in d) || (d.publishedBy is string && d.publishedBy.size() <= 128))
+        && (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+
+    match /app_config/{docId} {
+      allow get: if docId == 'app_update';
+      allow list: if false;
+      allow create, update: if isAdmin() && docId == 'app_update' && isValidAppUpdateDoc(incoming());
+      allow delete: if isAdmin() && docId == 'app_update';
+    }
+
+    match /app_updates/{updateId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(updateId) && isValidAppUpdateDoc(incoming());
+      allow delete: if isAdmin();
+    }
   }
 }

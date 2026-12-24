@@ -93,6 +93,9 @@ import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.data.UserEntitlement
 import com.example.util.AppIconManager
 import com.example.util.AppIconOption
+import androidx.compose.material.icons.rounded.SystemUpdate
+import com.example.update.UpdateDownloadState
+import com.example.update.VersionHelper
 import com.example.widget.PrayerAdhanWidgetProvider
 import com.example.widget.SmilesleepQuickWidgetProvider
 import com.example.widget.WidgetSyncHelper
@@ -132,6 +135,9 @@ fun SettingsScreen(
     onOpenCredits: () -> Unit,
     onOpenAdmin: () -> Unit,
     onVersionTapHint: (String) -> Unit,
+    hasUpdateAvailable: Boolean = false,
+    updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
+    onCheckForUpdates: () -> Unit = {},
     onOpenNavDrawer: (() -> Unit)? = null,
 ) {
     val smile = SmileTheme.colors
@@ -1147,8 +1153,109 @@ fun SettingsScreen(
                 }
             }
 
+            // Check for Updates Card
+            item {
+                val installedDisplay = remember { VersionHelper.currentInstalledDisplay() }
+                val isReady = updateDownloadState is UpdateDownloadState.ReadyToInstall
+                val isDownloading = updateDownloadState is UpdateDownloadState.Downloading
+                val highlightUpdate = hasUpdateAvailable || isReady || isDownloading
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = when {
+                        isReady -> smile.successSoft
+                        highlightUpdate -> smile.blueSoft
+                        else -> smile.cardSurface
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            isReady -> smile.successIcon.copy(alpha = 0.4f)
+                            highlightUpdate -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            else -> smile.divider
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onCheckForUpdates() }
+                        .testTag("settings_check_updates_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isReady -> smile.successIcon
+                                        highlightUpdate -> MaterialTheme.colorScheme.primary
+                                        else -> smile.mutedPill
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Check for updates",
+                                tint = if (highlightUpdate) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    isReady -> "Update Ready to Install"
+                                    isDownloading -> "Downloading Update (${(updateDownloadState as UpdateDownloadState.Downloading).progressPct}%)"
+                                    hasUpdateAvailable -> "New Update Available"
+                                    else -> "App Updates"
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = when {
+                                    isReady -> "Tap to complete installing Smilesleep"
+                                    isDownloading -> "Tap to view live download progress"
+                                    hasUpdateAvailable -> "Tap to review what's new & update"
+                                    else -> "Installed: $installedDisplay • Tap to check"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                isReady -> smile.successIcon
+                                hasUpdateAvailable -> MaterialTheme.colorScheme.primary
+                                else -> smile.mutedPill
+                            },
+                        ) {
+                            Text(
+                                text = when {
+                                    isReady -> "Install"
+                                    isDownloading -> "View"
+                                    hasUpdateAvailable -> "Update"
+                                    else -> "Check"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (highlightUpdate && !isDownloading) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             // Secret 10-tap Version Badge (opens Admin Studio)
             item {
+                val installedDisplay = remember { VersionHelper.currentInstalledDisplay() }
+                val installedCode = remember { VersionHelper.currentInstalledCode() }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1175,7 +1282,7 @@ fun SettingsScreen(
                             .testTag("settings_version_tap_button"),
                     ) {
                         Text(
-                            text = "Version 1.0 • Build 1",
+                            text = "$installedDisplay • Build $installedCode",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),

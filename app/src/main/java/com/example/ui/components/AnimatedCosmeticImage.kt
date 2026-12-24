@@ -568,3 +568,42 @@ fun AnimatedResourceGif(
     )
 }
 
+/**
+ * Resolves a bundled `@DrawableRes` by [drawableName] at runtime when present (zero network),
+ * and seamlessly falls back to [fallbackUrl] (cached on disk by [AnimatedCosmeticImage]) if the
+ * binary resource wasn't bundled in CI/remote sync — preventing compile-time `R.drawable` errors.
+ */
+@Composable
+fun AnimatedBundledOrRemoteGif(
+    drawableName: String,
+    fallbackUrl: String,
+    contentDescription: String? = null,
+    contentScale: ContentScale = ContentScale.Fit,
+    alpha: Float = 1f,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val resId = remember(context, drawableName) {
+        @Suppress("DiscouragedApi")
+        context.resources.getIdentifier(drawableName, "drawable", context.packageName)
+    }
+    if (resId != 0) {
+        AnimatedResourceGif(
+            resId = resId,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            alpha = alpha,
+            modifier = modifier,
+        )
+    } else {
+        AnimatedCosmeticImage(
+            source = fallbackUrl,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            alpha = alpha,
+            modifier = modifier,
+        )
+    }
+}
+
+

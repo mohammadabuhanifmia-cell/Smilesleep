@@ -124,8 +124,8 @@ import com.example.data.arenaIsOnline
 import com.example.data.arenaPresenceLabel
 import com.example.data.isEventChatId
 import com.example.data.isRegionalLoungeChatId
+import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.components.AnimatedCosmeticImage
-import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.ArenaDoodleWallpaperCanvas
 import com.example.ui.components.ArenaEmojiStickerPicker
@@ -897,8 +897,9 @@ fun ArenaConversationScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            AnimatedResourceGif(
-                                resId = R.drawable.anim_chat_loading,
+                            AnimatedBundledOrRemoteGif(
+                                drawableName = "anim_chat_loading",
+                                fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq6tlKEJ0ctDLClpg57WVnIzUFZSmRX9Oajwfq",
                                 contentDescription = "Loading chat",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.size(144.dp),

@@ -108,6 +108,7 @@ import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
+import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.ShimmerSkeletonBox
@@ -753,8 +754,9 @@ fun HomeScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            AnimatedResourceGif(
-                                resId = R.drawable.anim_sky_lantern,
+                            AnimatedBundledOrRemoteGif(
+                                drawableName = "anim_sky_lantern",
+                                fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                                 contentDescription = "Animated sky lantern",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.size(62.dp),

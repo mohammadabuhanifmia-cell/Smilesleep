@@ -81,7 +81,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.AnimatedResourceGif
+import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.theme.SmileTheme
 import org.json.JSONArray
 import org.json.JSONObject
@@ -363,8 +363,9 @@ fun SkyLanternsScreen(
                                 // Show one calm welcoming floating lantern in center when sky is empty
                                 val bobY = sin(timeSec * 1.4f) * 10f
                                 val swayRot = sin(timeSec * 1.0f) * 4.5f
-                                AnimatedResourceGif(
-                                    resId = R.drawable.anim_sky_lantern,
+                                AnimatedBundledOrRemoteGif(
+                                    drawableName = "anim_sky_lantern",
+                                    fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                                     contentDescription = "Floating sky lantern",
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
@@ -400,8 +401,9 @@ fun SkyLanternsScreen(
                                             .clickable { selectedLantern = entry },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        AnimatedResourceGif(
-                                            resId = R.drawable.anim_sky_lantern,
+                                        AnimatedBundledOrRemoteGif(
+                                            drawableName = "anim_sky_lantern",
+                                            fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                                             contentDescription = "Tap to read lantern: ${entry.text}",
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize(),
@@ -433,8 +435,9 @@ fun SkyLanternsScreen(
                                             alpha = (1f - (p - 0.78f).coerceAtLeast(0f) / 0.22f).coerceIn(0f, 1f)
                                         },
                                 ) {
-                                    AnimatedResourceGif(
-                                        resId = R.drawable.anim_sky_lantern,
+                                    AnimatedBundledOrRemoteGif(
+                                        drawableName = "anim_sky_lantern",
+                                        fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                                         contentDescription = "Newly released lantern",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize(),
@@ -759,8 +762,9 @@ fun SkyLanternsScreen(
                                     color = Color(0xFF0E1730),
                                     modifier = Modifier.size(50.dp),
                                 ) {
-                                    AnimatedResourceGif(
-                                        resId = R.drawable.anim_sky_lantern,
+                                    AnimatedBundledOrRemoteGif(
+                                        drawableName = "anim_sky_lantern",
+                                        fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                                         contentDescription = null,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.padding(3.dp),
@@ -848,8 +852,9 @@ fun SkyLanternsScreen(
                         color = Color(0xFF0E1730),
                         modifier = Modifier.size(44.dp),
                     ) {
-                        AnimatedResourceGif(
-                            resId = R.drawable.anim_sky_lantern,
+                        AnimatedBundledOrRemoteGif(
+                            drawableName = "anim_sky_lantern",
+                            fallbackUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMB67r840p6d9ErxLCBP8JWK5f1GiwAeRYqT4",
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.padding(2.dp),

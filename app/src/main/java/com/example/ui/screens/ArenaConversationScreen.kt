@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
@@ -73,10 +74,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,8 +122,10 @@ import com.example.data.ArenaWallpaperStyle
 import com.example.data.FriendMemoryDuel
 import com.example.data.arenaIsOnline
 import com.example.data.arenaPresenceLabel
+import com.example.data.isEventChatId
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedCosmeticImage
+import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.ArenaDoodleWallpaperCanvas
 import com.example.ui.components.ArenaEmojiStickerPicker
@@ -150,6 +157,7 @@ fun ArenaConversationScreen(
     wallpaperId: String,
     isProActive: Boolean,
     isOnline: Boolean,
+    isChatLoading: Boolean = false,
     isPeerProfileLoading: Boolean = false,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
     arenaDirectory: List<ArenaDirectoryMember> = emptyList(),
@@ -195,7 +203,8 @@ fun ArenaConversationScreen(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     val wallpaper = remember(wallpaperId) { ArenaWallpaperStyle.byId(wallpaperId) }
-    val listState = rememberLazyListState()
+    val listState = remember(chatId) { androidx.compose.foundation.lazy.LazyListState() }
+    val coroutineScope = rememberCoroutineScope()
 
     var inputText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ArenaMessage?>(null) }
@@ -255,28 +264,69 @@ fun ArenaConversationScreen(
         }
     }
 
-    val isPeerTyping = remember(activeRoomTypingByUid, peerProfile?.userId, isGlobal) {
-        if (isGlobal) false else {
-            val peerId = peerProfile?.userId ?: return@remember false
-            val ts = activeRoomTypingByUid[peerId] ?: return@remember false
-            ts > 0L && (System.currentTimeMillis() - ts) in -5_000L..6_000L
-        }
-    }
-
-    // Group messages with clean date separator headers
-    val timelineItems = remember(visibleMessages) { buildTimelineEntries(visibleMessages) }
-
-    LaunchedEffect(visibleMessages.size, searchQuery) {
-        if (searchQuery.isBlank() && timelineItems.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(timelineItems.lastIndex) }
-        }
-    }
-
-    // Active in-chat presence pulse every 25 seconds
+    var presenceNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(chatId) {
         while (true) {
-            kotlinx.coroutines.delay(25_000L)
-            onTypingChanged(inputText.isNotBlank())
+            kotlinx.coroutines.delay(10_000L)
+            presenceNowMs = System.currentTimeMillis()
+        }
+    }
+
+    var typingNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activeRoomTypingByUid) {
+        typingNowMs = System.currentTimeMillis()
+        if (activeRoomTypingByUid.isNotEmpty()) {
+            while (true) {
+                kotlinx.coroutines.delay(1_000L)
+                typingNowMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val activeTypers = remember(activeRoomTypingByUid, myUid, blockedUids, typingNowMs, isGlobal) {
+        if (isGlobal) emptyMap()
+        else activeRoomTypingByUid.filter { (uid, ts) ->
+            uid != myUid &&
+                uid !in blockedUids &&
+                ts > 0L &&
+                (typingNowMs - ts) in -45_000L..10_000L
+        }
+    }
+    val isPeerTyping = remember(activeTypers, dmPeerUid, isGlobal) {
+        if (isGlobal) false else if (dmPeerUid != null) dmPeerUid in activeTypers else activeTypers.isNotEmpty()
+    }
+    val typingIndicatorLabel = remember(activeTypers, isEventChat, isPrivateDm, contacts, peerProfilesCache, arenaDirectory) {
+        if (activeTypers.isEmpty()) ""
+        else if (isPrivateDm) "typing…"
+        else if (isEventChat) {
+            val names = activeTypers.keys.map { uid ->
+                contacts.firstOrNull { it.contactUid == uid }?.preferredName
+                    ?: peerProfilesCache[uid]?.displayName
+                    ?: arenaDirectory.firstOrNull { it.userId == uid }?.displayName
+                    ?: "Member"
+            }.distinct()
+            when {
+                names.size == 1 -> "${names.first()} is typing…"
+                names.size == 2 -> "${names[0]} & ${names[1]} are typing…"
+                else -> "${names.size} members are typing…"
+            }
+        } else ""
+    }
+
+    // Group messages with clean date separator headers (reversed for bottom-anchored LazyColumn)
+    val timelineItems = remember(visibleMessages) { buildTimelineEntries(visibleMessages) }
+    val reversedTimeline = remember(timelineItems) { timelineItems.asReversed() }
+    val showJumpToBottom by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    var lastNewestMsgId by remember(chatId) { mutableStateOf(visibleMessages.lastOrNull()?.id) }
+
+    LaunchedEffect(visibleMessages.lastOrNull()?.id, searchQuery) {
+        val newest = visibleMessages.lastOrNull()
+        val newestId = newest?.id
+        if (searchQuery.isBlank() && newestId != null && newestId != lastNewestMsgId) {
+            lastNewestMsgId = newestId
+            if (newest.senderUid == myUid || listState.firstVisibleItemIndex <= 2) {
+                runCatching { listState.scrollToItem(0) }
+            }
         }
     }
 
@@ -375,7 +425,7 @@ fun ArenaConversationScreen(
                             val peerLastSeen = peerProfile?.lastSeenMs
                                 ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
                                 ?: 0L
-                            if (arenaIsOnline(peerLastSeen)) {
+                            if (arenaIsOnline(peerLastSeen, presenceNowMs)) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -424,14 +474,16 @@ fun ArenaConversationScreen(
                             val peerLastSeen = peerProfile?.lastSeenMs
                                 ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
                                 ?: 0L
-                            val presenceText = arenaPresenceLabel(peerLastSeen)
+                            val presenceText = arenaPresenceLabel(peerLastSeen, presenceNowMs)
                             val evtCount = activeEventRoom?.memberUids?.size ?: 0
+                            val showLiveTyping = typingIndicatorLabel.isNotEmpty()
                             Text(
                                 text = when {
                                     isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info"
                                     isEventChat && isEventEnded -> "This event has ended • $evtCount members"
+                                    isEventChat && showLiveTyping -> typingIndicatorLabel
                                     isEventChat -> "$evtCount member${if (evtCount == 1) "" else "s"} • Tap for members"
-                                    isPeerTyping -> "typing…"
+                                    isPeerTyping -> typingIndicatorLabel.ifEmpty { "typing…" }
                                     presenceText.isNotEmpty() -> presenceText
                                     peerProfile != null -> "@${peerProfile.handle}"
                                     else -> "Private Smilesleep Chat"
@@ -439,11 +491,11 @@ fun ArenaConversationScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = when {
                                     isEventChat && isEventEnded -> Color(0xFFDC2626)
-                                    !isGlobal && !isEventChat && isPeerTyping -> primary
-                                    !isGlobal && !isEventChat && arenaIsOnline(peerLastSeen) -> Color(0xFF16A34A)
+                                    showLiveTyping -> Color(0xFF25D366)
+                                    !isGlobal && !isEventChat && arenaIsOnline(peerLastSeen, presenceNowMs) -> Color(0xFF16A34A)
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                fontWeight = if (!isGlobal && !isEventChat && isPeerTyping) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (showLiveTyping) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -827,122 +879,189 @@ fun ArenaConversationScreen(
         ) {
             ArenaDoodleWallpaperCanvas(wallpaper = wallpaper)
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "safe_space_notice") {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (smile.isNight) Color(0xCC1E293B) else Color(0xEBFDF4DC),
-                            border = BorderStroke(0.5.dp, smile.divider),
-                            modifier = Modifier.widthIn(max = 340.dp),
+            if (isChatLoading && visibleMessages.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("arena_chat_loading_overlay"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (smile.isNight) Color(0xE0162032) else Color(0xECFFFFFF),
+                        border = BorderStroke(1.dp, smile.divider),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 26.dp, vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = smile.amberIcon,
-                                    modifier = Modifier.size(15.dp),
+                            AnimatedResourceGif(
+                                resId = R.drawable.anim_chat_loading,
+                                contentDescription = "Loading chat",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(144.dp),
+                            )
+                            Text(
+                                text = "Loading chat…",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(
+                        items = reversedTimeline,
+                        key = { entry ->
+                            when (entry) {
+                                is ArenaTimelineItem.DateHeader -> "date_${entry.label}"
+                                is ArenaTimelineItem.MsgItem -> entry.message.id
+                            }
+                        },
+                    ) { entry ->
+                        when (entry) {
+                            is ArenaTimelineItem.DateHeader -> {
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (smile.isNight) Color(0xD91A2538) else Color(0xEFFFFFFF),
+                                        shadowElevation = 1.dp,
+                                    ) {
+                                        Text(
+                                            text = entry.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            is ArenaTimelineItem.MsgItem -> {
+                                val msg = entry.message
+                                val isOwn = msg.senderUid == myUid
+                                val cachedSender = peerProfilesCache[msg.senderUid]
+                                val dirSender = arenaDirectory.firstOrNull { it.userId == msg.senderUid }
+                                val contactSender = contacts.firstOrNull { it.contactUid == msg.senderUid }
+                                val resolvedName = contactSender?.preferredName
+                                    ?: cachedSender?.displayName?.takeIf { it.isNotBlank() }
+                                    ?: dirSender?.displayName?.takeIf { it.isNotBlank() }
+                                    ?: msg.senderName
+                                val resolvedAvatar = cachedSender?.avatarBase64
+                                    ?: dirSender?.avatarBase64
+                                    ?: contactSender?.avatarBase64
+                                    ?: msg.senderAvatarBase64
+                                val resolvedIsPro = cachedSender?.isPro ?: dirSender?.isPro ?: contactSender?.isPro ?: msg.senderIsPro
+                                val resolvedRing = cachedSender?.proRingStyle ?: contactSender?.proRingStyle ?: msg.senderProRingStyle ?: "classic"
+                                val resolvedAnim = cachedSender?.proAnimStyle ?: contactSender?.proAnimStyle ?: msg.senderProAnimStyle ?: "none"
+                                val resolvedDecor = CosmeticMediaSupport.resolveCosmeticSource(
+                                    id = cachedSender?.avatarDecorationId ?: dirSender?.avatarDecorationId,
+                                    directUrl = cachedSender?.avatarDecorationUrl ?: dirSender?.avatarDecorationUrl ?: contactSender?.avatarDecorationUrl ?: msg.senderAvatarDecorationUrl,
+                                    cosmetics = cosmetics,
                                 )
-                                Text(
-                                    text = if (isGlobal) {
-                                        "Smilesleep Safe Lounge — Kind sleep support, dhikr, & healthy nightly challenges."
-                                    } else {
-                                        "Private Smilesleep Chat — Only you and $roomTitle can view these messages."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
+                                val resolvedPlate = CosmeticMediaSupport.resolveCosmeticSource(
+                                    id = cachedSender?.nameplateId ?: dirSender?.nameplateId,
+                                    directUrl = cachedSender?.nameplateUrl ?: dirSender?.nameplateUrl ?: contactSender?.nameplateUrl ?: msg.senderNameplateUrl,
+                                    cosmetics = cosmetics,
+                                )
+                                val resolvedOnline = arenaIsOnline(
+                                    cachedSender?.lastSeenMs ?: dirSender?.lastSeenMs ?: 0L,
+                                    presenceNowMs,
+                                )
+                                ArenaMessageBubble(
+                                    message = msg,
+                                    isOwn = isOwn,
+                                    isGlobalRoom = isGlobal || isEventChat,
+                                    showSenderHeader = isGlobal || isEventChat,
+                                    peerUid = peerProfile?.userId,
+                                    myUid = myUid,
+                                    senderDisplayName = resolvedName,
+                                    senderAvatarBase64 = resolvedAvatar,
+                                    senderIsPro = resolvedIsPro,
+                                    senderRingStyle = resolvedRing,
+                                    senderAnimStyle = resolvedAnim,
+                                    senderDecorationUrl = resolvedDecor,
+                                    senderNameplateUrl = resolvedPlate,
+                                    senderIsOnline = resolvedOnline,
+                                    onLongOrClick = { actionTargetMsg = msg },
+                                    onSenderClick = { onOpenPeerProfile(msg.senderUid) },
+                                    onAcceptChallenge = { onAcceptChallenge(msg) },
+                                    onCompleteChallenge = { onCompleteChallenge(msg) },
                                 )
                             }
                         }
                     }
-                }
 
-                items(
-                    items = timelineItems,
-                    key = { entry ->
-                        when (entry) {
-                            is ArenaTimelineItem.DateHeader -> "date_${entry.label}"
-                            is ArenaTimelineItem.MsgItem -> entry.message.id
-                        }
-                    },
-                ) { entry ->
-                    when (entry) {
-                        is ArenaTimelineItem.DateHeader -> {
-                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (smile.isNight) Color(0xD91A2538) else Color(0xEFFFFFFF),
-                                    shadowElevation = 1.dp,
+                    // Rendered at the very top of history in reverseLayout = true
+                    item(key = "safe_space_notice") {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (smile.isNight) Color(0xCC1E293B) else Color(0xEBFDF4DC),
+                                border = BorderStroke(0.5.dp, smile.divider),
+                                modifier = Modifier.widthIn(max = 340.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = smile.amberIcon,
+                                        modifier = Modifier.size(15.dp),
+                                    )
                                     Text(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        text = when {
+                                            isGlobal -> "Smilesleep Safe Lounge — Kind sleep support, dhikr, & healthy nightly challenges."
+                                            isEventChat -> "Event Group Chat — Safe Smilesleep event space for all joined members."
+                                            else -> "Private Smilesleep Chat — Only you and $roomTitle can view these messages."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
                         }
-                        is ArenaTimelineItem.MsgItem -> {
-                            val msg = entry.message
-                            val isOwn = msg.senderUid == myUid
-                            val cachedSender = peerProfilesCache[msg.senderUid]
-                            val dirSender = arenaDirectory.firstOrNull { it.userId == msg.senderUid }
-                            val contactSender = contacts.firstOrNull { it.contactUid == msg.senderUid }
-                            val resolvedName = contactSender?.preferredName
-                                ?: cachedSender?.displayName?.takeIf { it.isNotBlank() }
-                                ?: dirSender?.displayName?.takeIf { it.isNotBlank() }
-                                ?: msg.senderName
-                            val resolvedAvatar = cachedSender?.avatarBase64
-                                ?: dirSender?.avatarBase64
-                                ?: contactSender?.avatarBase64
-                                ?: msg.senderAvatarBase64
-                            val resolvedIsPro = cachedSender?.isPro ?: dirSender?.isPro ?: contactSender?.isPro ?: msg.senderIsPro
-                            val resolvedRing = cachedSender?.proRingStyle ?: contactSender?.proRingStyle ?: msg.senderProRingStyle ?: "classic"
-                            val resolvedAnim = cachedSender?.proAnimStyle ?: contactSender?.proAnimStyle ?: msg.senderProAnimStyle ?: "none"
-                            val resolvedDecor = CosmeticMediaSupport.resolveCosmeticSource(
-                                id = cachedSender?.avatarDecorationId ?: dirSender?.avatarDecorationId,
-                                directUrl = cachedSender?.avatarDecorationUrl ?: dirSender?.avatarDecorationUrl ?: contactSender?.avatarDecorationUrl ?: msg.senderAvatarDecorationUrl,
-                                cosmetics = cosmetics,
-                            )
-                            val resolvedPlate = CosmeticMediaSupport.resolveCosmeticSource(
-                                id = cachedSender?.nameplateId ?: dirSender?.nameplateId,
-                                directUrl = cachedSender?.nameplateUrl ?: dirSender?.nameplateUrl ?: contactSender?.nameplateUrl ?: msg.senderNameplateUrl,
-                                cosmetics = cosmetics,
-                            )
-                            val resolvedOnline = arenaIsOnline(
-                                cachedSender?.lastSeenMs ?: dirSender?.lastSeenMs ?: 0L,
-                            )
-                            ArenaMessageBubble(
-                                message = msg,
-                                isOwn = isOwn,
-                                isGlobalRoom = isGlobal,
-                                peerUid = peerProfile?.userId,
-                                myUid = myUid,
-                                senderDisplayName = resolvedName,
-                                senderAvatarBase64 = resolvedAvatar,
-                                senderIsPro = resolvedIsPro,
-                                senderRingStyle = resolvedRing,
-                                senderAnimStyle = resolvedAnim,
-                                senderDecorationUrl = resolvedDecor,
-                                senderNameplateUrl = resolvedPlate,
-                                senderIsOnline = resolvedOnline,
-                                onLongOrClick = { actionTargetMsg = msg },
-                                onSenderClick = { onOpenPeerProfile(msg.senderUid) },
-                                onAcceptChallenge = { onAcceptChallenge(msg) },
-                                onCompleteChallenge = { onCompleteChallenge(msg) },
-                            )
+                    }
+                }
+            }
+
+            if (showJumpToBottom && !isChatLoading) {
+                Surface(
+                    shape = CircleShape,
+                    color = smile.cardSurface,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 12.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            coroutineScope.launch {
+                                runCatching { listState.animateScrollToItem(0) }
+                            }
                         }
+                        .testTag("arena_scroll_to_bottom_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Jump to latest message",
+                            tint = primary,
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
                 }
             }
@@ -1619,6 +1738,7 @@ private fun ArenaMessageBubble(
     message: ArenaMessage,
     isOwn: Boolean,
     isGlobalRoom: Boolean,
+    showSenderHeader: Boolean = isGlobalRoom,
     peerUid: String?,
     myUid: String,
     senderDisplayName: String = message.senderName,
@@ -1666,7 +1786,7 @@ private fun ArenaMessageBubble(
                 ),
         ) {
             Column(modifier = Modifier.padding(horizontal = if (isSticker) 4.dp else 12.dp, vertical = if (isSticker) 4.dp else 8.dp)) {
-                if (!isOwn && isGlobalRoom) {
+                if (!isOwn && showSenderHeader) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))

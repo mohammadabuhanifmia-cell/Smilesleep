@@ -79,6 +79,7 @@ data class UserPreferences(
     val lastMentionAllDay: String = "",
     val skyLanternsJson: String = "[]",
     val sleepMoodJson: String = "{}",
+    val arenaLastReadJson: String = "{}",
     val activeAccountScope: String = "guest",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
@@ -172,6 +173,7 @@ class PreferencesStore(private val context: Context) {
         fun lastLowSleepAlertKey(scope: String) = stringPreferencesKey("last_low_sleep_alert_date_${sanitizeScope(scope)}")
         fun sleepMoodKey(scope: String) = stringPreferencesKey("sleep_mood_json_${sanitizeScope(scope)}")
         fun skyLanternsKey(scope: String) = stringPreferencesKey("sky_lanterns_json_${sanitizeScope(scope)}")
+        fun arenaLastReadKey(scope: String) = stringPreferencesKey("arena_last_read_json_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -300,6 +302,10 @@ class PreferencesStore(private val context: Context) {
             sleepMoodJson = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.sleepMoodKey(scope)] ?: "{}"
+            },
+            arenaLastReadJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaLastReadKey(scope)] ?: "{}"
             },
             activeAccountScope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest",
         )
@@ -699,6 +705,22 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun markArenaChatRead(chatId: String, timestampMs: Long) {
+        if (chatId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.arenaLastReadKey(scope)
+            val obj = runCatching {
+                org.json.JSONObject(prefs[key] ?: "{}")
+            }.getOrDefault(org.json.JSONObject())
+            val prev = obj.optLong(chatId, 0L)
+            if (timestampMs > prev) {
+                obj.put(chatId, timestampMs)
+                prefs[key] = obj.toString()
+            }
+        }
+    }
+
     suspend fun clearEntitlementForLogout() {
         context.dataStore.edit {
             it[Keys.PLAN_TYPE] = "free"
@@ -710,5 +732,20 @@ class PreferencesStore(private val context: Context) {
             it[Keys.PRO_PALETTE_ID] = AppColorPalette.OCEAN_BLUE.id
         }
     }
+}
+
+fun parseArenaLastReadMap(json: String): Map<String, Long> {
+    if (json.isBlank() || json == "{}") return emptyMap()
+    return runCatching {
+        val obj = org.json.JSONObject(json)
+        buildMap {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optLong(k, 0L)
+                if (k.isNotBlank() && v > 0L) put(k, v)
+            }
+        }
+    }.getOrDefault(emptyMap())
 }
 

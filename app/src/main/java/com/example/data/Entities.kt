@@ -698,10 +698,10 @@ val CALM_ARENA_STICKERS: List<ArenaStickerItem> = listOf(
     ArenaStickerItem("calm_star", "Amazing", "🤩", notoEmojiUrl("1f929")),
 )
 
-const val ARENA_ONLINE_WINDOW_MS = 75_000L // 1 minute 15 seconds for live, responsive presence
+const val ARENA_ONLINE_WINDOW_MS = 32_000L // 32s window paired with 15s heartbeat & instant background offline write
 
 fun arenaIsOnline(lastSeenMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
-    lastSeenMs > 0L && (nowMs - lastSeenMs) in -30_000L..ARENA_ONLINE_WINDOW_MS
+    lastSeenMs > 0L && (nowMs - lastSeenMs) in -45_000L..ARENA_ONLINE_WINDOW_MS
 
 fun arenaPresenceLabel(lastSeenMs: Long, nowMs: Long = System.currentTimeMillis()): String {
     if (lastSeenMs <= 0L) return ""

@@ -371,6 +371,10 @@ private fun SmilesleepMainApp(
     val followingUids by vm.followingUids.collectAsStateWithLifecycle()
     val followCountsByUid by vm.followCountsByUid.collectAsStateWithLifecycle()
     val activeEventRoom by vm.activeEventRoom.collectAsStateWithLifecycle()
+    val activeArenaRoom by vm.activeArenaRoom.collectAsStateWithLifecycle()
+    val isActiveChatLoading by vm.isActiveChatLoading.collectAsStateWithLifecycle()
+    val arenaUnreadCountsByChat by vm.arenaUnreadCountsByChat.collectAsStateWithLifecycle()
+    val totalArenaUnreadCount by vm.totalArenaUnreadCount.collectAsStateWithLifecycle()
     val allSafetyReports by vm.arenaSafetyReports.collectAsStateWithLifecycle()
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
@@ -545,13 +549,23 @@ private fun SmilesleepMainApp(
     var activeNoticeMessage by remember { mutableStateOf<String?>(null) }
     var activeNoticeKey by remember { mutableIntStateOf(0) }
 
-    // Refresh permissions & volume every time user returns from system settings
+    // Refresh permissions, volume & online/offline presence on foreground/background transitions
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                vm.refreshPermissions()
-                vm.refreshMediaVolume()
-                vm.evaluateSleepActivityOnResume()
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    vm.setAppForegroundState(true)
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    vm.refreshPermissions()
+                    vm.refreshMediaVolume()
+                    vm.evaluateSleepActivityOnResume()
+                    vm.setAppForegroundState(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    vm.setAppForegroundState(false)
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -673,6 +687,7 @@ private fun SmilesleepMainApp(
                                 hasPermissionAlert = !permissions.allCriticalReady,
                                 hasEnabledAlarm = nextAlarm != null,
                                 hasArenaAlert = arenaOutbox.isNotEmpty(),
+                                arenaUnreadCount = totalArenaUnreadCount,
                                 onNavigate = { currentTab = it },
                             )
                         }
@@ -688,6 +703,7 @@ private fun SmilesleepMainApp(
                         SmilesleepNavRail(
                             current = currentTab,
                             hasPermissionAlert = !permissions.allCriticalReady,
+                            arenaUnreadCount = totalArenaUnreadCount,
                             onNavigate = { currentTab = it },
                         )
                     }
@@ -913,6 +929,9 @@ private fun SmilesleepMainApp(
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onJoinEvent = vm::joinArenaEvent,
                                 activeEventRoom = activeEventRoom,
+                                activeArenaRoom = activeArenaRoom,
+                                isActiveChatLoading = isActiveChatLoading,
+                                unreadCountsByChat = arenaUnreadCountsByChat,
                                 isAdminUser = isAdminUser,
                                 onEndEvent = vm::endArenaEventChat,
                                 onDeleteEndedEvent = { evtId, cid -> vm.deleteEndedArenaEvent(evtId, cid) },
@@ -1106,7 +1125,7 @@ private fun SmilesleepMainApp(
                                 onSignOut = {
                                     scope.launch {
                                         GoogleAuthHelper.signOut(context) {
-                                            vm.detachCloudListeners()
+                                            vm.signOutArenaCleanup()
                                             vm.closePlayer()
                                         }
                                     }
@@ -1437,7 +1456,7 @@ private fun SmilesleepMainApp(
                 if (suspendedProfile != null) {
                     suspendedNoticeReason = suspendedProfile.suspendReason
                     GoogleAuthHelper.signOut(context) {
-                        vm.detachCloudListeners()
+                        vm.signOutArenaCleanup()
                         vm.closePlayer()
                     }
                 }

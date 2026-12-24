@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1041,6 +1042,7 @@ fun SmilesleepBottomBar(
     hasPermissionAlert: Boolean,
     hasEnabledAlarm: Boolean,
     hasArenaAlert: Boolean = false,
+    arenaUnreadCount: Int = 0,
     onNavigate: (AppDestination) -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -1052,21 +1054,52 @@ fun SmilesleepBottomBar(
         ) {
             AppDestination.entries.forEach { dest ->
                 val selected = dest == current
-                val showDot = (dest == AppDestination.SETTINGS && hasPermissionAlert) ||
-                    (dest == AppDestination.ALARMS && hasEnabledAlarm) ||
-                    (dest == AppDestination.ARENA && hasArenaAlert)
+                val showArenaBadge = dest == AppDestination.ARENA && arenaUnreadCount > 0
+                val showDot = !showArenaBadge && (
+                    (dest == AppDestination.SETTINGS && hasPermissionAlert) ||
+                        (dest == AppDestination.ALARMS && hasEnabledAlarm) ||
+                        (dest == AppDestination.ARENA && hasArenaAlert)
+                    )
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onNavigate(dest) },
                     modifier = Modifier.testTag("nav_tab_${dest.route}"),
                     icon = {
-                        Box {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (selected) dest.activeIcon else dest.inactiveIcon,
                                 contentDescription = dest.label,
                                 modifier = Modifier.size(22.dp),
                             )
-                            if (showDot) {
+                            if (showArenaBadge) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF25D366),
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 8.dp, y = (-5).dp)
+                                        .heightIn(min = 17.dp)
+                                        .widthIn(min = 17.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (arenaUnreadCount > 99) "99+" else arenaUnreadCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                lineHeight = 11.sp,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            } else if (showDot) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -1109,6 +1142,7 @@ fun SmilesleepBottomBar(
 fun SmilesleepNavRail(
     current: AppDestination,
     hasPermissionAlert: Boolean,
+    arenaUnreadCount: Int = 0,
     onNavigate: (AppDestination) -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -1130,16 +1164,45 @@ fun SmilesleepNavRail(
     ) {
         AppDestination.entries.forEach { dest ->
             val selected = dest == current
+            val showArenaBadge = dest == AppDestination.ARENA && arenaUnreadCount > 0
             NavigationRailItem(
                 selected = selected,
                 onClick = { onNavigate(dest) },
                 icon = {
-                    Box {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (selected) dest.activeIcon else dest.inactiveIcon,
                             contentDescription = dest.label,
                         )
-                        if (dest == AppDestination.SETTINGS && hasPermissionAlert) {
+                        if (showArenaBadge) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF25D366),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 8.dp, y = (-5).dp)
+                                    .heightIn(min = 17.dp)
+                                    .widthIn(min = 17.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                ) {
+                                    Text(
+                                        text = if (arenaUnreadCount > 99) "99+" else arenaUnreadCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            lineHeight = 11.sp,
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        } else if (dest == AppDestination.SETTINGS && hasPermissionAlert) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)

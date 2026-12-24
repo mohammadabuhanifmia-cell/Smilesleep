@@ -705,10 +705,18 @@ class SmilesleepRepository(
         loungeChatId: String = GLOBAL_SLEEP_ARENA_CHAT_ID,
         defaultTitle: String = "Sleep Arena Lounge",
     ) = cloudArena.observeGlobalRoom(loungeChatId, defaultTitle)
+    fun observeArenaChatRoom(chatId: String) = cloudArena.observeChatRoom(chatId)
     fun observeArenaMessages(chatId: String, currentUid: String) = cloudArena.observeChatMessages(chatId, currentUid)
+    suspend fun markArenaChatRead(chatId: String, timestampMs: Long) = preferencesStore.markArenaChatRead(chatId, timestampMs)
 
     suspend fun touchArenaPresence() = cloudArena.touchPresence()
-    suspend fun setArenaTypingState(chatId: String, isTyping: Boolean) = cloudArena.setTypingState(chatId, isTyping)
+    suspend fun setArenaOfflinePresence() = cloudArena.setOfflinePresence()
+    suspend fun setArenaTypingState(
+        chatId: String,
+        isTyping: Boolean,
+        memberUids: List<String> = emptyList(),
+        roomTitle: String = "Direct Chat",
+    ) = cloudArena.setTypingState(chatId, isTyping, memberUids, roomTitle)
 
     fun observeArenaAnnouncements() = cloudArena.observeAnnouncements()
     suspend fun setArenaLoungeAnnouncement(chatId: String, title: String, body: String, updatedByName: String) =

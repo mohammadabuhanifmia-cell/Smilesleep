@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -210,6 +212,9 @@ fun ChatArenaScreen(
     onOpenNavDrawer: (() -> Unit)? = null,
     isAdminUser: Boolean = false,
     activeEventRoom: ArenaChatRoom? = null,
+    activeArenaRoom: ArenaChatRoom? = null,
+    isActiveChatLoading: Boolean = false,
+    unreadCountsByChat: Map<String, Int> = emptyMap(),
     onEndEvent: (String) -> Unit = {},
     onDeleteEndedEvent: (eventId: String, chatId: String) -> Unit = { _, _ -> },
     onDeleteConversation: (String) -> Unit = {},
@@ -220,6 +225,14 @@ fun ChatArenaScreen(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
+
+    var presenceNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(10_000L)
+            presenceNowMs = System.currentTimeMillis()
+        }
+    }
 
     var subTab by remember { mutableIntStateOf(0) } // 0=Chats, 1=Events, 2=Contacts
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -273,11 +286,14 @@ fun ChatArenaScreen(
             }
             contactNick ?: activeChatPeerProfile?.displayName ?: if (isChatPeerLoading) "" else activeRoomTitle
         }
-        val activeRoomTyping = remember(activeChatId, dmRooms) {
-            dmRooms.firstOrNull { it.id == activeChatId }?.typingByUid.orEmpty()
+        val activeRoomTyping = remember(activeChatId, activeArenaRoom, dmRooms) {
+            activeArenaRoom?.takeIf { it.id == activeChatId }?.typingByUid
+                ?: dmRooms.firstOrNull { it.id == activeChatId }?.typingByUid
+                ?: emptyMap()
         }
         val currentEventRoom = if (com.example.data.isEventChatId(activeChatId)) {
             activeEventRoom?.takeIf { it.id == activeChatId }
+                ?: activeArenaRoom?.takeIf { it.id == activeChatId }
                 ?: dmRooms.firstOrNull { it.id == activeChatId }
         } else {
             null
@@ -291,6 +307,7 @@ fun ChatArenaScreen(
             wallpaperId = wallpaperId,
             isProActive = isProActive,
             isOnline = isOnline,
+            isChatLoading = isActiveChatLoading,
             isPeerProfileLoading = isChatPeerLoading,
             cosmetics = cosmetics,
             arenaDirectory = arenaDirectory,
@@ -588,6 +605,7 @@ fun ChatArenaScreen(
 
                     // 3 Clean Pill Sub-Tabs
                     item(key = "arena_subtabs") {
+                        val totalChatsUnread = remember(unreadCountsByChat) { unreadCountsByChat.values.sum() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -596,6 +614,7 @@ fun ChatArenaScreen(
                         ) {
                             listOf("Chats", "Events", "Contacts").forEachIndexed { index, label ->
                                 val selected = subTab == index
+                                val tabUnread = if (index == 0) totalChatsUnread else 0
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = if (selected) primary else smile.mutedPill,
@@ -606,7 +625,11 @@ fun ChatArenaScreen(
                                         .clickable { subTab = index }
                                         .testTag("arena_subtab_${label.lowercase()}"),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -614,6 +637,26 @@ fun ChatArenaScreen(
                                             maxLines = 1,
                                             softWrap = false,
                                         )
+                                        if (tabUnread > 0) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0xFF25D366),
+                                                border = if (selected) BorderStroke(1.dp, Color.White) else null,
+                                            ) {
+                                                Text(
+                                                    text = if (tabUnread > 99) "99+" else tabUnread.toString(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    ),
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -737,18 +780,45 @@ fun ChatArenaScreen(
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
-                                                Surface(
-                                                    shape = RoundedCornerShape(50),
-                                                    color = Color.White,
+                                                val loungeUnread = unreadCountsByChat[activeLoungeChatId] ?: 0
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    Text(
-                                                        text = "Enter",
-                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                        color = Color(0xFF0E4A8A),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                                                    )
+                                                    if (loungeUnread > 0) {
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = Color(0xFF25D366),
+                                                            shadowElevation = 2.dp,
+                                                            modifier = Modifier.heightIn(min = 24.dp).widthIn(min = 24.dp),
+                                                        ) {
+                                                            Box(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier.padding(horizontal = 6.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (loungeUnread > 99) "99+" else loungeUnread.toString(),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                                    color = Color.White,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = Color.White,
+                                                    ) {
+                                                        Text(
+                                                            text = "Enter",
+                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                            color = Color(0xFF0E4A8A),
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -807,6 +877,11 @@ fun ChatArenaScreen(
                                                 }
                                             }
                                             Spacer(Modifier.width(12.dp))
+                                            val evtUnread = unreadCountsByChat[room.id] ?: 0
+                                            val evtTyping = room.typingByUid.any { (uid, ts) ->
+                                                uid != myUid && uid !in blockedUsers.keys &&
+                                                    ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -832,30 +907,66 @@ fun ChatArenaScreen(
                                                     }
                                                 }
                                                 Text(
-                                                    text = if (room.eventEnded) {
-                                                        "This event has ended • ${room.memberUids.size} members"
-                                                    } else {
-                                                        room.lastMessageText.ifBlank { "${room.memberUids.size} members • Tap to chat" }
+                                                    text = when {
+                                                        room.eventEnded -> "This event has ended • ${room.memberUids.size} members"
+                                                        evtTyping -> "Someone is typing…"
+                                                        room.lastMessageText.isNotBlank() && room.lastMessageSenderName.isNotBlank() ->
+                                                            "${room.lastMessageSenderName}: ${room.lastMessageText}"
+                                                        else -> room.lastMessageText.ifBlank { "${room.memberUids.size} members • Tap to chat" }
                                                     },
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = when {
+                                                        evtTyping -> Color(0xFF25D366)
+                                                        evtUnread > 0 -> MaterialTheme.colorScheme.onSurface
+                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    fontWeight = if (evtTyping || evtUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Column(horizontalAlignment = Alignment.End) {
+                                            Column(
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
                                                 if (timeStr.isNotEmpty()) {
                                                     Text(
                                                         text = timeStr,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = if (evtUnread > 0) FontWeight.Bold else FontWeight.Normal,
+                                                        ),
+                                                        color = if (evtUnread > 0) Color(0xFF25D366) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                if (evtUnread > 0) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(0xFF25D366),
+                                                        modifier = Modifier.heightIn(min = 21.dp).widthIn(min = 21.dp),
+                                                    ) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier.padding(horizontal = 5.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = if (evtUnread > 99) "99+" else evtUnread.toString(),
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontSize = 10.5.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                ),
+                                                                color = Color.White,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        text = "${room.memberUids.size}👥",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
-                                                Text(
-                                                    text = "${room.memberUids.size}👥",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
                                             }
                                             if (room.eventEnded && (isAdminUser || room.eventAdminUid == myUid)) {
                                                 IconButton(
@@ -882,7 +993,14 @@ fun ChatArenaScreen(
 
                             val privateRooms = dmRooms.filter {
                                 !it.isGlobal && !isRegionalLoungeChatId(it.id) &&
-                                    !it.isEvent && !com.example.data.isEventChatId(it.id)
+                                    !it.isEvent && !com.example.data.isEventChatId(it.id) &&
+                                    (
+                                        it.lastMessageAtMs > 0L ||
+                                            it.lastMessageText.isNotBlank() ||
+                                            it.typingByUid.any { (uid, ts) ->
+                                                uid != myUid && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                            }
+                                        )
                             }
                             if (privateRooms.isEmpty() && eventRooms.isEmpty()) {
                                 item(key = "empty_dms_hint") {
@@ -963,7 +1081,12 @@ fun ChatArenaScreen(
                                             cosmetics = cosmetics,
                                         )
                                         val peerLastSeen = cachedPeer?.lastSeenMs ?: dirMember?.lastSeenMs ?: 0L
-                                        val isPeerOnline = arenaIsOnline(peerLastSeen)
+                                        val isPeerOnline = arenaIsOnline(peerLastSeen, presenceNowMs)
+                                        val dmUnread = unreadCountsByChat[room.id] ?: 0
+                                        val isPeerTypingHere = peerUid != null && peerUid !in blockedUsers &&
+                                            (room.typingByUid[peerUid] ?: 0L).let { ts ->
+                                                ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                            }
                                         val timeStr = remember(room.lastMessageAtMs) {
                                             if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
                                         }
@@ -1037,19 +1160,59 @@ fun ChatArenaScreen(
                                                     }
                                                     val peerBlocked = peerUid != null && peerUid in blockedUsers
                                                     Text(
-                                                        text = if (peerBlocked) "Blocked user — tap to manage" else room.lastMessageText.ifBlank { "Open conversation" },
+                                                        text = when {
+                                                            peerBlocked -> "Blocked user — tap to manage"
+                                                            isPeerTypingHere -> "typing…"
+                                                            else -> room.lastMessageText.ifBlank { "Open conversation" }
+                                                        },
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = if (peerBlocked) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = when {
+                                                            peerBlocked -> Color(0xFFDC2626)
+                                                            isPeerTypingHere -> Color(0xFF25D366)
+                                                            dmUnread > 0 -> MaterialTheme.colorScheme.onSurface
+                                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        fontWeight = if (isPeerTypingHere || dmUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(
-                                                        text = timeStr,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
+                                                Column(
+                                                    horizontalAlignment = Alignment.End,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    if (timeStr.isNotEmpty()) {
+                                                        Text(
+                                                            text = timeStr,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = if (dmUnread > 0) FontWeight.Bold else FontWeight.Normal,
+                                                            ),
+                                                            color = if (dmUnread > 0) Color(0xFF25D366) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    if (dmUnread > 0) {
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = Color(0xFF25D366),
+                                                            modifier = Modifier.heightIn(min = 21.dp).widthIn(min = 21.dp),
+                                                        ) {
+                                                            Box(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier.padding(horizontal = 5.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (dmUnread > 99) "99+" else dmUnread.toString(),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                    ),
+                                                                    color = Color.White,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                                 IconButton(
                                                     onClick = { dmToDeleteConfirm = room.id to label },

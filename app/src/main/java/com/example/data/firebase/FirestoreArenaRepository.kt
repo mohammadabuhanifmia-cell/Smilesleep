@@ -1500,6 +1500,16 @@ class FirestoreArenaRepository(context: Context) {
                 emit(Result.failure(mapError(err, "Unable to sync $defaultTitle.")))
             }
 
+    fun observeChatRoom(chatId: String): Flow<Result<ArenaChatRoom?>> =
+        db.collection(COLLECTION_CHATS)
+            .document(chatId)
+            .snapshots()
+            .map { snap -> Result.success(snap.toArenaChatRoomOrNull()) }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to sync conversation.")))
+            }
+
     fun observeChatMessages(chatId: String, currentUid: String): Flow<Result<List<ArenaMessage>>> {
         val baseRef = db.collection(COLLECTION_CHATS)
             .document(chatId)
@@ -1588,9 +1598,8 @@ class FirestoreArenaRepository(context: Context) {
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        senderProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
-            msgPayload["senderAvatarBase64"] = it
-        }
+        // NOTE: Do NOT duplicate senderAvatarBase64 (up to 235 KB) inside every message document;
+        // sender avatars & cosmetics are hydrated once from arena_profiles/arena_directory for instant sends.
         senderProfile.avatarDecorationUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
             msgPayload["senderAvatarDecorationUrl"] = it
         }
@@ -1900,20 +1909,64 @@ class FirestoreArenaRepository(context: Context) {
         }
     }
 
-    suspend fun setTypingState(chatId: String, isTyping: Boolean) {
+    suspend fun setOfflinePresence() {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        // Stamp 60s behind so peers immediately see Offline / Last seen 1m ago on background or exit.
+        val offlineTs = (System.currentTimeMillis() - 60_000L).coerceAtLeast(1L)
+        runCatching {
+            val batch = db.batch()
+            val payload = mapOf(
+                "lastSeenMs" to offlineTs,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            batch.update(db.collection(COLLECTION_PROFILES).document(uid), payload)
+            batch.update(db.collection(COLLECTION_DIRECTORY).document(uid), payload)
+            batch.commit().await()
+        }
+    }
+
+    suspend fun setTypingState(
+        chatId: String,
+        isTyping: Boolean,
+        memberUids: List<String> = emptyList(),
+        roomTitle: String = "Direct Chat",
+    ) {
         val uid = Firebase.auth.currentUser?.uid ?: return
         if (isRegionalLoungeChatId(chatId)) return
-        runCatching {
-            val value: Any = if (isTyping) System.currentTimeMillis() else FieldValue.delete()
-            db.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .update(
-                    mapOf(
-                        "typingByUid.$uid" to value,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                )
-                .await()
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val now = System.currentTimeMillis()
+        val value: Any = if (isTyping) now else FieldValue.delete()
+        val updated = runCatching {
+            roomRef.update(
+                mapOf(
+                    "typingByUid.$uid" to value,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        }
+        if (updated.isFailure && isTyping && !isEventChatId(chatId)) {
+            val finalMembers = memberUids.filter { it.isNotBlank() }.distinct().take(2)
+            if (uid in finalMembers && finalMembers.size == 2) {
+                runCatching {
+                    val snap = roomRef.get().await()
+                    if (!snap.exists()) {
+                        roomRef.set(
+                            mapOf(
+                                "isGlobal" to false,
+                                "title" to roomTitle.trim().take(100).ifBlank { "Direct Chat" },
+                                "memberUids" to finalMembers,
+                                "lastMessageText" to "",
+                                "lastMessageSenderUid" to "",
+                                "lastMessageSenderName" to "",
+                                "lastMessageId" to "",
+                                "lastMessageAtMs" to 0L,
+                                "typingByUid" to mapOf(uid to now),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        ).await()
+                    }
+                }
+            }
         }
     }
 

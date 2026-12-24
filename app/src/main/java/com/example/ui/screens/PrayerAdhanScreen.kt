@@ -126,6 +126,11 @@ fun PrayerAdhanScreen(
     onSetMasterEnabled: (Boolean) -> Unit,
     onTogglePrayerReminder: (PrayerName, Boolean) -> Unit,
     onEnableAllFive: () -> Unit,
+    onSetPersistentNotifEnabled: (Boolean) -> Unit = {},
+    onSetPreReminderEnabled: (Boolean) -> Unit = {},
+    onSetPreReminderMinutes: (Int) -> Unit = {},
+    onSetPreReminderLang: (String) -> Unit = {},
+    onTestPreReminderVoice: (PrayerName) -> Unit = {},
     onSetCalcMethod: (PrayerCalcMethod) -> Unit,
     onSetAsrSchool: (AsrSchool) -> Unit,
     onSetVibrate: (Boolean) -> Unit,
@@ -739,6 +744,197 @@ fun PrayerAdhanScreen(
                                             },
                                         ) {
                                             Text("Allow", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3b. Ongoing Prayer Status Bar Card (Muslim Pro style)
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (preferences.prayerPersistentNotifEnabled) primary.copy(alpha = 0.35f) else smile.divider,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (preferences.prayerPersistentNotifEnabled) smile.blueSoft else smile.mutedPill),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = if (preferences.prayerPersistentNotifEnabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ongoing Prayer Status Bar",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Live current & next prayer card in notifications until you close it",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = preferences.prayerPersistentNotifEnabled,
+                                onCheckedChange = onSetPersistentNotifEnabled,
+                                colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                                modifier = Modifier.testTag("prayer_persistent_notif_switch"),
+                            )
+                        }
+                    }
+                }
+
+                // 3c. Pre-Prayer Voice Reminder (TTS) Card
+                item {
+                    val samplePrayer = schedule.nextPrayer.prayer.takeIf { it.isFard } ?: PrayerName.DHUHR
+                    val previewContent = remember(
+                        samplePrayer,
+                        preferences.prayerPreReminderMinutes,
+                        preferences.prayerPreReminderLang,
+                        schedule.locationLabel,
+                    ) {
+                        com.example.alarm.PrayerPreReminderHelper.buildContent(
+                            prayer = samplePrayer,
+                            minutesBefore = preferences.prayerPreReminderMinutes,
+                            preferredLangCode = preferences.prayerPreReminderLang,
+                            locationLabel = schedule.locationLabel,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (preferences.prayerPreReminderEnabled) primary.copy(alpha = 0.35f) else smile.divider,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(if (preferences.prayerPreReminderEnabled) smile.blueSoft else smile.mutedPill),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VolumeUp,
+                                        contentDescription = null,
+                                        tint = if (preferences.prayerPreReminderEnabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pre-Prayer Voice Reminder",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Spoken alert ${preferences.prayerPreReminderMinutes} min before each prayer",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = preferences.prayerPreReminderEnabled,
+                                    onCheckedChange = onSetPreReminderEnabled,
+                                    colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                                    modifier = Modifier.testTag("prayer_pre_reminder_switch"),
+                                )
+                            }
+
+                            if (preferences.prayerPreReminderEnabled) {
+                                Text(
+                                    text = "Remind before prayer",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(5, 10, 15, 20, 30).forEach { mins ->
+                                        FilterChip(
+                                            selected = preferences.prayerPreReminderMinutes == mins,
+                                            onClick = { onSetPreReminderMinutes(mins) },
+                                            label = { Text("${mins}m", maxLines = 1, softWrap = false) },
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Voice language",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    com.example.alarm.PreReminderLanguage.entries.forEach { lang ->
+                                        FilterChip(
+                                            selected = preferences.prayerPreReminderLang.equals(lang.code, ignoreCase = true),
+                                            onClick = { onSetPreReminderLang(lang.code) },
+                                            label = { Text(lang.shortLabel, maxLines = 1, softWrap = false) },
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = smile.blueSoft,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = previewContent.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        TextButton(
+                                            onClick = { onTestPreReminderVoice(samplePrayer) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.align(Alignment.End),
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Test Voice Alert", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }

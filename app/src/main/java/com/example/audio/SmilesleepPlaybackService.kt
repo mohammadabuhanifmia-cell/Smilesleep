@@ -25,6 +25,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 import com.example.R
+import com.example.util.AppIconManager
 import com.example.SmilesleepApplication
 import com.example.data.LoopMode
 import com.example.data.TrackEntity
@@ -506,7 +507,8 @@ class SmilesleepPlaybackService : MediaSessionService() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setLargeIcon(AppIconManager.getActiveIconBitmap(this))
             .setContentTitle("Smilesleep • ${snap.displayTitle}")
             .setContentText(statusText)
             .setContentIntent(openAppPendingIntent())

@@ -156,7 +156,7 @@ object ArenaNotificationHelper {
         ).build()
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ARENA_CHAT)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
             .setStyle(style)
             .setContentTitle(senderName)
             .setContentText(messageText)

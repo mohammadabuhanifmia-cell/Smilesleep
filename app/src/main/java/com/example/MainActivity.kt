@@ -1151,6 +1151,8 @@ private fun SmilesleepMainApp(
                                 notificationsGranted = permissions.notificationsGranted,
                                 availableRingtones = ringtones,
                                 isProActive = entitlement.isProActive(),
+                                alarmChallengesJson = prefs.alarmChallengesJson,
+                                hasForceClosePin = prefs.alarmForceClosePinHash.isNotBlank() && prefs.alarmForceClosePinSalt.isNotBlank(),
                                 onOpenSubscription = {
                                     vm.triggerSubscriptionPrompt(
                                         "Free plan allows up to 2 wake-up alarms. Watch 5 ads to unlock Smilesleep Pro for multi-alarm support!",
@@ -1164,6 +1166,7 @@ private fun SmilesleepMainApp(
                                 onRequestExactAlarm = requestExactAlarm,
                                 onRequestNotifications = requestNotifications,
                                 onSaveAlarm = vm::saveAlarm,
+                                onSaveAlarmWithChallenge = vm::saveAlarmWithChallenge,
                                 onToggleAlarm = vm::toggleAlarmEnabled,
                                 onDeleteAlarm = vm::deleteAlarm,
                                 onTestAlarm = vm::testAlarmRingNow,
@@ -1474,6 +1477,11 @@ private fun SmilesleepMainApp(
                     onSetMasterEnabled = vm::setPrayerMasterEnabled,
                     onTogglePrayerReminder = vm::togglePrayerReminder,
                     onEnableAllFive = vm::enableAllFivePrayerAdhans,
+                    onSetPersistentNotifEnabled = vm::setPrayerPersistentNotifEnabled,
+                    onSetPreReminderEnabled = vm::setPrayerPreReminderEnabled,
+                    onSetPreReminderMinutes = vm::setPrayerPreReminderMinutes,
+                    onSetPreReminderLang = vm::setPrayerPreReminderLang,
+                    onTestPreReminderVoice = vm::testPrePrayerVoiceAlert,
                     onSetCalcMethod = vm::setPrayerCalcMethod,
                     onSetAsrSchool = vm::setPrayerAsrSchool,
                     onSetVibrate = vm::setPrayerVibrate,

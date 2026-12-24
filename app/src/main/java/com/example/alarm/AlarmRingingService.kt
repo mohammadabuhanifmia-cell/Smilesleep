@@ -24,8 +24,11 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.example.R
+import com.example.SmilesleepApplication
 import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackCommand
+import com.example.util.AppIconManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,7 +47,10 @@ class AlarmRingingService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var chimeJob: Job? = null
     private var fadeJob: Job? = null
+    private var autoCloseJob: Job? = null
     private var chimeTrack: AudioTrack? = null
+    private var isTempMutedForMic: Boolean = false
+    private var currentHasChallenge: Boolean = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var vibrator: Vibrator? = null
     private var audioManager: AudioManager? = null
@@ -100,6 +106,20 @@ class AlarmRingingService : Service() {
                 abandonAlarmAudioFocus()
                 return START_NOT_STICKY
             }
+            ACTION_TEMP_MUTE_RINGING -> {
+                isTempMutedForMic = true
+                runCatching { mediaPlayer?.setVolume(0f, 0f) }
+                runCatching { chimeTrack?.setVolume(0f) }
+                runCatching { vibrator?.cancel() }
+                return START_STICKY
+            }
+            ACTION_TEMP_UNMUTE_RINGING -> {
+                isTempMutedForMic = false
+                runCatching { mediaPlayer?.setVolume(1f, 1f) }
+                runCatching { chimeTrack?.setVolume(1f) }
+                if (currentVibrate) startVibration()
+                return START_STICKY
+            }
             ACTION_SNOOZE_RINGING -> {
                 AlarmScheduler.scheduleSnooze(
                     context = this,
@@ -146,6 +166,22 @@ class AlarmRingingService : Service() {
                 // Immediately stop sleep audio & grab exclusive alarm audio focus
                 PlaybackBridge.dispatch(PlaybackCommand.StopAll)
                 requestAlarmAudioFocus()
+                isTempMutedForMic = false
+                currentHasChallenge = false
+
+                // Check whether this wake-up alarm has an active wake-up mission
+                if (currentAlarmId > 0L && !currentIsPrayerAdhan && !currentIsAiReminder && !currentIsCallReminder) {
+                    scope.launch(Dispatchers.IO) {
+                        val repo = (applicationContext as? SmilesleepApplication)?.repository
+                        val prefs = runCatching { repo?.preferencesFlow?.first() }.getOrNull()
+                        val cfg = prefs?.let { AlarmChallengeCodec.configForAlarm(it.alarmChallengesJson, currentAlarmId) }
+                        if (cfg?.hasActiveMission == true) {
+                            currentHasChallenge = true
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            runCatching { nm.notify(NOTIF_ID, buildNotification()) }
+                        }
+                    }
+                }
 
                 wakeLock?.acquire(10 * 60 * 1000L)
                 val notifId = when {
@@ -170,6 +206,7 @@ class AlarmRingingService : Service() {
 
                 startAlarmSound()
                 if (currentVibrate) startVibration()
+                if (currentIsPrayerAdhan) schedulePrayerAutoClose(maxDurationMs = 95_000L)
 
                 // Ensure ringing activity comes to front
                 runCatching {
@@ -208,14 +245,32 @@ class AlarmRingingService : Service() {
                     if (mediaPlayer === player) {
                         runCatching {
                             player.start()
-                            if (!currentIsPrayerAdhan) {
-                                startVolumeRamp { vol -> runCatching { player.setVolume(vol, vol) } }
+                            if (currentIsPrayerAdhan) {
+                                // Stop gracefully around half the Adhan duration (capped at 95s)
+                                val halfMs = if (player.duration > 30_000) {
+                                    (player.duration / 2L).coerceIn(45_000L, 95_000L)
+                                } else {
+                                    90_000L
+                                }
+                                schedulePrayerAutoClose(maxDurationMs = halfMs)
+                            } else {
+                                startVolumeRamp { vol ->
+                                    if (!isTempMutedForMic) {
+                                        runCatching { player.setVolume(vol, vol) }
+                                    }
+                                }
                             }
                         }.onFailure {
                             startBuiltInChime("chime:bell")
                         }
                     } else {
                         runCatching { player.release() }
+                    }
+                }
+                setOnCompletionListener {
+                    if (currentIsPrayerAdhan) {
+                        sendBroadcast(Intent(ACTION_PRAYER_AUTO_CLOSED).setPackage(packageName))
+                        stopRingingAndSelf()
                     }
                 }
                 setOnErrorListener { _, _, _ ->
@@ -319,7 +374,27 @@ class AlarmRingingService : Service() {
         }
     }
 
+    private fun schedulePrayerAutoClose(maxDurationMs: Long) {
+        autoCloseJob?.cancel()
+        autoCloseJob = scope.launch {
+            val fadeOutMs = 4_000L
+            val waitBeforeFade = (maxDurationMs - fadeOutMs).coerceAtLeast(10_000L)
+            delay(waitBeforeFade)
+            val steps = 16
+            val stepDelay = fadeOutMs / steps
+            for (i in steps downTo 0) {
+                val vol = i.toFloat() / steps.toFloat()
+                runCatching { mediaPlayer?.setVolume(vol, vol) }
+                runCatching { chimeTrack?.setVolume(vol) }
+                delay(stepDelay)
+            }
+            sendBroadcast(Intent(ACTION_PRAYER_AUTO_CLOSED).setPackage(packageName))
+            stopRingingAndSelf()
+        }
+    }
+
     private fun stopAudioOnly() {
+        autoCloseJob?.cancel()
         fadeJob?.cancel()
         chimeJob?.cancel()
         chimeTrack?.let {
@@ -418,13 +493,15 @@ class AlarmRingingService : Service() {
             Intent(this, AlarmRingingService::class.java).apply { action = ACTION_STOP_RINGING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val activeIcon = AppIconManager.getActiveIconBitmap(this)
         if (currentIsCallReminder) {
             val answerPi = PendingIntent.getActivity(
                 this, 504 + reqOffset, buildRingingActivityIntent(autoAnswerCall = true),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             return NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setSmallIcon(R.drawable.ic_stat_smilesleep)
+                .apply { if (activeIcon != null) setLargeIcon(activeIcon) }
                 .setContentTitle("Incoming Call • $currentLabel")
                 .setContentText(
                     if (currentCallContentType == "VOICE") "Tap Answer to hear your voice reminder"
@@ -454,10 +531,12 @@ class AlarmRingingService : Service() {
         val body = when {
             currentIsPrayerAdhan -> "${currentPrayerTimeText.ifBlank { "Prayer time" }} • ${currentReciterName.ifBlank { "Adhan" }}"
             currentIsAiReminder && currentReminderBody.isNotBlank() -> currentReminderBody
+            currentHasChallenge -> "Tap to complete your wake-up mission"
             else -> "Tap to stop or snooze for $currentSnoozeMin min"
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .apply { if (activeIcon != null) setLargeIcon(activeIcon) }
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -466,25 +545,22 @@ class AlarmRingingService : Service() {
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
-            .addAction(
+
+        if (currentIsPrayerAdhan) {
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", stopPi)
+        } else if (!currentHasChallenge) {
+            builder.addAction(
                 android.R.drawable.ic_media_pause,
-                when {
-                    currentIsPrayerAdhan -> "Follow Up ${currentSnoozeMin}m"
-                    currentIsAiReminder -> "Remind ${currentSnoozeMin}m"
-                    else -> "Snooze"
-                },
+                if (currentIsAiReminder) "Remind ${currentSnoozeMin}m" else "Snooze",
                 snoozePi,
             )
-            .addAction(
+            builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                when {
-                    currentIsPrayerAdhan -> "I Got It"
-                    currentIsAiReminder -> "Dismiss"
-                    else -> "Stop"
-                },
+                if (currentIsAiReminder) "Dismiss" else "Stop",
                 stopPi,
             )
-            .build()
+        }
+        return builder.build()
     }
 
     private fun createChannel() {
@@ -521,6 +597,9 @@ class AlarmRingingService : Service() {
         const val ACTION_STOP_RINGING = "com.example.action.STOP_ALARM_RINGING"
         const val ACTION_SNOOZE_RINGING = "com.example.action.SNOOZE_ALARM_RINGING"
         const val ACTION_ANSWER_CALL_REMINDER = "com.example.action.ANSWER_CALL_REMINDER"
+        const val ACTION_TEMP_MUTE_RINGING = "com.example.action.TEMP_MUTE_RINGING"
+        const val ACTION_TEMP_UNMUTE_RINGING = "com.example.action.TEMP_UNMUTE_RINGING"
+        const val ACTION_PRAYER_AUTO_CLOSED = "com.example.action.PRAYER_AUTO_CLOSED"
         const val EXTRA_AUTO_ANSWER_CALL = "extra_auto_answer_call"
     }
 }

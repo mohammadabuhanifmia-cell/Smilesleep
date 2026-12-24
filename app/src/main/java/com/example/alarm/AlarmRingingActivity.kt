@@ -1,6 +1,9 @@
 package com.example.alarm
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
@@ -10,6 +13,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
@@ -84,6 +89,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.SmilesleepApplication
+import com.example.ui.components.ActiveAlarmChallengeScreen
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.ui.theme.ThemeMode
@@ -91,9 +98,11 @@ import com.example.util.FormatUtils
 import com.example.util.PrayerName
 import com.example.util.PrayerTimeCalculator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.util.Calendar
 
 class AlarmRingingActivity : ComponentActivity() {
+    private val alarmIdState = mutableStateOf(-1L)
     private val labelState = mutableStateOf("Good Morning")
     private val snoozeMinutesState = mutableIntStateOf(9)
     private val isAiReminderState = mutableStateOf(false)
@@ -111,6 +120,14 @@ class AlarmRingingActivity : ComponentActivity() {
     private val callVoiceSecState = mutableIntStateOf(0)
     private val autoAnswerCallState = mutableStateOf(false)
 
+    private val autoCloseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AlarmRingingService.ACTION_PRAYER_AUTO_CLOSED && isPrayerAdhanState.value) {
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -126,6 +143,12 @@ class AlarmRingingActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         applyIntentExtras(intent)
+        ContextCompat.registerReceiver(
+            this,
+            autoCloseReceiver,
+            IntentFilter(AlarmRingingService.ACTION_PRAYER_AUTO_CLOSED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         setContent {
             SmilesleepTheme(themeMode = ThemeMode.LIGHT) {
@@ -164,6 +187,24 @@ class AlarmRingingActivity : ComponentActivity() {
                     finish()
                 }
 
+                var challengeConfig by remember { mutableStateOf(AlarmChallengeConfig()) }
+                var pinHash by remember { mutableStateOf("") }
+                var pinSalt by remember { mutableStateOf("") }
+                LaunchedEffect(alarmIdState.value, isPrayerAdhanState.value, isAiReminderState.value, isCallReminderState.value) {
+                    val aid = alarmIdState.value
+                    if (aid > 0L && !isPrayerAdhanState.value && !isAiReminderState.value && !isCallReminderState.value) {
+                        val repo = (applicationContext as? SmilesleepApplication)?.repository
+                        val prefs = runCatching { repo?.preferencesFlow?.first() }.getOrNull()
+                        if (prefs != null) {
+                            challengeConfig = AlarmChallengeCodec.configForAlarm(prefs.alarmChallengesJson, aid)
+                            pinHash = prefs.alarmForceClosePinHash
+                            pinSalt = prefs.alarmForceClosePinSalt
+                        }
+                    } else {
+                        challengeConfig = AlarmChallengeConfig()
+                    }
+                }
+
                 when {
                     isCallReminderState.value -> IncomingCallReminderScreen(
                         callerName = labelState.value,
@@ -188,9 +229,7 @@ class AlarmRingingActivity : ComponentActivity() {
                         locationLabel = prayerLocationState.value,
                         hijriText = prayerHijriState.value,
                         reciterName = reciterNameState.value,
-                        followUpMinutes = snoozeMinutesState.intValue,
-                        onGotIt = onDismissAction,
-                        onFollowUp = onSnoozeAction,
+                        onClose = onDismissAction,
                     )
                     isAiReminderState.value -> AiReminderNoticeScreen(
                         timeText = timeText,
@@ -199,6 +238,28 @@ class AlarmRingingActivity : ComponentActivity() {
                         snoozeMinutes = snoozeMinutesState.intValue,
                         onDismiss = onDismissAction,
                         onSnooze = onSnoozeAction,
+                    )
+                    challengeConfig.hasActiveMission -> ActiveAlarmChallengeScreen(
+                        timeText = timeText,
+                        label = labelState.value,
+                        config = challengeConfig,
+                        pinHash = pinHash,
+                        pinSalt = pinSalt,
+                        onTempMuteAudio = {
+                            startService(
+                                Intent(this@AlarmRingingActivity, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_TEMP_MUTE_RINGING
+                                },
+                            )
+                        },
+                        onTempUnmuteAudio = {
+                            startService(
+                                Intent(this@AlarmRingingActivity, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_TEMP_UNMUTE_RINGING
+                                },
+                            )
+                        },
+                        onCompleted = onDismissAction,
                     )
                     else -> WakeUpAlarmScreen(
                         timeText = timeText,
@@ -212,6 +273,11 @@ class AlarmRingingActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(autoCloseReceiver) }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -219,6 +285,7 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     private fun applyIntentExtras(intent: Intent?) {
+        alarmIdState.value = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
         val isCall = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_CALL_REMINDER, false) ?: false
         val isPrayer = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
         val isReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
@@ -264,9 +331,7 @@ private fun PrayerAdhanRingingScreen(
     locationLabel: String,
     hijriText: String,
     reciterName: String,
-    followUpMinutes: Int,
-    onGotIt: () -> Unit,
-    onFollowUp: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -503,46 +568,39 @@ private fun PrayerAdhanRingingScreen(
                 Spacer(modifier = Modifier.height(14.dp))
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Button(
+                onClick = onClose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = RoundedCornerShape(30.dp),
+                        ambientColor = Color.Black.copy(alpha = 0.14f),
+                        spotColor = Color.Black.copy(alpha = 0.16f),
+                    )
+                    .testTag("prayer_adhan_close_button"),
+                shape = RoundedCornerShape(30.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFF0F172A),
+                ),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
             ) {
-                Button(
-                    onClick = onGotIt,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("prayer_adhan_got_it_button"),
-                    shape = RoundedCornerShape(30.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = primary),
-                ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "I Got It • Praying Now",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onFollowUp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("prayer_adhan_follow_up_button"),
-                    shape = RoundedCornerShape(28.dp),
-                ) {
-                    Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Follow Up in $followUpMinutes min",
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = Color(0xFF0F172A),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Close",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color(0xFF0F172A),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

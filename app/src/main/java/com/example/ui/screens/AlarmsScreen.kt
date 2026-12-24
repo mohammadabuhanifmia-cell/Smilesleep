@@ -113,11 +113,14 @@ fun AlarmsScreen(
     notificationsGranted: Boolean,
     availableRingtones: List<RingtoneOption>,
     isProActive: Boolean = false,
+    alarmChallengesJson: String = "{}",
+    hasForceClosePin: Boolean = false,
     onOpenSubscription: () -> Unit = {},
     onOpenCallSubscription: () -> Unit = onOpenSubscription,
     onRequestExactAlarm: () -> Unit,
     onRequestNotifications: () -> Unit,
     onSaveAlarm: (AlarmEntity) -> Unit,
+    onSaveAlarmWithChallenge: ((AlarmEntity, com.example.alarm.AlarmChallengeConfig, String?) -> Unit)? = null,
     onToggleAlarm: (AlarmEntity, Boolean) -> Unit,
     onDeleteAlarm: (AlarmEntity) -> Unit,
     onTestAlarm: (AlarmEntity) -> Unit,
@@ -533,12 +536,25 @@ fun AlarmsScreen(
     }
 
     editingAlarm?.let { alarmToEdit ->
+        val initialChallenge = remember(alarmToEdit.id, alarmChallengesJson) {
+            if (alarmToEdit.id > 0L) {
+                com.example.alarm.AlarmChallengeCodec.configForAlarm(alarmChallengesJson, alarmToEdit.id)
+            } else {
+                com.example.alarm.AlarmChallengeConfig()
+            }
+        }
         AlarmEditorDialog(
             initial = alarmToEdit,
+            initialChallenge = initialChallenge,
+            hasForceClosePin = hasForceClosePin,
             ringtones = availableRingtones,
             onDismiss = { editingAlarm = null },
-            onSave = { updated ->
-                onSaveAlarm(updated)
+            onSave = { updated, challengeCfg, newPin ->
+                if (onSaveAlarmWithChallenge != null) {
+                    onSaveAlarmWithChallenge(updated, challengeCfg, newPin)
+                } else {
+                    onSaveAlarm(updated)
+                }
                 editingAlarm = null
             },
         )
@@ -782,9 +798,11 @@ private fun CallReminderCard(
 @Composable
 private fun AlarmEditorDialog(
     initial: AlarmEntity,
+    initialChallenge: com.example.alarm.AlarmChallengeConfig = com.example.alarm.AlarmChallengeConfig(),
+    hasForceClosePin: Boolean = false,
     ringtones: List<RingtoneOption>,
     onDismiss: () -> Unit,
-    onSave: (AlarmEntity) -> Unit,
+    onSave: (AlarmEntity, com.example.alarm.AlarmChallengeConfig, String?) -> Unit,
 ) {
     val timeState = rememberTimePickerState(
         initialHour = initial.hour,
@@ -799,8 +817,24 @@ private fun AlarmEditorDialog(
     var snoozeMinutes by remember { mutableIntStateOf(initial.snoozeMinutes) }
     var vibrate by remember { mutableStateOf(initial.vibrate) }
     var showRingtonePicker by remember { mutableStateOf(false) }
+    var challengeConfig by remember(initialChallenge) { mutableStateOf(initialChallenge) }
+    var pendingNewPin by remember { mutableStateOf<String?>(null) }
+    var showChallengeSheet by remember { mutableStateOf(false) }
 
     val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
+
+    if (showChallengeSheet) {
+        com.example.ui.components.AlarmChallengeConfigSheet(
+            initialConfig = challengeConfig,
+            hasExistingPin = hasForceClosePin || !pendingNewPin.isNullOrBlank(),
+            onSaveConfig = { cfg, newPin ->
+                challengeConfig = cfg
+                if (!newPin.isNullOrBlank()) pendingNewPin = newPin
+                showChallengeSheet = false
+            },
+            onDismiss = { showChallengeSheet = false },
+        )
+    }
 
     if (showRingtonePicker) {
         AlertDialog(
@@ -934,6 +968,52 @@ private fun AlarmEditorDialog(
                     Text("Vibrate", style = MaterialTheme.typography.titleSmall)
                     Switch(checked = vibrate, onCheckedChange = { vibrate = it })
                 }
+
+                // Active Wake-Up Mission Card (Math / Unscramble Words / Speak Sentence + Emergency Force Close PIN)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (challengeConfig.hasActiveMission) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (challengeConfig.hasActiveMission) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showChallengeSheet = true }
+                        .testTag("alarm_mission_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Active Wake-Up Mission",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (challengeConfig.hasActiveMission) {
+                                    challengeConfig.summaryLabel()
+                                } else {
+                                    "Optional: Math, word puzzle, or voice sentence"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (challengeConfig.hasActiveMission) "Edit" else "Set",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -952,6 +1032,8 @@ private fun AlarmEditorDialog(
                             snoozeMinutes = snoozeMinutes,
                             vibrate = vibrate,
                         ),
+                        challengeConfig,
+                        pendingNewPin,
                     )
                 },
             ) {

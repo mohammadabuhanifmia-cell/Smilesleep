@@ -3,8 +3,16 @@ package com.example.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
 import com.example.R
 
 @Immutable
@@ -89,6 +97,34 @@ object AppIconManager {
             }
         }
         return AppIconOption.DEFAULT
+    }
+
+    /**
+     * Renders the currently active launcher icon as a rounded bitmap suitable for
+     * `NotificationCompat.Builder.setLargeIcon(...)`, so notifications always reflect
+     * the icon selected by the user in Settings.
+     */
+    fun getActiveIconBitmap(context: Context, sizePx: Int = 128): Bitmap? {
+        return runCatching {
+            val active = getActiveIcon(context)
+            val drawable = ContextCompat.getDrawable(context, active.previewRes) ?: return null
+            val raw = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val rawCanvas = Canvas(raw)
+            drawable.setBounds(0, 0, sizePx, sizePx)
+            drawable.draw(rawCanvas)
+
+            val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val rect = Rect(0, 0, sizePx, sizePx)
+            val rectF = RectF(rect)
+            val radius = sizePx * 0.24f
+            canvas.drawRoundRect(rectF, radius, radius, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(raw, rect, rect, paint)
+            raw.recycle()
+            output
+        }.getOrNull()
     }
 
     /**

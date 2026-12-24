@@ -8,6 +8,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import com.example.R
 import com.example.SmilesleepApplication
+import com.example.util.AppIconManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +54,8 @@ class ArenaNotificationReceiver : BroadcastReceiver() {
                                         context,
                                         ArenaNotificationHelper.CHANNEL_ARENA_CHAT,
                                     )
-                                        .setSmallIcon(R.drawable.ic_launcher_foreground)
+                                        .setSmallIcon(R.drawable.ic_stat_smilesleep)
+                                        .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
                                         .setContentTitle("Reply could not send")
                                         .setContentText(sendRes.exceptionOrNull()?.localizedMessage ?: "Open Chat Arena to retry.")
                                         .setAutoCancel(true)

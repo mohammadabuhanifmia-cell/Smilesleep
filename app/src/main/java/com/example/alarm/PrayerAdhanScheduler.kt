@@ -27,6 +27,15 @@ object PrayerAdhanScheduler {
         PrayerName.SUNRISE -> 9106
     }
 
+    private fun preReminderRequestCodeFor(prayer: PrayerName): Int = when (prayer) {
+        PrayerName.FAJR -> 9201
+        PrayerName.DHUHR -> 9202
+        PrayerName.ASR -> 9203
+        PrayerName.MAGHRIB -> 9204
+        PrayerName.ISHA -> 9205
+        PrayerName.SUNRISE -> 9206
+    }
+
     fun syncAll(context: Context, prefs: UserPreferences) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val method = PrayerCalcMethod.fromId(prefs.prayerCalcMethodId)
@@ -44,12 +53,16 @@ object PrayerAdhanScheduler {
             customAudioPath = prefs.prayerCustomAudioPath,
         )
         val reciterName = AdhanReciters.displayNameFor(prefs.prayerReciterId, prefs.prayerCustomAudioTitle)
+        val preMinutes = prefs.prayerPreReminderMinutes.coerceIn(1, 60)
+        val nowMs = System.currentTimeMillis()
 
         for (prayer in PrayerName.fardPrayers) {
             val enabled = prefs.prayerMasterEnabled && (prayer.key in prefs.prayerAdhanEnabledSet)
             val reqCode = requestCodeFor(prayer)
+            val preReqCode = preReminderRequestCodeFor(prayer)
             if (!enabled) {
                 cancelPrayer(context, am, reqCode)
+                cancelPreReminder(context, am, preReqCode)
                 continue
             }
 
@@ -103,12 +116,61 @@ object PrayerAdhanScheduler {
                     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextEntry.triggerMillis, pi)
                 }
             }
+
+            // Pre-prayer TTS voice reminder
+            if (prefs.prayerPreReminderEnabled) {
+                val preTrigger = nextEntry.triggerMillis - (preMinutes * 60_000L)
+                if (preTrigger > nowMs + 10_000L) {
+                    val preIntent = Intent(context, PrayerPreReminderReceiver::class.java).apply {
+                        action = PrayerPreReminderReceiver.ACTION_PRE_PRAYER_TTS
+                        putExtra(PrayerPreReminderReceiver.EXTRA_PRAYER_KEY, prayer.key)
+                        putExtra(PrayerPreReminderReceiver.EXTRA_MINUTES_BEFORE, preMinutes)
+                        putExtra(PrayerPreReminderReceiver.EXTRA_LOCATION_LABEL, schedule.locationLabel)
+                        putExtra(PrayerPreReminderReceiver.EXTRA_LANG_PREF, prefs.prayerPreReminderLang)
+                    }
+                    val prePi = PendingIntent.getBroadcast(
+                        context,
+                        preReqCode,
+                        preIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    runCatching {
+                        if (canExact) {
+                            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, preTrigger, prePi)
+                        } else {
+                            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, preTrigger, prePi)
+                        }
+                    }
+                } else {
+                    cancelPreReminder(context, am, preReqCode)
+                }
+            } else {
+                cancelPreReminder(context, am, preReqCode)
+            }
         }
+
+        PrayerStatusNotificationManager.sync(context, prefs)
     }
 
     private fun cancelPrayer(context: Context, am: AlarmManager, reqCode: Int) {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_PRAYER_ADHAN_TRIGGER
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pi != null) {
+            am.cancel(pi)
+            pi.cancel()
+        }
+    }
+
+    private fun cancelPreReminder(context: Context, am: AlarmManager, reqCode: Int) {
+        val intent = Intent(context, PrayerPreReminderReceiver::class.java).apply {
+            action = PrayerPreReminderReceiver.ACTION_PRE_PRAYER_TTS
         }
         val pi = PendingIntent.getBroadcast(
             context,

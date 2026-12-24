@@ -1259,10 +1259,60 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun saveAlarmWithChallenge(
+        alarm: AlarmEntity,
+        challengeConfig: com.example.alarm.AlarmChallengeConfig,
+        newForceClosePin: String?,
+    ) {
+        viewModelScope.launch {
+            if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
+                triggerSubscriptionPrompt(
+                    "Free plan allows up to $FREE_MAX_ALARMS wake-up alarms. Watch 5 ads for Pro access and multi-alarm support!",
+                )
+                return@launch
+            }
+            val savedId = if (alarm.id == 0L) {
+                repo.upsertAlarm(alarm)
+            } else {
+                repo.updateAlarm(alarm)
+                alarm.id
+            }
+            val prefsNow = repo.preferencesFlow.first()
+            val updatedJson = com.example.alarm.AlarmChallengeCodec.updateAlarmConfig(
+                prefsNow.alarmChallengesJson,
+                savedId,
+                challengeConfig,
+            )
+            repo.setAlarmChallengesJson(updatedJson)
+            if (!newForceClosePin.isNullOrBlank()) {
+                val salt = com.example.alarm.EmergencyPinHelper.generateSaltHex()
+                val hash = com.example.alarm.EmergencyPinHelper.hashPin(newForceClosePin, salt)
+                repo.setAlarmForceClosePin(hash, salt)
+            }
+            val finalAlarm = alarm.copy(id = savedId)
+            val triggerAt = AlarmScheduler.scheduleAlarm(app, finalAlarm)
+            val missionNote = if (challengeConfig.hasActiveMission) " • ${challengeConfig.summaryLabel()}" else ""
+            if (finalAlarm.enabled && triggerAt != null) {
+                val until = com.example.util.FormatUtils.timeUntilMillisText(triggerAt)
+                showMessage("Alarm set • $until$missionNote")
+            } else {
+                showMessage("Alarm saved$missionNote")
+            }
+        }
+    }
+
     fun deleteAlarm(alarm: AlarmEntity) {
         viewModelScope.launch {
             AlarmScheduler.cancelAlarm(app, alarm.id)
             repo.deleteAlarm(alarm)
+            val prefsNow = repo.preferencesFlow.first()
+            val updatedJson = com.example.alarm.AlarmChallengeCodec.removeAlarmConfig(
+                prefsNow.alarmChallengesJson,
+                alarm.id,
+            )
+            if (updatedJson != prefsNow.alarmChallengesJson) {
+                repo.setAlarmChallengesJson(updatedJson)
+            }
             showMessage("Alarm deleted")
         }
     }
@@ -3119,13 +3169,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun setPrayerMasterEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setPrayerMasterEnabled(enabled)
+            if (enabled) {
+                // Default ON ongoing status notification & pre-prayer TTS reminder when enabling prayer reminders
+                repo.setPrayerPersistentNotifEnabled(true)
+                repo.setPrayerPreReminderEnabled(true)
+            }
             syncPrayerAdhanSchedulerFromPrefs()
             if (enabled) {
                 val count = repo.preferencesFlow.first().prayerAdhanEnabledSet.size
                 if (count == 0) {
-                    showMessage("Adhan reminders activated — turn on the prayers you want below")
+                    showMessage("Adhan & pre-prayer reminders ON — choose prayers below")
                 } else {
-                    showMessage("Adhan reminders ON ($count prayer${if (count == 1) "" else "s"} active)")
+                    showMessage("Adhan & pre-prayer reminders ON ($count prayer${if (count == 1) "" else "s"})")
                 }
             } else {
                 showMessage("Prayer Adhan reminders turned off")
@@ -3151,9 +3206,63 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun enableAllFivePrayerAdhans() {
         viewModelScope.launch {
             repo.setPrayerMasterEnabled(true)
+            repo.setPrayerPersistentNotifEnabled(true)
+            repo.setPrayerPreReminderEnabled(true)
             repo.setPrayerAdhanEnabledSet(PrayerName.fardPrayers.map { it.key }.toSet())
             syncPrayerAdhanSchedulerFromPrefs()
-            showMessage("All 5 daily prayer Adhan reminders enabled")
+            showMessage("All 5 daily prayers, status bar & pre-prayer alerts ON")
+        }
+    }
+
+    fun setPrayerPersistentNotifEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setPrayerPersistentNotifEnabled(enabled)
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage(
+                if (enabled) "Ongoing prayer bar shown in notifications"
+                else "Ongoing prayer bar hidden",
+            )
+        }
+    }
+
+    fun setPrayerPreReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setPrayerPreReminderEnabled(enabled)
+            syncPrayerAdhanSchedulerFromPrefs()
+            showMessage(
+                if (enabled) "Pre-prayer voice reminder enabled"
+                else "Pre-prayer voice reminder turned off",
+            )
+        }
+    }
+
+    fun setPrayerPreReminderMinutes(minutes: Int) {
+        viewModelScope.launch {
+            repo.setPrayerPreReminderMinutes(minutes)
+            syncPrayerAdhanSchedulerFromPrefs()
+        }
+    }
+
+    fun setPrayerPreReminderLang(langCode: String) {
+        viewModelScope.launch {
+            repo.setPrayerPreReminderLang(langCode)
+            syncPrayerAdhanSchedulerFromPrefs()
+        }
+    }
+
+    fun testPrePrayerVoiceAlert(prayer: PrayerName) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val prefsNow = repo.preferencesFlow.first()
+            val content = com.example.alarm.PrayerPreReminderHelper.buildContent(
+                prayer = prayer,
+                minutesBefore = prefsNow.prayerPreReminderMinutes,
+                preferredLangCode = prefsNow.prayerPreReminderLang,
+                locationLabel = prefsNow.prayerCityName,
+            )
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                showMessage("Playing ${prayer.englishName} pre-prayer alert…")
+            }
+            com.example.alarm.PrayerPreReminderReceiver.speakWithTts(app, content)
         }
     }
 

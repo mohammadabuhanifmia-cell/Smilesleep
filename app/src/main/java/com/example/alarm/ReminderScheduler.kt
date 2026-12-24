@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.NotificationTarget
+import com.example.util.AppIconManager
 import com.example.util.PermissionHelper
 import com.example.util.PrayerTimeCalculator
 import java.util.Calendar
@@ -71,7 +72,7 @@ object ReminderScheduler {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -92,6 +93,7 @@ object ReminderScheduler {
                     .setSummaryText(body),
             )
         } else {
+            AppIconManager.getActiveIconBitmap(context)?.let { builder.setLargeIcon(it) }
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         }
 

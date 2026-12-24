@@ -479,6 +479,18 @@ class SmilesleepRepository(
     suspend fun setPrayerReciterId(reciterId: String) = preferencesStore.setPrayerReciterId(reciterId)
     suspend fun setPrayerCustomAudio(path: String, title: String) = preferencesStore.setPrayerCustomAudio(path, title)
     suspend fun setPrayerVibrate(vibrate: Boolean) = preferencesStore.setPrayerVibrate(vibrate)
+    suspend fun setPrayerPersistentNotifEnabled(enabled: Boolean) =
+        preferencesStore.setPrayerPersistentNotifEnabled(enabled)
+    suspend fun setPrayerPreReminderEnabled(enabled: Boolean) =
+        preferencesStore.setPrayerPreReminderEnabled(enabled)
+    suspend fun setPrayerPreReminderMinutes(minutes: Int) =
+        preferencesStore.setPrayerPreReminderMinutes(minutes)
+    suspend fun setPrayerPreReminderLang(langCode: String) =
+        preferencesStore.setPrayerPreReminderLang(langCode)
+    suspend fun setAlarmChallengesJson(json: String) =
+        preferencesStore.setAlarmChallengesJson(json)
+    suspend fun setAlarmForceClosePin(hash: String, salt: String) =
+        preferencesStore.setAlarmForceClosePin(hash, salt)
 
     // --- Bug Reports ("Found a Bug?") ---
     fun observeMyBugReports(userId: String): Flow<Result<List<BugReport>>> =

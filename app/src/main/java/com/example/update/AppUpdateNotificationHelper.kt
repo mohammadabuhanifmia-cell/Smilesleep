@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.util.AppIconManager
 import com.example.util.FormatUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,7 +102,8 @@ object AppUpdateNotificationHelper {
 
         val clampedPct = progressPct.coerceIn(0, 100)
         return NotificationCompat.Builder(context, CHANNEL_UPDATES_PROGRESS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
             .setContentTitle("Downloading Smilesleep $versionLabel • $clampedPct%")
             .setContentText("$sizeText$speedText")
             .setOngoing(true)
@@ -121,7 +123,7 @@ object AppUpdateNotificationHelper {
             ?.let { fetchBitmap(it) }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ALERT)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
             .setContentTitle(release.effectiveTitle())
             .setContentText(release.effectiveDescription().lineSequence().firstOrNull().orEmpty())
             .setAutoCancel(true)
@@ -137,6 +139,7 @@ object AppUpdateNotificationHelper {
                     .setSummaryText(release.effectiveDescription().take(180)),
             )
         } else {
+            AppIconManager.getActiveIconBitmap(context)?.let { builder.setLargeIcon(it) }
             builder.setStyle(
                 NotificationCompat.BigTextStyle()
                     .bigText(release.effectiveDescription().take(360)),
@@ -180,7 +183,8 @@ object AppUpdateNotificationHelper {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES_ALERT)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -200,7 +204,8 @@ object AppUpdateNotificationHelper {
     fun postDownloadFailedNotification(context: Context, versionLabel: String, reason: String) {
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES_ALERT)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
             .setContentTitle("Update download paused ($versionLabel)")
             .setContentText(reason)
             .setAutoCancel(true)

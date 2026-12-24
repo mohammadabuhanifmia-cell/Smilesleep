@@ -20,6 +20,7 @@ import com.example.data.AlarmEntity
 import com.example.data.AppNotificationEntity
 import com.example.data.NotificationTarget
 import com.example.data.ScheduledAiTaskEntity
+import com.example.util.AppIconManager
 import com.example.util.AsrSchool
 import com.example.util.FormatUtils
 import com.example.util.PrayerCalcMethod
@@ -432,7 +433,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(context, AlarmRingingService.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setSmallIcon(R.drawable.ic_stat_smilesleep)
+                .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
                 .setContentTitle("Incoming Call • $callerName")
                 .setContentText(
                     if (contentType == "VOICE") "Tap to answer your voice reminder call"
@@ -531,7 +533,8 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notif = NotificationCompat.Builder(context, AlarmRingingService.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setLargeIcon(AppIconManager.getActiveIconBitmap(context))
             .setContentTitle(
                 when {
                     isPrayerAdhan -> "Adhan • $label"

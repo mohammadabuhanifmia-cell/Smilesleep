@@ -58,6 +58,13 @@ data class UserPreferences(
     val prayerCustomAudioPath: String = "",
     val prayerCustomAudioTitle: String = "",
     val prayerVibrate: Boolean = true,
+    val prayerPersistentNotifEnabled: Boolean = false,
+    val prayerPreReminderEnabled: Boolean = false,
+    val prayerPreReminderMinutes: Int = 15,
+    val prayerPreReminderLang: String = "bn",
+    val alarmChallengesJson: String = "{}",
+    val alarmForceClosePinHash: String = "",
+    val alarmForceClosePinSalt: String = "",
     val notifiedApprovedBugIds: Set<String> = emptySet(),
     val planType: String = "free",
     val aiCredits: Int = FREE_AI_CREDITS,
@@ -154,6 +161,13 @@ class PreferencesStore(private val context: Context) {
         val PRAYER_CUSTOM_AUDIO_PATH = stringPreferencesKey("prayer_custom_audio_path")
         val PRAYER_CUSTOM_AUDIO_TITLE = stringPreferencesKey("prayer_custom_audio_title")
         val PRAYER_VIBRATE = booleanPreferencesKey("prayer_vibrate")
+        val PRAYER_PERSISTENT_NOTIF = booleanPreferencesKey("prayer_persistent_notif_enabled")
+        val PRAYER_PRE_REMINDER_ENABLED = booleanPreferencesKey("prayer_pre_reminder_enabled")
+        val PRAYER_PRE_REMINDER_MINUTES = intPreferencesKey("prayer_pre_reminder_minutes")
+        val PRAYER_PRE_REMINDER_LANG = stringPreferencesKey("prayer_pre_reminder_lang")
+        val ALARM_CHALLENGES_JSON = stringPreferencesKey("alarm_challenges_json")
+        val ALARM_FORCE_CLOSE_PIN_HASH = stringPreferencesKey("alarm_force_close_pin_hash")
+        val ALARM_FORCE_CLOSE_PIN_SALT = stringPreferencesKey("alarm_force_close_pin_salt")
         val NOTIFIED_APPROVED_BUG_IDS = stringPreferencesKey("notified_approved_bug_ids")
         val PLAN_TYPE = stringPreferencesKey("sub_plan_type")
         val AI_CREDITS = intPreferencesKey("sub_ai_credits")
@@ -273,6 +287,13 @@ class PreferencesStore(private val context: Context) {
             prayerCustomAudioPath = prefs[Keys.PRAYER_CUSTOM_AUDIO_PATH] ?: "",
             prayerCustomAudioTitle = prefs[Keys.PRAYER_CUSTOM_AUDIO_TITLE] ?: "",
             prayerVibrate = prefs[Keys.PRAYER_VIBRATE] ?: true,
+            prayerPersistentNotifEnabled = prefs[Keys.PRAYER_PERSISTENT_NOTIF] ?: false,
+            prayerPreReminderEnabled = prefs[Keys.PRAYER_PRE_REMINDER_ENABLED] ?: false,
+            prayerPreReminderMinutes = (prefs[Keys.PRAYER_PRE_REMINDER_MINUTES] ?: 15).coerceIn(1, 60),
+            prayerPreReminderLang = prefs[Keys.PRAYER_PRE_REMINDER_LANG] ?: "bn",
+            alarmChallengesJson = prefs[Keys.ALARM_CHALLENGES_JSON] ?: "{}",
+            alarmForceClosePinHash = prefs[Keys.ALARM_FORCE_CLOSE_PIN_HASH] ?: "",
+            alarmForceClosePinSalt = prefs[Keys.ALARM_FORCE_CLOSE_PIN_SALT] ?: "",
             notifiedApprovedBugIds = prefs[Keys.NOTIFIED_APPROVED_BUG_IDS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
@@ -579,6 +600,33 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setPrayerVibrate(vibrate: Boolean) {
         context.dataStore.edit { it[Keys.PRAYER_VIBRATE] = vibrate }
+    }
+
+    suspend fun setPrayerPersistentNotifEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRAYER_PERSISTENT_NOTIF] = enabled }
+    }
+
+    suspend fun setPrayerPreReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRAYER_PRE_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setPrayerPreReminderMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.PRAYER_PRE_REMINDER_MINUTES] = minutes.coerceIn(1, 60) }
+    }
+
+    suspend fun setPrayerPreReminderLang(langCode: String) {
+        context.dataStore.edit { it[Keys.PRAYER_PRE_REMINDER_LANG] = langCode.trim().lowercase().ifBlank { "bn" } }
+    }
+
+    suspend fun setAlarmChallengesJson(json: String) {
+        context.dataStore.edit { it[Keys.ALARM_CHALLENGES_JSON] = json.ifBlank { "{}" } }
+    }
+
+    suspend fun setAlarmForceClosePin(hash: String, salt: String) {
+        context.dataStore.edit {
+            it[Keys.ALARM_FORCE_CLOSE_PIN_HASH] = hash
+            it[Keys.ALARM_FORCE_CLOSE_PIN_SALT] = salt
+        }
     }
 
     suspend fun markBugReportNotified(id: String) {

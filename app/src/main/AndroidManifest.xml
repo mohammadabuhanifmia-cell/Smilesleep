@@ -170,6 +170,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".alarm.PrayerPreReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".arena.ArenaNotificationReceiver"
             android:exported="false" />
 

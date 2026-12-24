@@ -322,4 +322,5 @@ object AlarmScheduler {
     const val EXTRA_CALL_MESSAGE_TEXT = "extra_call_message_text"
     const val EXTRA_CALL_VOICE_PATH = "extra_call_voice_path"
     const val EXTRA_CALL_VOICE_SEC = "extra_call_voice_sec"
+    const val EXTRA_ALARM_CHALLENGE_JSON = "extra_alarm_challenge_json"
 }

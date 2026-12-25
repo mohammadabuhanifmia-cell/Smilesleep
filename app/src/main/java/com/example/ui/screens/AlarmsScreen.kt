@@ -3,12 +3,11 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
-import android.media.MediaRecorder
-import android.os.Build
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,16 +72,23 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.alarm.AlarmScheduler
+import com.example.alarm.VoiceRecorderHelper
 import com.example.data.AlarmEntity
 import com.example.data.CallReminderEntity
 import com.example.data.FREE_MAX_ALARMS
@@ -97,7 +105,9 @@ import com.example.data.FREE_MAX_CALL_REMINDERS
 import com.example.ui.RingtoneOption
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -115,6 +125,8 @@ fun AlarmsScreen(
     isProActive: Boolean = false,
     alarmChallengesJson: String = "{}",
     hasForceClosePin: Boolean = false,
+    alarmVolumePercent: Int = 90,
+    onChangeAlarmVolumePercent: (Int) -> Unit = {},
     onOpenSubscription: () -> Unit = {},
     onOpenCallSubscription: () -> Unit = onOpenSubscription,
     onRequestExactAlarm: () -> Unit,
@@ -293,6 +305,74 @@ fun AlarmsScreen(
                 }
 
                 if (activeTab == 0) {
+                    // In-App Alarm Ring Volume control card
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = smile.cardSurface,
+                            border = BorderStroke(1.dp, smile.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("alarm_volume_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VolumeUp,
+                                            contentDescription = null,
+                                            tint = primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = "Alarm Ring Volume",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = smile.blueSoft,
+                                    ) {
+                                        Text(
+                                            text = "$alarmVolumePercent%",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Automatically sets your alarm loudness when an alarm or Adhan rings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Slider(
+                                    value = alarmVolumePercent.toFloat(),
+                                    onValueChange = { onChangeAlarmVolumePercent(it.toInt().coerceIn(15, 100)) },
+                                    valueRange = 15f..100f,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("alarm_volume_slider"),
+                                )
+                            }
+                        }
+                    }
+
                     // Sleep timer + auto-wake shortcut card
                     item {
                         Surface(
@@ -1070,30 +1150,49 @@ private fun CallReminderEditorDialog(
     var voiceDurationSec by remember { mutableIntStateOf(initial.voiceDurationSec) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    var isRecording by remember { mutableStateOf(false) }
-    var recordingSec by remember { mutableIntStateOf(0) }
+    val coroutineScope = rememberCoroutineScope()
+    val voiceRecorder = remember { VoiceRecorderHelper() }
+    val isRecording by voiceRecorder.isRecording.collectAsState()
+    val recordingSec by voiceRecorder.elapsedSec.collectAsState()
+    val waveform by voiceRecorder.waveform.collectAsState()
+    val currentLevel by voiceRecorder.currentLevel.collectAsState()
+
     var isPreviewPlaying by remember { mutableStateOf(false) }
     var recorderError by remember { mutableStateOf<String?>(null) }
+    var trimmedInfoText by remember { mutableStateOf<String?>(null) }
+    var isProcessingTrim by remember { mutableStateOf(false) }
 
-    val recorderRef = remember { mutableStateOf<MediaRecorder?>(null) }
     val previewPlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
     val ttsReady = remember { mutableStateOf(false) }
     val ttsRef = remember { mutableStateOf<TextToSpeech?>(null) }
 
-    fun stopRecorderSafely() {
-        recorderRef.value?.let { rec ->
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
+    fun stopRecorderAndTrim() {
+        if (!isRecording) return
+        isProcessingTrim = true
+        recorderError = null
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                voiceRecorder.stopAndSaveTrimmed()
+            }
+            isProcessingTrim = false
+            result.onSuccess { res ->
+                voiceFilePath = res.filePath
+                voiceDurationSec = res.durationSec
+                trimmedInfoText = if (res.trimmedSilenceMs >= 300L) {
+                    val sec = String.format(Locale.US, "%.1fs", res.trimmedSilenceMs / 1000f)
+                    "Trimmed $sec of silence automatically"
+                } else {
+                    "Clean voice saved"
+                }
+            }.onFailure { err ->
+                recorderError = err.message ?: "Could not save voice recording."
+            }
         }
-        recorderRef.value = null
-        if (isRecording) {
-            voiceDurationSec = recordingSec.coerceAtLeast(1)
-        }
-        isRecording = false
     }
 
     fun startRecordingInternal() {
         recorderError = null
+        trimmedInfoText = null
         runCatching {
             previewPlayerRef.value?.stop()
             previewPlayerRef.value?.release()
@@ -1102,31 +1201,11 @@ private fun CallReminderEditorDialog(
         isPreviewPlaying = false
 
         val dir = File(context.filesDir, "call_reminders").apply { mkdirs() }
-        val outFile = File(dir, "call_${System.currentTimeMillis()}.m4a")
-        runCatching {
-            @Suppress("DEPRECATION")
-            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                MediaRecorder()
+        val outFile = File(dir, "call_${System.currentTimeMillis()}.wav")
+        voiceRecorder.start(outFile, coroutineScope)
+            .onFailure { err ->
+                recorderError = err.message ?: "Could not start microphone recording."
             }
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            rec.setAudioEncodingBitRate(96_000)
-            rec.setAudioSamplingRate(44_100)
-            rec.setMaxDuration(90_000)
-            rec.setOutputFile(outFile.absolutePath)
-            rec.prepare()
-            rec.start()
-            recorderRef.value = rec
-            voiceFilePath = outFile.absolutePath
-            recordingSec = 0
-            isRecording = true
-        }.onFailure {
-            recorderError = "Could not start microphone recording."
-            isRecording = false
-        }
     }
 
     val recordAudioPermLauncher = rememberLauncherForActivityResult(
@@ -1149,26 +1228,12 @@ private fun CallReminderEditorDialog(
         }
         ttsRef.value = engine
         onDispose {
-            runCatching { recorderRef.value?.stop() }
-            runCatching { recorderRef.value?.release() }
-            recorderRef.value = null
+            voiceRecorder.stopAndDiscard()
             runCatching { previewPlayerRef.value?.stop() }
             runCatching { previewPlayerRef.value?.release() }
             previewPlayerRef.value = null
             runCatching { engine.stop() }
             runCatching { engine.shutdown() }
-        }
-    }
-
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            while (isRecording && recordingSec < 90) {
-                delay(1000L)
-                recordingSec++
-            }
-            if (isRecording && recordingSec >= 90) {
-                stopRecorderSafely()
-            }
         }
     }
 
@@ -1218,14 +1283,20 @@ private fun CallReminderEditorDialog(
 
     val hasValidVoice = contentType != "VOICE" || (voiceFilePath.isNotBlank() && File(voiceFilePath).exists())
     val hasValidText = contentType != "TEXT" || messageText.trim().isNotEmpty()
-    val canSave = !isRecording && hasValidVoice && hasValidText
+    val canSave = !isRecording && !isProcessingTrim && hasValidVoice && hasValidText
 
     AlertDialog(
         onDismissRequest = {
-            stopRecorderSafely()
+            voiceRecorder.stopAndDiscard()
             onDismiss()
         },
-        title = { Text(if (initial.id == 0L) "New Call Reminder" else "Edit Call Reminder") },
+        title = {
+            Text(
+                text = if (initial.id == 0L) "New Call Reminder" else "Edit Call Reminder",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -1260,7 +1331,7 @@ private fun CallReminderEditorDialog(
                     )
                 }
 
-                // Repeat selector: 1 Time vs Weekly Days
+                // Repeat selector: 1 Time vs Every Day (zero truncation)
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1270,21 +1341,27 @@ private fun CallReminderEditorDialog(
                         FilterChip(
                             selected = repeatMask == 0,
                             onClick = { repeatMask = 0 },
-                            label = { Text("1 Time") },
+                            label = {
+                                Text("1 Time", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            },
+                            modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = repeatMask == 0b1111111,
                             onClick = { repeatMask = if (repeatMask == 0b1111111) 0 else 0b1111111 },
-                            label = { Text("Every Day") },
-                        )
-                        Text(
-                            text = if (repeatMask == 0) "Single call" else FormatUtils.formatRepeatMask(repeatMask),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            label = {
+                                Text("Every Day", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            },
+                            modifier = Modifier.weight(1f),
                         )
                     }
+                    Text(
+                        text = if (repeatMask == 0) "Rings once on the selected date" else "Repeats: ${FormatUtils.formatRepeatMask(repeatMask)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1296,7 +1373,7 @@ private fun CallReminderEditorDialog(
                                 color = if (active) primary else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         repeatMask = repeatMask xor (1 shl idx)
@@ -1314,7 +1391,7 @@ private fun CallReminderEditorDialog(
                     }
                 }
 
-                // Content Mode Selector: Text (TTS) vs My Voice Recording
+                // Content Mode Selector: Text (TTS) vs Voice Note (zero clipping)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1322,13 +1399,15 @@ private fun CallReminderEditorDialog(
                     FilterChip(
                         selected = contentType == "TEXT",
                         onClick = {
-                            stopRecorderSafely()
+                            if (isRecording) stopRecorderAndTrim()
                             contentType = "TEXT"
                         },
                         leadingIcon = {
                             Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Text (TTS)") },
+                        label = {
+                            Text("Speech", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = smile.blueSoft,
                             selectedLabelColor = primary,
@@ -1341,7 +1420,9 @@ private fun CallReminderEditorDialog(
                         leadingIcon = {
                             Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Voice Note") },
+                        label = {
+                            Text("Voice", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = smile.successSoft,
                             selectedLabelColor = smile.successIcon,
@@ -1376,11 +1457,11 @@ private fun CallReminderEditorDialog(
                     }
                 } else {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isRecording) Color(0xFFFEE2E2) else smile.blueSoft,
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isRecording) Color(0xFFFEF2F2) else smile.blueSoft,
                         border = BorderStroke(
                             1.dp,
-                            if (isRecording) Color(0xFFEF4444).copy(alpha = 0.5f) else primary.copy(alpha = 0.25f),
+                            if (isRecording) Color(0xFFEF4444).copy(alpha = 0.45f) else primary.copy(alpha = 0.25f),
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1391,24 +1472,123 @@ private fun CallReminderEditorDialog(
                         ) {
                             Text(
                                 text = when {
-                                    isRecording -> "Recording voice… ${recordingSec}s"
+                                    isProcessingTrim -> "Trimming silence…"
+                                    isRecording -> "Recording voice • ${recordingSec}s"
                                     voiceFilePath.isNotBlank() && File(voiceFilePath).exists() ->
-                                        "Voice recorded (${voiceDurationSec.coerceAtLeast(1)}s) • Ready for call"
-                                    else -> "Tap Record and speak your reminder (up to 90s)"
+                                        "Voice ready (${voiceDurationSec.coerceAtLeast(1)}s)"
+                                    else -> "Tap Record and speak clearly"
                                 },
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (isRecording) Color(0xFFB91C1C) else primary,
                                 textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
 
+                            // Live interactive animated waveform curve driven by mic RMS amplitude
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isRecording) Color(0xFFFEE2E2).copy(alpha = 0.7f)
+                                        else Color.White.copy(alpha = if (smile.isNight) 0.08f else 0.72f),
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val waveColor = if (isRecording) Color(0xFFDC2626) else primary
+                                val waveGlow = if (isRecording) Color(0xFFF87171) else primary.copy(alpha = 0.4f)
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val midY = size.height / 2f
+                                    val pts = waveform
+                                    val stepX = if (pts.size > 1) size.width / (pts.size - 1).toFloat() else size.width
+
+                                    // Smooth curved amplitude envelope + mirrored lower wave
+                                    val upperPath = Path()
+                                    val lowerPath = Path()
+                                    pts.forEachIndexed { i, amp ->
+                                        val x = i * stepX
+                                        val activeBoost = if (isRecording) 0.92f + currentLevel * 0.25f else 0.35f
+                                        val yOff = (amp * midY * 0.88f * activeBoost).coerceAtLeast(2.dp.toPx())
+                                        if (i == 0) {
+                                            upperPath.moveTo(x, midY - yOff)
+                                            lowerPath.moveTo(x, midY + yOff)
+                                        } else {
+                                            val prevX = (i - 1) * stepX
+                                            val cx = (prevX + x) / 2f
+                                            val prevAmp = (pts[i - 1] * midY * 0.88f * activeBoost).coerceAtLeast(2.dp.toPx())
+                                            upperPath.quadraticTo(prevX, midY - prevAmp, cx, (midY - prevAmp + midY - yOff) / 2f)
+                                            lowerPath.quadraticTo(prevX, midY + prevAmp, cx, (midY + prevAmp + midY + yOff) / 2f)
+                                        }
+                                    }
+                                    val lastYOff = (pts.lastOrNull() ?: 0.06f) * midY * 0.85f
+                                    upperPath.lineTo(size.width, midY - lastYOff)
+                                    lowerPath.lineTo(size.width, midY + lastYOff)
+
+                                    drawLine(
+                                        color = waveGlow.copy(alpha = 0.35f),
+                                        start = Offset(0f, midY),
+                                        end = Offset(size.width, midY),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                    drawPath(
+                                        path = upperPath,
+                                        brush = Brush.horizontalGradient(listOf(waveGlow, waveColor, waveGlow)),
+                                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+                                    drawPath(
+                                        path = lowerPath,
+                                        brush = Brush.horizontalGradient(listOf(waveGlow.copy(alpha = 0.55f), waveColor.copy(alpha = 0.65f), waveGlow.copy(alpha = 0.55f))),
+                                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+
+                                    // Vertical rounded amplitude bars for crisp visual rhythm
+                                    val barCount = pts.size.coerceAtMost(32)
+                                    val barStride = size.width / barCount.toFloat()
+                                    for (b in 0 until barCount) {
+                                        val sampleIdx = (b * pts.size) / barCount
+                                        val amp = pts[sampleIdx]
+                                        val halfH = (amp * midY * if (isRecording) 0.72f else 0.30f).coerceAtLeast(1.5.dp.toPx())
+                                        val bx = b * barStride + barStride / 2f
+                                        drawLine(
+                                            color = waveColor.copy(alpha = if (isRecording) 0.55f else 0.28f),
+                                            start = Offset(bx, midY - halfH),
+                                            end = Offset(bx, midY + halfH),
+                                            strokeWidth = 2.4.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!trimmedInfoText.isNullOrBlank() && !isRecording) {
+                                Text(
+                                    text = trimmedInfoText!!,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = smile.successIcon,
+                                    textAlign = TextAlign.Center,
+                                )
+                            } else {
+                                Text(
+                                    text = "Silence at start & end is trimmed automatically",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Button(
+                                    enabled = !isProcessingTrim,
                                     onClick = {
                                         if (isRecording) {
-                                            stopRecorderSafely()
+                                            stopRecorderAndTrim()
                                         } else {
                                             val granted = ContextCompat.checkSelfPermission(
                                                 context,
@@ -1425,6 +1605,7 @@ private fun CallReminderEditorDialog(
                                         containerColor = if (isRecording) Color(0xFFDC2626) else primary,
                                     ),
                                     shape = RoundedCornerShape(50),
+                                    modifier = Modifier.height(48.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
@@ -1432,10 +1613,18 @@ private fun CallReminderEditorDialog(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (isRecording) "Stop" else if (voiceFilePath.isNotBlank()) "Re-record" else "Record Voice")
+                                    Text(
+                                        text = when {
+                                            isRecording -> "Stop"
+                                            voiceFilePath.isNotBlank() -> "Re-record"
+                                            else -> "Record"
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
 
-                                if (!isRecording && voiceFilePath.isNotBlank() && File(voiceFilePath).exists()) {
+                                if (!isRecording && !isProcessingTrim && voiceFilePath.isNotBlank() && File(voiceFilePath).exists()) {
                                     OutlinedButton(
                                         onClick = {
                                             if (isPreviewPlaying) {
@@ -1463,6 +1652,7 @@ private fun CallReminderEditorDialog(
                                             }
                                         },
                                         shape = RoundedCornerShape(50),
+                                        modifier = Modifier.height(48.dp),
                                     ) {
                                         Icon(
                                             imageVector = if (isPreviewPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
@@ -1470,7 +1660,7 @@ private fun CallReminderEditorDialog(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text(if (isPreviewPlaying) "Stop" else "Play")
+                                        Text(if (isPreviewPlaying) "Stop" else "Play", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -1480,6 +1670,7 @@ private fun CallReminderEditorDialog(
                                     text = recorderError!!,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFDC2626),
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -1513,7 +1704,7 @@ private fun CallReminderEditorDialog(
         dismissButton = {
             TextButton(
                 onClick = {
-                    stopRecorderSafely()
+                    voiceRecorder.stopAndDiscard()
                     onDismiss()
                 },
             ) {

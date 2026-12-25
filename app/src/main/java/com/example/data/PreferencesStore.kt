@@ -97,6 +97,9 @@ data class UserPreferences(
     val updateLastNotifiedTag: String = "",
     val updateLastAutoPublishedTag: String = "",
     val updateLastSeenInstalledCode: Int = 0,
+    val alarmVolumePercent: Int = 90,
+    val roboWelcomedRooms: Set<String> = emptySet(),
+    val roboPrivateMessagesJson: String = "[]",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -198,6 +201,7 @@ class PreferencesStore(private val context: Context) {
         val UPDATE_LAST_NOTIFIED_TAG = stringPreferencesKey("update_last_notified_tag")
         val UPDATE_LAST_AUTO_PUBLISHED_TAG = stringPreferencesKey("update_last_auto_published_tag")
         val UPDATE_LAST_SEEN_INSTALLED_CODE = intPreferencesKey("update_last_seen_installed_code")
+        val ALARM_VOLUME_PERCENT = intPreferencesKey("alarm_volume_percent")
 
         fun dailySleepKey(scope: String) = stringPreferencesKey("daily_sleep_json_${sanitizeScope(scope)}")
         fun activeSleepStartKey(scope: String) = longPreferencesKey("active_sleep_start_ms_${sanitizeScope(scope)}")
@@ -206,6 +210,8 @@ class PreferencesStore(private val context: Context) {
         fun sleepMoodKey(scope: String) = stringPreferencesKey("sleep_mood_json_${sanitizeScope(scope)}")
         fun skyLanternsKey(scope: String) = stringPreferencesKey("sky_lanterns_json_${sanitizeScope(scope)}")
         fun arenaLastReadKey(scope: String) = stringPreferencesKey("arena_last_read_json_${sanitizeScope(scope)}")
+        fun roboWelcomedRoomsKey(scope: String) = stringPreferencesKey("robo_welcomed_rooms_${sanitizeScope(scope)}")
+        fun roboPrivateMessagesKey(scope: String) = stringPreferencesKey("robo_private_msgs_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -356,6 +362,19 @@ class PreferencesStore(private val context: Context) {
             updateLastNotifiedTag = prefs[Keys.UPDATE_LAST_NOTIFIED_TAG] ?: "",
             updateLastAutoPublishedTag = prefs[Keys.UPDATE_LAST_AUTO_PUBLISHED_TAG] ?: "",
             updateLastSeenInstalledCode = prefs[Keys.UPDATE_LAST_SEEN_INSTALLED_CODE] ?: 0,
+            alarmVolumePercent = (prefs[Keys.ALARM_VOLUME_PERCENT] ?: 90).coerceIn(15, 100),
+            roboWelcomedRooms = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.roboWelcomedRoomsKey(scope)]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            },
+            roboPrivateMessagesJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.roboPrivateMessagesKey(scope)] ?: "[]"
+            },
         )
     }
 
@@ -848,6 +867,32 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setUpdateLastSeenInstalledCode(code: Int) {
         context.dataStore.edit { it[Keys.UPDATE_LAST_SEEN_INSTALLED_CODE] = code }
+    }
+
+    suspend fun setAlarmVolumePercent(percent: Int) {
+        context.dataStore.edit { it[Keys.ALARM_VOLUME_PERCENT] = percent.coerceIn(15, 100) }
+    }
+
+    suspend fun markRoboWelcomedRoom(chatId: String) {
+        if (chatId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.roboWelcomedRoomsKey(scope)
+            val current = prefs[key]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(chatId)
+            prefs[key] = current.toList().takeLast(200).joinToString(",")
+        }
+    }
+
+    suspend fun setRoboPrivateMessagesJson(json: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.roboPrivateMessagesKey(scope)] = json.ifBlank { "[]" }
+        }
     }
 }
 

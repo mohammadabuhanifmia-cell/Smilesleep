@@ -374,10 +374,11 @@ fun AppUpdateFullScreenModal(
                         .fillMaxWidth()
                         .height(236.dp),
                 ) {
-                    val hasCover = ReleaseTextSanitizer.isSafePublicHttpsUrl(release.coverImageUrl)
+                    val coverUrl = release.effectiveCoverImageUrl()
+                    val hasCover = ReleaseTextSanitizer.isSafePublicHttpsUrl(coverUrl)
                     if (hasCover) {
                         AsyncImage(
-                            model = release.coverImageUrl,
+                            model = coverUrl,
                             contentDescription = "Update cover artwork",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

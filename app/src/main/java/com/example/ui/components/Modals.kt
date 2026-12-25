@@ -363,13 +363,12 @@ fun AddAudioSheet(
         ) {
             Text("Add Music or Audio Link", style = MaterialTheme.typography.headlineMedium)
 
-            TabRow(selectedTabIndex = tab) {
+            TabRow(selectedTabIndex = tab.coerceIn(0, 1)) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Files") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("YouTube") })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Audio URL") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Audio URL") })
             }
 
-            when (tab) {
+            when (tab.coerceIn(0, 1)) {
                 0 -> {
                     Text(
                         "Pick MP3, M4A, WAV, or OGG files directly from your phone, or scan your entire music library with search.",
@@ -405,107 +404,7 @@ fun AddAudioSheet(
                         Text(if (audioPermissionGranted) "Scan All Phone Music" else "Allow & Scan Phone Music")
                     }
                 }
-                1 -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = smile.infoBg,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "Fetches real YouTube title, channel, and thumbnail. Direct MP3 extraction from YouTube is restricted by YouTube's Terms—you can optionally attach a direct HTTPS audio URL or launch YouTube directly.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = smile.infoText,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = ytUrl,
-                        onValueChange = { ytUrl = it },
-                        label = { Text("YouTube video URL") },
-                        placeholder = { Text("https://youtu.be/...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        onClick = { onLookupYouTube(ytUrl) },
-                        enabled = ytUrl.isNotBlank() && !ytState.isLoading,
-                        shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                    ) {
-                        if (ytState.isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        } else {
-                            Icon(Icons.Rounded.Link, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Fetch Title & Thumbnail")
-                        }
-                    }
-
-                    ytState.error?.let { err ->
-                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-
-                    ytState.preview?.let { meta ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = smile.mutedPill,
-                            border = BorderStroke(1.dp, smile.divider),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    AsyncImage(
-                                        model = meta.thumbnailUrl,
-                                        contentDescription = meta.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(RoundedCornerShape(10.dp)),
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(meta.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(meta.authorName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                HorizontalDivider(color = smile.divider)
-                                OutlinedTextField(
-                                    value = optionalAudioUrl,
-                                    onValueChange = { optionalAudioUrl = it },
-                                    label = { Text("Direct audio URL to download offline (MP3/M4A)") },
-                                    placeholder = { Text("https://.../audio.mp3") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Button(
-                                    onClick = {
-                                        if (optionalAudioUrl.trim().startsWith("https://")) {
-                                            onDownloadDirectUrl(optionalAudioUrl.trim(), meta.title, meta.thumbnailUrl)
-                                        } else {
-                                            onSaveYouTube(meta, optionalAudioUrl.takeIf { it.isNotBlank() })
-                                        }
-                                        ytUrl = ""
-                                        optionalAudioUrl = ""
-                                        onDismiss()
-                                    },
-                                    shape = RoundedCornerShape(24.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        if (optionalAudioUrl.trim().startsWith("https://")) {
-                                            "Download Offline & Play In-App"
-                                        } else {
-                                            "Save Bookmark"
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                2 -> {
+                else -> {
                     Text(
                         "Paste any direct HTTPS audio link (.mp3, .m4a, .aac, .ogg, .wav) to stream live or download offline for sleep.",
                         style = MaterialTheme.typography.bodyMedium,

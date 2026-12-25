@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +65,7 @@ import coil.compose.AsyncImage
 import com.example.ui.theme.SmileTheme
 import com.example.update.AppUpdateDraft
 import com.example.update.AppUpdateRelease
+import com.example.update.DEFAULT_UPDATE_COVER_IMAGE_URL
 import com.example.update.GitHubReleaseInfo
 import com.example.update.ReleaseTextSanitizer
 import com.example.update.UPDATE_MODE_AUTO
@@ -113,7 +115,7 @@ fun AdminUpdatesSection(
     var apkSizeBytes by remember { mutableStateOf(0L) }
     var titleInput by remember { mutableStateOf("") }
     var descriptionInput by remember { mutableStateOf("") }
-    var coverUrlInput by remember { mutableStateOf("") }
+    var coverUrlInput by remember { mutableStateOf(DEFAULT_UPDATE_COVER_IMAGE_URL) }
     var noticesInput by remember { mutableStateOf("") }
     var forceUpdate by remember { mutableStateOf(false) }
 
@@ -324,17 +326,54 @@ fun AdminUpdatesSection(
                     }
 
                     if (!githubError.isNullOrBlank()) {
+                        val isNoConnection = githubError.contains("connection", ignoreCase = true) ||
+                            githubError.contains("connect", ignoreCase = true) ||
+                            githubError.contains("timeout", ignoreCase = true) ||
+                            githubError.contains("resolve host", ignoreCase = true)
+                        val displayError = if (isNoConnection) "No connection" else githubError
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = smile.coralSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            color = smile.mutedPill,
+                            border = BorderStroke(1.dp, smile.divider),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = githubError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = smile.coralIcon,
-                                modifier = Modifier.padding(10.dp),
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isNoConnection) Icons.Rounded.WifiOff else Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = if (isNoConnection) MaterialTheme.colorScheme.onSurfaceVariant else smile.coralIcon,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = displayError,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (githubReleases.isNotEmpty()) {
+                                            "Showing last loaded releases"
+                                        } else {
+                                            "Check your internet and tap Retry"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onFetchGitHubReleases,
+                                    enabled = !githubLoading,
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Text("Retry", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                }
+                            }
                         }
                     }
 
@@ -635,7 +674,7 @@ fun AdminUpdatesSection(
                                 apkSizeBytes,
                                 titleInput.trim(),
                                 descriptionInput.trim(),
-                                coverUrlInput.trim(),
+                                coverUrlInput.trim().ifBlank { DEFAULT_UPDATE_COVER_IMAGE_URL },
                                 noticesInput.trim(),
                                 forceUpdate,
                             ) { ok, msg ->

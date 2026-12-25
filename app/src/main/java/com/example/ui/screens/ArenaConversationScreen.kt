@@ -123,6 +123,14 @@ import com.example.data.FriendMemoryDuel
 import com.example.data.arenaIsOnline
 import com.example.data.arenaPresenceLabel
 import com.example.data.isEventChatId
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import com.example.arena.RoboModerator
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.components.AnimatedCosmeticImage
@@ -241,7 +249,8 @@ fun ArenaConversationScreen(
     val isEventEnded = isEventChat && activeEventRoom?.eventEnded == true
     val canEndEvent = isEventChat && !isEventEnded && (isAdminUser || activeEventRoom?.eventAdminUid == myUid)
     val canDeleteEvent = isEventChat && isEventEnded && (isAdminUser || activeEventRoom?.eventAdminUid == myUid)
-    val isPrivateDm = !isGlobal && !isEventChat
+    val isRoboChat = RoboModerator.isRoboChatId(chatId)
+    val isPrivateDm = !isGlobal && !isEventChat && !isRoboChat
     val dmPeerUid = remember(peerProfile, chatId, myUid, isPrivateDm) {
         if (!isPrivateDm) null
         else peerProfile?.userId ?: chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }
@@ -330,13 +339,40 @@ fun ArenaConversationScreen(
         }
     }
 
-    Column(
+    val density = LocalDensity.current
+    var stableViewportHeightPx by remember { mutableLongStateOf(0L) }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .imePadding()
+            .onSizeChanged { sz ->
+                if (sz.height.toLong() > stableViewportHeightPx) {
+                    stableViewportHeightPx = sz.height.toLong()
+                }
+            }
             .testTag("arena_conversation_screen"),
     ) {
+        // Fixed full-viewport wallpaper layer outside imePadding so keyboard open/close NEVER shifts or squishes it
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .let { mod ->
+                    if (stableViewportHeightPx > 0L) {
+                        mod.height(with(density) { stableViewportHeightPx.toInt().toDp() })
+                    } else {
+                        mod.fillMaxSize()
+                    }
+                },
+        ) {
+            ArenaDoodleWallpaperCanvas(wallpaper = wallpaper)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+        ) {
         // Calm WhatsApp-style Top App Bar
         Surface(
             color = smile.cardSurface,
@@ -402,6 +438,30 @@ fun ArenaConversationScreen(
                                 Icon(Icons.Rounded.Groups, contentDescription = null, tint = primary)
                             }
                         }
+                    } else if (isRoboChat) {
+                        val roboOnline = RoboModerator.isRoboOnline(presenceNowMs)
+                        Box {
+                            ArenaAvatar(
+                                displayName = RoboModerator.ROBO_NAME,
+                                avatarBase64 = null,
+                                avatarUrl = RoboModerator.ROBO_LOGO_URL,
+                                decorationUrl = RoboModerator.ROBO_DECORATION_URL,
+                                isPro = true,
+                                size = 42.dp,
+                            )
+                            if (roboOnline) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(smile.cardSurface)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                )
+                            }
+                        }
                     } else if (isPeerProfileLoading && peerProfile == null) {
                         ShimmerSkeletonBox(
                             modifier = Modifier.size(42.dp),
@@ -441,7 +501,7 @@ fun ArenaConversationScreen(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        if (!isGlobal && !isEventChat && isPeerProfileLoading && peerProfile == null) {
+                        if (!isGlobal && !isEventChat && !isRoboChat && isPeerProfileLoading && peerProfile == null) {
                             ShimmerSkeletonBox(
                                 modifier = Modifier
                                     .width(132.dp)
@@ -461,44 +521,79 @@ fun ArenaConversationScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Text(
-                                    text = roomTitle,
+                                    text = if (isRoboChat) RoboModerator.ROBO_NAME else roomTitle,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (!isEventChat && peerProfile?.isPro == true) {
+                                if (isRoboChat) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = smile.blueSoft,
+                                    ) {
+                                        Text(
+                                            text = "SAFETY",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.5.sp,
+                                            ),
+                                            color = primary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                } else if (!isEventChat && peerProfile?.isPro == true) {
                                     ArenaProBadgePill(compact = true)
                                 }
                             }
                             val peerLastSeen = peerProfile?.lastSeenMs
                                 ?: peerProfile?.userId?.let { pid -> arenaDirectory.firstOrNull { it.userId == pid }?.lastSeenMs }
                                 ?: 0L
-                            val presenceText = arenaPresenceLabel(peerLastSeen, presenceNowMs)
+                            val presenceText = if (isRoboChat) {
+                                RoboModerator.roboPresenceLabel(presenceNowMs)
+                            } else {
+                                arenaPresenceLabel(peerLastSeen, presenceNowMs)
+                            }
                             val evtCount = activeEventRoom?.memberUids?.size ?: 0
                             val showLiveTyping = typingIndicatorLabel.isNotEmpty()
-                            Text(
-                                text = when {
-                                    isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info"
-                                    isEventChat && isEventEnded -> "This event has ended • $evtCount members"
-                                    isEventChat && showLiveTyping -> typingIndicatorLabel
-                                    isEventChat -> "$evtCount member${if (evtCount == 1) "" else "s"} • Tap for members"
-                                    isPeerTyping -> typingIndicatorLabel.ifEmpty { "typing…" }
-                                    presenceText.isNotEmpty() -> presenceText
-                                    peerProfile != null -> "@${peerProfile.handle}"
-                                    else -> "Private Smilesleep Chat"
+                            val subtitleText = when {
+                                isGlobal -> "${loungeMembers.size} member${if (loungeMembers.size == 1) "" else "s"} • Tap for info"
+                                isEventChat && isEventEnded -> "This event has ended • $evtCount members"
+                                isEventChat && showLiveTyping -> typingIndicatorLabel
+                                isEventChat -> "$evtCount member${if (evtCount == 1) "" else "s"} • Tap for members"
+                                isRoboChat && showLiveTyping -> "typing…"
+                                isRoboChat -> presenceText
+                                isPeerTyping -> typingIndicatorLabel.ifEmpty { "typing…" }
+                                presenceText.isNotEmpty() -> presenceText
+                                peerProfile != null -> "@${peerProfile.handle}"
+                                else -> "Private Smilesleep Chat"
+                            }
+                            val subtitleColor = when {
+                                isEventChat && isEventEnded -> Color(0xFFDC2626)
+                                showLiveTyping -> Color(0xFF25D366)
+                                isRoboChat && RoboModerator.isRoboOnline(presenceNowMs) -> Color(0xFF16A34A)
+                                !isGlobal && !isEventChat && !isRoboChat && arenaIsOnline(peerLastSeen, presenceNowMs) -> Color(0xFF16A34A)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            AnimatedContent(
+                                targetState = subtitleText to subtitleColor,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(240)) togetherWith fadeOut(animationSpec = tween(180))
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = when {
-                                    isEventChat && isEventEnded -> Color(0xFFDC2626)
-                                    showLiveTyping -> Color(0xFF25D366)
-                                    !isGlobal && !isEventChat && arenaIsOnline(peerLastSeen, presenceNowMs) -> Color(0xFF16A34A)
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontWeight = if (showLiveTyping) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                                label = "presence_crossfade",
+                            ) { (label, color) ->
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    color = color,
+                                    fontWeight = if (showLiveTyping || label == "Online") FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -871,14 +966,12 @@ fun ArenaConversationScreen(
             }
         }
 
-        // Chat Canvas with Doodle Wallpaper + Bubbles
+        // Chat Canvas (transparent so fixed viewport wallpaper stays rock-solid when keyboard opens)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            ArenaDoodleWallpaperCanvas(wallpaper = wallpaper)
-
             if (isChatLoading && visibleMessages.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1025,6 +1118,7 @@ fun ArenaConversationScreen(
                                         text = when {
                                             isGlobal -> "Smilesleep Safe Lounge — Kind sleep support, dhikr, & healthy nightly challenges."
                                             isEventChat -> "Event Group Chat — Safe Smilesleep event space for all joined members."
+                                            isRoboChat -> "Official Robo Help & Safety Desk — Active daily 4:00 AM – 9:00 PM. Ask about app features, updates, notices, or safety rules."
                                             else -> "Private Smilesleep Chat — Only you and $roomTitle can view these messages."
                                         },
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
@@ -1430,6 +1524,7 @@ fun ArenaConversationScreen(
                 }
             }
         }
+        }
     }
 
     if (showDuelInviteConfirm && peerProfile != null) {
@@ -1797,13 +1892,15 @@ private fun ArenaMessageBubble(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box {
+                            val isRoboMsg = RoboModerator.isRoboUid(message.senderUid)
                             ArenaAvatar(
                                 displayName = senderDisplayName,
                                 avatarBase64 = senderAvatarBase64,
-                                isPro = senderIsPro,
+                                isPro = senderIsPro || isRoboMsg,
                                 ringStyleId = senderRingStyle,
                                 animStyleId = senderAnimStyle,
-                                decorationUrl = senderDecorationUrl,
+                                decorationUrl = if (isRoboMsg) RoboModerator.ROBO_DECORATION_URL else senderDecorationUrl,
+                                avatarUrl = if (isRoboMsg) RoboModerator.ROBO_LOGO_URL else null,
                                 size = 30.dp,
                             )
                             if (senderIsOnline) {

@@ -118,7 +118,7 @@ object AppUpdateNotificationHelper {
 
     suspend fun postNewUpdateNotification(context: Context, release: AppUpdateRelease) {
         ensureChannels(context)
-        val coverBitmap = release.coverImageUrl
+        val coverBitmap = release.effectiveCoverImageUrl()
             .takeIf { ReleaseTextSanitizer.isSafePublicHttpsUrl(it) }
             ?.let { fetchBitmap(it) }
 

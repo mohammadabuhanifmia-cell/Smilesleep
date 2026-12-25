@@ -1153,6 +1153,8 @@ private fun SmilesleepMainApp(
                                 isProActive = entitlement.isProActive(),
                                 alarmChallengesJson = prefs.alarmChallengesJson,
                                 hasForceClosePin = prefs.alarmForceClosePinHash.isNotBlank() && prefs.alarmForceClosePinSalt.isNotBlank(),
+                                alarmVolumePercent = prefs.alarmVolumePercent,
+                                onChangeAlarmVolumePercent = vm::setAlarmVolumePercent,
                                 onOpenSubscription = {
                                     vm.triggerSubscriptionPrompt(
                                         "Free plan allows up to 2 wake-up alarms. Watch 5 ads to unlock Smilesleep Pro for multi-alarm support!",

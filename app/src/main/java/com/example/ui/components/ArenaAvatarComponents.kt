@@ -143,6 +143,7 @@ fun ArenaAvatar(
     animStyleId: String = "none",
     size: Dp = 48.dp,
     decorationUrl: String? = null,
+    avatarUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val decodedBitmap = remember(avatarBase64) {
@@ -175,7 +176,14 @@ fun ArenaAvatar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (decodedBitmap != null) {
+            if (!avatarUrl.isNullOrBlank() && avatarUrl.startsWith("https://")) {
+                coil.compose.AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = "$displayName avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (decodedBitmap != null) {
                 Image(
                     bitmap = decodedBitmap,
                     contentDescription = "$displayName avatar",

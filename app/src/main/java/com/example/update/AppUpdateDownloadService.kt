@@ -234,7 +234,17 @@ class AppUpdateDownloadService : Service() {
             throw ce
         } catch (e: Exception) {
             runCatching { partFile.delete() }
-            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Download failed. Check your connection and retry."
+            val raw = e.message?.takeIf { it.isNotBlank() }.orEmpty()
+            val msg = if (e is java.io.IOException ||
+                raw.contains("failed to connect", ignoreCase = true) ||
+                raw.contains("resolve host", ignoreCase = true) ||
+                raw.contains("timed out", ignoreCase = true) ||
+                raw.contains("timeout", ignoreCase = true)
+            ) {
+                GitHubReleasesClient.friendlyNetworkError(e, this)
+            } else {
+                raw.ifBlank { "No connection" }
+            }
             _state.value = UpdateDownloadState.Failed(
                 errorMessage = msg,
                 versionName = versionName,

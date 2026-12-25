@@ -103,6 +103,7 @@ import com.example.data.ArenaWallpaperStyle
 import com.example.data.XpHistoryEntry
 import com.example.data.arenaIsOnline
 import com.example.data.arenaPresenceLabel
+import com.example.arena.RoboModerator
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
@@ -252,7 +253,8 @@ fun ChatArenaScreen(
         val peerUid = activeMemberUids.firstOrNull { it != myUid }
             ?: activeChatId?.takeIf { it.startsWith("dm_") }?.removePrefix("dm_")?.split("_")?.firstOrNull { it != myUid }
         val isEventChat = com.example.data.isEventChatId(activeChatId ?: "")
-        if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && !isEventChat && peerUid != null) {
+        val isRoboChat = RoboModerator.isRoboChatId(activeChatId)
+        if (activeChatId != null && !isRegionalLoungeChatId(activeChatId) && !isEventChat && !isRoboChat && peerUid != null) {
             val immediate = peerProfilesCache[peerUid]
                 ?: arenaDirectory.firstOrNull { it.userId == peerUid }?.toArenaProfile()
             if (activeChatPeerProfile?.userId != peerUid) {
@@ -280,11 +282,15 @@ fun ChatArenaScreen(
 
     // Active Full-Screen Conversation View
     if (isSignedIn && myUid != null && activeChatId != null && myProfile != null) {
-        val resolvedTitle = remember(activeRoomTitle, activeChatPeerProfile, contacts, isChatPeerLoading) {
-            val contactNick = activeChatPeerProfile?.userId?.let { cid ->
-                contacts.firstOrNull { it.contactUid == cid }?.preferredName
+        val resolvedTitle = remember(activeChatId, activeRoomTitle, activeChatPeerProfile, contacts, isChatPeerLoading) {
+            if (RoboModerator.isRoboChatId(activeChatId)) {
+                RoboModerator.ROBO_NAME
+            } else {
+                val contactNick = activeChatPeerProfile?.userId?.let { cid ->
+                    contacts.firstOrNull { it.contactUid == cid }?.preferredName
+                }
+                contactNick ?: activeChatPeerProfile?.displayName ?: if (isChatPeerLoading) "" else activeRoomTitle
             }
-            contactNick ?: activeChatPeerProfile?.displayName ?: if (isChatPeerLoading) "" else activeRoomTitle
         }
         val activeRoomTyping = remember(activeChatId, activeArenaRoom, dmRooms) {
             activeArenaRoom?.takeIf { it.id == activeChatId }?.typingByUid
@@ -822,6 +828,107 @@ fun ChatArenaScreen(
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Pinned Official Robo Safety & Support Chat
+                            item(key = "pinned_robo_chat_card") {
+                                val roboOnline = RoboModerator.isRoboOnline(presenceNowMs)
+                                val roboPresence = RoboModerator.roboPresenceLabel(presenceNowMs)
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = smile.cardSurface,
+                                    border = BorderStroke(1.dp, primary.copy(alpha = if (roboOnline) 0.30f else 0.16f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            if (myProfile == null) {
+                                                showProfileDialog = true
+                                            } else {
+                                                onOpenChat(
+                                                    RoboModerator.ROBO_CHAT_ID,
+                                                    RoboModerator.ROBO_NAME,
+                                                    listOf(RoboModerator.ROBO_UID),
+                                                )
+                                            }
+                                        }
+                                        .testTag("arena_robo_chat_row"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(modifier = Modifier.size(48.dp)) {
+                                            ArenaAvatar(
+                                                displayName = RoboModerator.ROBO_NAME,
+                                                avatarBase64 = null,
+                                                avatarUrl = RoboModerator.ROBO_LOGO_URL,
+                                                decorationUrl = RoboModerator.ROBO_DECORATION_URL,
+                                                isPro = true,
+                                                size = 48.dp,
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .size(13.dp)
+                                                    .clip(CircleShape)
+                                                    .background(smile.cardSurface)
+                                                    .padding(2.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (roboOnline) Color(0xFF16A34A) else Color(0xFF94A3B8)),
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = RoboModerator.ROBO_NAME,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = primary.copy(alpha = 0.14f),
+                                                ) {
+                                                    Text(
+                                                        text = "SAFETY",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            letterSpacing = 0.5.sp,
+                                                        ),
+                                                        color = primary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = "Official help, updates & community safety",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (roboOnline) "Online" else "Sleeping",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (roboOnline) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
                                     }
                                 }
                             }

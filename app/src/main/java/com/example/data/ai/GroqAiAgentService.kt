@@ -463,11 +463,14 @@ class GroqAiAgentService {
         rawCommitOrReleaseNotes: String,
     ): Result<Triple<String, String, String>> {
         val sys = """
-            You write official, warm, concise, user-facing release notes for the Smilesleep Android app.
-            CRITICAL SECURITY RULE: Never include API keys, tokens, secrets, passwords, internal URLs, emails, file paths, commit hashes, or technical stack traces.
-            Focus strictly on what users feel and get (features, smoother animations, reliability, bug fixes).
+            You write warm, crystal-clear, everyday user-facing release notes for the Smilesleep app — like Apple App Store or Google Play "What's New" notes.
+            STRICT RULES:
+            - NEVER copy commit prefixes like "feat:", "fix:", "chore:", "refactor:", "ci:", or "perf:".
+            - NEVER mention GitHub, GitHub Actions, workflows, Gradle, APKs, pipelines, code, APIs, databases, commit hashes, or technical jargon.
+            - NEVER include secrets, keys, tokens, emails, file paths, or URLs.
+            - Write strictly about the real-life benefit the user will experience (e.g., "Smoother sleep sounds, louder and clearer alarms, and a steadier chat experience.").
             Reply ONLY with a single raw JSON object (no markdown fences) matching:
-            {"title":"Short exciting headline (under 52 chars)","description":"3-4 short bullet points starting with • ","notices":"Optional short user action note if needed, or empty string"}
+            {"title":"Warm, simple headline (under 48 chars)","description":"3-4 short plain-English bullet points starting with • ","notices":"Optional short user tip only if truly needed, otherwise empty string"}
         """.trimIndent()
         val prompt = """
             Version: $versionTag
@@ -485,6 +488,27 @@ class GroqAiAgentService {
                 obj.optString("description").trim(),
                 obj.optString("notices").trim(),
             )
+        }
+    }
+
+    suspend fun generatePlainSupportReply(
+        systemPrompt: String,
+        userPrompt: String,
+    ): Result<String> {
+        val sys = """
+            $systemPrompt
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"reply":"Your concise serious response here"}
+        """.trimIndent()
+        return callJsonCompletion(
+            systemPrompt = sys,
+            userPrompt = userPrompt,
+            maxTokens = 260,
+            forceJsonObject = true,
+        ).mapCatching { obj ->
+            val txt = obj.optString("reply").trim()
+            if (txt.isBlank()) throw IllegalStateException("Empty reply from Robo.")
+            txt
         }
     }
 }

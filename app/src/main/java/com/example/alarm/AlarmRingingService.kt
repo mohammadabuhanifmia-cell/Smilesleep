@@ -59,7 +59,8 @@ class AlarmRingingService : Service() {
     private var currentAlarmId: Long = -1L
     private var currentLabel: String = "Wake Up"
     private var currentRingtoneUri: String = "chime:sunrise"
-    private var currentFadeSec: Int = 30
+    private var currentFadeSec: Int = 0
+    private var currentAlarmVolumePercent: Int = 90
     private var currentSnoozeMin: Int = 9
     private var currentVibrate: Boolean = true
     private var currentIsAiReminder: Boolean = false
@@ -115,8 +116,9 @@ class AlarmRingingService : Service() {
             }
             ACTION_TEMP_UNMUTE_RINGING -> {
                 isTempMutedForMic = false
-                runCatching { mediaPlayer?.setVolume(1f, 1f) }
-                runCatching { chimeTrack?.setVolume(1f) }
+                val targetGain = (currentAlarmVolumePercent / 100f).coerceIn(0.25f, 1f)
+                runCatching { mediaPlayer?.setVolume(targetGain, targetGain) }
+                runCatching { chimeTrack?.setVolume(targetGain) }
                 if (currentVibrate) startVibration()
                 return START_STICKY
             }
@@ -145,7 +147,7 @@ class AlarmRingingService : Service() {
                 currentAlarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
                 currentLabel = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "Wake Up"
                 currentRingtoneUri = intent?.getStringExtra(AlarmScheduler.EXTRA_RINGTONE_URI) ?: "chime:sunrise"
-                currentFadeSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 30) ?: 30
+                currentFadeSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 0) ?: 0
                 currentSnoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
                 currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
                 currentIsAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
@@ -204,7 +206,14 @@ class AlarmRingingService : Service() {
                     runCatching { nm.notify(notifId, notif) }
                 }
 
-                startAlarmSound()
+                // Load saved in-app alarm volume and ensure STREAM_ALARM is clearly audible before starting sound
+                scope.launch {
+                    val repo = (applicationContext as? SmilesleepApplication)?.repository
+                    val savedVol = runCatching { repo?.preferencesFlow?.first()?.alarmVolumePercent }.getOrNull() ?: 90
+                    currentAlarmVolumePercent = savedVol.coerceIn(15, 100)
+                    applySystemAlarmVolume(currentAlarmVolumePercent)
+                    startAlarmSound()
+                }
                 if (currentVibrate) startVibration()
                 if (currentIsPrayerAdhan) schedulePrayerAutoClose(maxDurationMs = 95_000L)
 
@@ -215,6 +224,17 @@ class AlarmRingingService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun applySystemAlarmVolume(percent: Int) {
+        val am = audioManager ?: return
+        runCatching {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (max > 0) {
+                val target = ((max * percent) / 100f).toInt().coerceIn(1, max)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+            }
+        }
     }
 
     private fun startAlarmSound() {
@@ -239,7 +259,8 @@ class AlarmRingingService : Service() {
                 )
                 setDataSource(this@AlarmRingingService, uri)
                 isLooping = !currentIsPrayerAdhan
-                val initVol = if (currentIsPrayerAdhan) 0.95f else if (currentFadeSec > 0) 0.12f else 1f
+                val targetGain = (currentAlarmVolumePercent / 100f).coerceIn(0.25f, 1f)
+                val initVol = if (currentIsPrayerAdhan) targetGain else if (currentFadeSec > 0) (targetGain * 0.45f) else targetGain
                 setVolume(initVol, initVol)
                 setOnPreparedListener { player ->
                     if (mediaPlayer === player) {
@@ -331,13 +352,14 @@ class AlarmRingingService : Service() {
             while (isActive) {
                 val freq = notes[step % notes.size]
                 val elapsedRatio = if (currentFadeSec > 0) {
-                    ((step * 0.55f) / currentFadeSec.toFloat()).coerceIn(0.2f, 1.0f)
+                    (0.45f + 0.55f * ((step * 0.55f) / currentFadeSec.toFloat()).coerceIn(0f, 1f))
                 } else 1.0f
+                val targetGain = (currentAlarmVolumePercent / 100f).coerceIn(0.25f, 1f)
                 for (i in 0 until noteSamples) {
                     val t = i.toDouble() / sampleRate
                     val env = (1.0 - exp(-t * 45.0)) * exp(-t * 4.5)
                     val tone = sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 2.0 * t) * 0.2
-                    pcm[i] = (tone * env * elapsedRatio * 24000.0).toInt().toShort()
+                    pcm[i] = (tone * env * elapsedRatio * targetGain * 28000.0).toInt().toShort()
                 }
                 runCatching { track.write(pcm, 0, noteSamples) }
                 step++
@@ -347,16 +369,17 @@ class AlarmRingingService : Service() {
     }
 
     private fun startVolumeRamp(apply: (Float) -> Unit) {
+        val targetGain = (currentAlarmVolumePercent / 100f).coerceIn(0.25f, 1f)
         if (currentFadeSec <= 0) {
-            apply(1f)
+            apply(targetGain)
             return
         }
         fadeJob?.cancel()
         fadeJob = scope.launch {
-            val steps = 20
+            val steps = 16
             val stepDelay = (currentFadeSec * 1000L / steps).coerceAtLeast(100L)
             for (i in 1..steps) {
-                apply(0.12f + 0.88f * (i.toFloat() / steps))
+                apply(targetGain * (0.45f + 0.55f * (i.toFloat() / steps)))
                 delay(stepDelay)
             }
         }

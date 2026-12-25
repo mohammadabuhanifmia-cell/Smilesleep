@@ -10,6 +10,9 @@ const val SMILESLEEP_GITHUB_RELEASES_API =
 const val UPDATE_MODE_MANUAL = "manual"
 const val UPDATE_MODE_AUTO = "auto"
 
+const val DEFAULT_UPDATE_COVER_IMAGE_URL =
+    "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ_jbRZ3B1fmRFKPwxWQy3NEhmozEGYUOjgEeCcUHUXbQ&s=10"
+
 data class AppUpdateRelease(
     val id: String = "",
     val mode: String = UPDATE_MODE_MANUAL,
@@ -37,8 +40,12 @@ data class AppUpdateRelease(
     }
 
     fun effectiveDescription(): String = description.trim().ifBlank {
-        "A fresh update with smoother performance, refinements, and the latest improvements is ready to install."
+        "A fresh update with smoother performance, clearer alarms, and refined sleep tracking is ready to install."
     }
+
+    fun effectiveCoverImageUrl(): String =
+        coverImageUrl.trim().takeIf { ReleaseTextSanitizer.isSafePublicHttpsUrl(it) }
+            ?: DEFAULT_UPDATE_COVER_IMAGE_URL
 
     fun isValidForDelivery(): Boolean =
         apkUrl.startsWith("https://") &&

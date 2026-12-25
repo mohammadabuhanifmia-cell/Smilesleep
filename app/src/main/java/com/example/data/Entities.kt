@@ -59,7 +59,7 @@ data class AlarmEntity(
     val enabled: Boolean = true,
     val ringtoneUri: String = "chime:sunrise",
     val ringtoneTitle: String = "Gentle Sunrise Chime",
-    val fadeInSeconds: Int = 30,
+    val fadeInSeconds: Int = 0,
     val snoozeMinutes: Int = 9,
     val vibrate: Boolean = true,
     val isOneShotSleepWake: Boolean = false,
@@ -708,11 +708,24 @@ fun arenaPresenceLabel(lastSeenMs: Long, nowMs: Long = System.currentTimeMillis(
     if (arenaIsOnline(lastSeenMs, nowMs)) return "Online"
     val diffMs = (nowMs - lastSeenMs).coerceAtLeast(0L)
     val mins = diffMs / 60_000L
-    if (mins < 60L) return "Last seen ${mins.coerceAtLeast(1L)}m ago"
+    if (mins < 60L) return "last seen ${mins.coerceAtLeast(1L)}m ago"
     val hours = mins / 60L
-    if (hours < 24L) return "Last seen ${hours}h ago"
-    val days = hours / 24L
-    return if (days == 1L) "Last seen yesterday" else "Last seen ${days}d ago"
+    if (hours <= 3L) return "last seen ${hours}h ago"
+    val lastCal = java.util.Calendar.getInstance().apply { timeInMillis = lastSeenMs }
+    val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+    val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(lastSeenMs))
+    val sameDay = lastCal.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR) &&
+        lastCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+    if (sameDay) return "last seen today at $timeStr"
+    val yesterdayCal = java.util.Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        add(java.util.Calendar.DAY_OF_YEAR, -1)
+    }
+    val isYesterday = lastCal.get(java.util.Calendar.YEAR) == yesterdayCal.get(java.util.Calendar.YEAR) &&
+        lastCal.get(java.util.Calendar.DAY_OF_YEAR) == yesterdayCal.get(java.util.Calendar.DAY_OF_YEAR)
+    if (isYesterday) return "last seen yesterday at $timeStr"
+    val dateStr = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(lastSeenMs))
+    return "last seen $dateStr at $timeStr"
 }
 
 data class ArenaAnnouncement(

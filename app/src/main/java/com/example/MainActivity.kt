@@ -404,6 +404,7 @@ private fun SmilesleepMainApp(
     val arenaUnreadCountsByChat by vm.arenaUnreadCountsByChat.collectAsStateWithLifecycle()
     val totalArenaUnreadCount by vm.totalArenaUnreadCount.collectAsStateWithLifecycle()
     val allSafetyReports by vm.arenaSafetyReports.collectAsStateWithLifecycle()
+    val suspendedProfiles by vm.suspendedProfiles.collectAsStateWithLifecycle()
     val friendDuels by vm.friendDuels.collectAsStateWithLifecycle()
     val activeFriendDuelId by vm.activeFriendDuelId.collectAsStateWithLifecycle()
     val arenaBlockedUsers by vm.arenaBlockedUsers.collectAsStateWithLifecycle()
@@ -1782,6 +1783,10 @@ private fun SmilesleepMainApp(
                     onDismissSafetyReport = { rpt -> vm.adminDeleteSafetyReport(rpt.id) },
                     onSuspendReportedUser = { uid, name, reason, rptId ->
                         vm.adminSuspendArenaUser(uid, name, reason, rptId)
+                    },
+                    suspendedProfiles = suspendedProfiles,
+                    onReviveSuspendedUser = { uid, name ->
+                        vm.adminReviveArenaUser(uid, name)
                     },
                     onApproveUnblockRequest = { rpt ->
                         vm.adminApproveUnblockRequest(rpt)

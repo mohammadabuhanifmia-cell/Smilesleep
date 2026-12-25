@@ -332,13 +332,13 @@ fun SmilesleepTopBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(52.dp)
                         .testTag("top_logo_swipe_pill"),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         state = logoPagerState,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(52.dp),
                     ) { page ->
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -347,7 +347,7 @@ fun SmilesleepTopBar(
                             if (page == 0) {
                                 Surface(
                                     modifier = Modifier
-                                        .size(42.dp)
+                                        .size(38.dp)
                                         .clickable { onBrandLogoClick?.invoke() }
                                         .testTag("top_logo_button"),
                                     shape = CircleShape,
@@ -361,25 +361,19 @@ fun SmilesleepTopBar(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(4.dp)
-                                            .clip(CircleShape),
+                                            .padding(5.dp),
                                     )
                                 }
                                 AnimatedCosmeticImage(
                                     source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
                                     contentDescription = null,
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .graphicsLayer {
-                                            scaleX = 1.24f
-                                            scaleY = 1.24f
-                                        },
+                                    modifier = Modifier.size(48.dp),
                                 )
                             } else {
                                 Surface(
                                     modifier = Modifier
-                                        .size(42.dp)
+                                        .size(40.dp)
                                         .clickable { onServerHomeClick() }
                                         .testTag("top_server_home_button"),
                                     shape = CircleShape,
@@ -417,12 +411,12 @@ fun SmilesleepTopBar(
             }
         } else {
             Box(
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(52.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clickable { onBrandLogoClick?.invoke() }
                         .testTag("top_logo_button"),
                     shape = CircleShape,
@@ -436,20 +430,14 @@ fun SmilesleepTopBar(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(4.dp)
-                            .clip(CircleShape),
+                            .padding(5.dp),
                     )
                 }
                 AnimatedCosmeticImage(
                     source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .graphicsLayer {
-                            scaleX = 1.24f
-                            scaleY = 1.24f
-                        },
+                    modifier = Modifier.size(48.dp),
                 )
             }
         }

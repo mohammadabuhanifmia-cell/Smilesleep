@@ -36,6 +36,43 @@ import kotlin.math.sin
 const val MEMBER_COUNT_ICON_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqonO7oXTDI9gpPCKZY2vnb3oVdhOiW7LmEeGQ"
 
+private val SERVER_COUNTRY_NAMES = mapOf(
+    "BD" to "Bangladesh",
+    "IN" to "India",
+    "PK" to "Pakistan",
+    "SA" to "Saudi Arabia",
+    "AE" to "United Arab Emirates",
+    "QA" to "Qatar",
+    "KW" to "Kuwait",
+    "OM" to "Oman",
+    "TR" to "Turkey",
+    "ID" to "Indonesia",
+    "MY" to "Malaysia",
+    "SG" to "Singapore",
+    "JP" to "Japan",
+    "KR" to "South Korea",
+    "GB" to "United Kingdom",
+    "UK" to "United Kingdom",
+    "EU" to "European Union",
+    "US" to "United States",
+    "CA" to "Canada",
+    "BR" to "Brazil",
+    "MA" to "Morocco",
+    "NG" to "Nigeria",
+    "ZA" to "South Africa",
+    "EG" to "Egypt",
+    "DE" to "Germany",
+    "RU" to "Russia",
+    "FR" to "France",
+    "IT" to "Italy",
+)
+
+fun serverCountryName(code: String?): String {
+    val cc = code?.trim()?.uppercase().orEmpty()
+    if (cc.isBlank()) return "Global"
+    return SERVER_COUNTRY_NAMES[cc] ?: cc
+}
+
 /**
  * Crisp custom-drawn illustrated country emblem (replaces inconsistent Unicode flag emojis).
  */
@@ -197,6 +234,105 @@ fun CountryIllustrationBadge(
                                 )
                             }
                         }
+                    }
+                    "EG" -> {
+                        drawRect(color = Color(0xFFCE1126), topLeft = Offset.Zero, size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFFFFFFF), topLeft = Offset(0f, h / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFF000000), topLeft = Offset(0f, h * 2f / 3f), size = Size(w, h / 3f))
+                        drawCircle(color = Color(0xFFC09300), radius = w * 0.08f, center = Offset(cx, cy))
+                    }
+                    "DE" -> {
+                        drawRect(color = Color(0xFF000000), topLeft = Offset.Zero, size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFDD0000), topLeft = Offset(0f, h / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFFFCE00), topLeft = Offset(0f, h * 2f / 3f), size = Size(w, h / 3f))
+                    }
+                    "RU" -> {
+                        drawRect(color = Color(0xFFFFFFFF), topLeft = Offset.Zero, size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFF0039A6), topLeft = Offset(0f, h / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFD52B1E), topLeft = Offset(0f, h * 2f / 3f), size = Size(w, h / 3f))
+                    }
+                    "FR" -> {
+                        drawRect(color = Color(0xFF0055A4), topLeft = Offset.Zero, size = Size(w / 3f, h))
+                        drawRect(color = Color(0xFFFFFFFF), topLeft = Offset(w / 3f, 0f), size = Size(w / 3f, h))
+                        drawRect(color = Color(0xFFEF4135), topLeft = Offset(w * 2f / 3f, 0f), size = Size(w / 3f, h))
+                    }
+                    "IT" -> {
+                        drawRect(color = Color(0xFF009246), topLeft = Offset.Zero, size = Size(w / 3f, h))
+                        drawRect(color = Color(0xFFFFFFFF), topLeft = Offset(w / 3f, 0f), size = Size(w / 3f, h))
+                        drawRect(color = Color(0xFFCE2B37), topLeft = Offset(w * 2f / 3f, 0f), size = Size(w / 3f, h))
+                    }
+                    "TR" -> {
+                        drawRect(color = Color(0xFFE30A17), size = this.size)
+                        drawCircle(color = Color.White, radius = w * 0.24f, center = Offset(w * 0.43f, cy))
+                        drawCircle(color = Color(0xFFE30A17), radius = w * 0.19f, center = Offset(w * 0.49f, cy))
+                        drawStar(center = Offset(w * 0.68f, cy), outerR = w * 0.09f, color = Color.White)
+                    }
+                    "JP" -> {
+                        drawRect(color = Color.White, size = this.size)
+                        drawCircle(color = Color(0xFFBC002D), radius = w * 0.26f, center = Offset(cx, cy))
+                    }
+                    "QA" -> {
+                        drawRect(color = Color(0xFF8A1538), size = this.size)
+                        drawRect(color = Color.White, topLeft = Offset.Zero, size = Size(w * 0.34f, h))
+                    }
+                    "KW" -> {
+                        drawRect(color = Color(0xFF007A3D), topLeft = Offset.Zero, size = Size(w, h / 3f))
+                        drawRect(color = Color.White, topLeft = Offset(0f, h / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFCE1126), topLeft = Offset(0f, h * 2f / 3f), size = Size(w, h / 3f))
+                        val p = Path().apply {
+                            moveTo(0f, 0f); lineTo(w * 0.30f, h / 3f); lineTo(w * 0.30f, h * 2f / 3f); lineTo(0f, h); close()
+                        }
+                        drawPath(p, color = Color.Black)
+                    }
+                    "CA" -> {
+                        drawRect(color = Color(0xFFFF0000), topLeft = Offset.Zero, size = Size(w * 0.26f, h))
+                        drawRect(color = Color.White, topLeft = Offset(w * 0.26f, 0f), size = Size(w * 0.48f, h))
+                        drawRect(color = Color(0xFFFF0000), topLeft = Offset(w * 0.74f, 0f), size = Size(w * 0.26f, h))
+                        drawStar(center = Offset(cx, cy), outerR = w * 0.14f, color = Color(0xFFFF0000))
+                    }
+                    "BR" -> {
+                        drawRect(color = Color(0xFF009C3B), size = this.size)
+                        val diamond = Path().apply {
+                            moveTo(cx, h * 0.18f); lineTo(w * 0.84f, cy); lineTo(cx, h * 0.82f); lineTo(w * 0.16f, cy); close()
+                        }
+                        drawPath(diamond, color = Color(0xFFFFDF00))
+                        drawCircle(color = Color(0xFF002776), radius = w * 0.19f, center = Offset(cx, cy))
+                    }
+                    "SG" -> {
+                        drawRect(color = Color(0xFFEF3340), topLeft = Offset.Zero, size = Size(w, h / 2f))
+                        drawRect(color = Color.White, topLeft = Offset(0f, h / 2f), size = Size(w, h / 2f))
+                        drawCircle(color = Color.White, radius = w * 0.15f, center = Offset(w * 0.30f, h * 0.27f))
+                        drawCircle(color = Color(0xFFEF3340), radius = w * 0.12f, center = Offset(w * 0.35f, h * 0.27f))
+                    }
+                    "MA" -> {
+                        drawRect(color = Color(0xFFC1272D), size = this.size)
+                        drawStar(center = Offset(cx, cy), outerR = w * 0.20f, color = Color(0xFF006233))
+                    }
+                    "NG" -> {
+                        drawRect(color = Color(0xFF008751), topLeft = Offset.Zero, size = Size(w / 3f, h))
+                        drawRect(color = Color.White, topLeft = Offset(w / 3f, 0f), size = Size(w / 3f, h))
+                        drawRect(color = Color(0xFF008751), topLeft = Offset(w * 2f / 3f, 0f), size = Size(w / 3f, h))
+                    }
+                    "ZA" -> {
+                        drawRect(color = Color(0xFFE03C31), topLeft = Offset.Zero, size = Size(w, h * 0.4f))
+                        drawRect(color = Color(0xFF001489), topLeft = Offset(0f, h * 0.6f), size = Size(w, h * 0.4f))
+                        drawRect(color = Color.White, topLeft = Offset(0f, h * 0.4f), size = Size(w, h * 0.2f))
+                        drawRect(color = Color(0xFF007749), topLeft = Offset(0f, h * 0.43f), size = Size(w, h * 0.14f))
+                        val tri = Path().apply { moveTo(0f, 0f); lineTo(w * 0.42f, cy); lineTo(0f, h); close() }
+                        drawPath(tri, color = Color(0xFF007749))
+                        val blk = Path().apply { moveTo(0f, h * 0.22f); lineTo(w * 0.25f, cy); lineTo(0f, h * 0.78f); close() }
+                        drawPath(blk, color = Color.Black)
+                    }
+                    "KR" -> {
+                        drawRect(color = Color.White, size = this.size)
+                        drawArc(color = Color(0xFFCD2E3A), startAngle = 180f, sweepAngle = 180f, useCenter = true, topLeft = Offset(cx - w * 0.21f, cy - w * 0.21f), size = Size(w * 0.42f, w * 0.42f))
+                        drawArc(color = Color(0xFF0047A0), startAngle = 0f, sweepAngle = 180f, useCenter = true, topLeft = Offset(cx - w * 0.21f, cy - w * 0.21f), size = Size(w * 0.42f, w * 0.42f))
+                    }
+                    "OM" -> {
+                        drawRect(color = Color.White, topLeft = Offset.Zero, size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFDB161B), topLeft = Offset(0f, h / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFF008000), topLeft = Offset(0f, h * 2f / 3f), size = Size(w, h / 3f))
+                        drawRect(color = Color(0xFFDB161B), topLeft = Offset.Zero, size = Size(w * 0.30f, h))
                     }
                     else -> {
                         // Crisp illustrated Global Sleep Emblem

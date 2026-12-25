@@ -46,7 +46,9 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -724,8 +726,10 @@ class FirestoreArenaRepository(context: Context) {
         payload["guardianLevel"] = profile.guardianLevel.coerceIn(1, 100)
         payload["todaySleepMinutes"] = profile.todaySleepMinutes.coerceIn(0, 1440)
         payload["avgSleepMinutes"] = profile.avgSleepMinutes.coerceIn(0, 1440)
-        if (profile.homeServerCode.isNotBlank()) {
-            payload["homeServerCode"] = profile.homeServerCode.trim().uppercase().take(8)
+        val normalizedHomeServer = profile.homeServerCode.ifBlank { profile.countryCode }
+            .trim().uppercase().take(8)
+        if (normalizedHomeServer.isNotBlank()) {
+            payload["homeServerCode"] = normalizedHomeServer
         }
         if (profile.homeServerJoinedAtMs > 0L) {
             payload["homeServerJoinedAtMs"] = profile.homeServerJoinedAtMs
@@ -2291,20 +2295,59 @@ class FirestoreArenaRepository(context: Context) {
 
     suspend fun unsuspendAndUnblockArenaUser(targetUid: String): Result<Unit> = try {
         requireUid()
-        val nowMs = System.currentTimeMillis()
         db.collection(COLLECTION_PROFILES).document(targetUid).update(
             mapOf(
                 "suspended" to false,
                 "suspendReason" to "",
-                "arenaUnblockApprovedAtMs" to nowMs,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
+        // Restore revived user back into the public Arena directory so they reappear immediately
+        runCatching {
+            val snap = db.collection(COLLECTION_PROFILES).document(targetUid).get().await()
+            if (snap.exists()) {
+                val handle = snap.getString("handle").orEmpty().ifBlank { "member" }
+                val displayName = snap.getString("displayName").orEmpty().ifBlank { handle }
+                val countryCode = snap.getString("countryCode").orEmpty()
+                val homeServerCode = snap.getString("homeServerCode").orEmpty().ifBlank { countryCode }
+                val dirMap = mutableMapOf<String, Any>(
+                    "handle" to handle,
+                    "displayName" to displayName,
+                    "countryCode" to countryCode,
+                    "homeServerCode" to homeServerCode,
+                    "homeServerJoinedAtMs" to (snap.getLong("homeServerJoinedAtMs") ?: 0L),
+                    "isPro" to (snap.getBoolean("isPro") == true),
+                    "lastSeenMs" to (snap.getLong("lastSeenMs") ?: System.currentTimeMillis()),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                snap.getString("bio")?.let { dirMap["bio"] = it }
+                snap.getString("avatarBase64")?.let { dirMap["avatarBase64"] = it }
+                db.collection(COLLECTION_DIRECTORY).document(targetUid)
+                    .set(dirMap, SetOptions.merge())
+                    .await()
+            }
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(mapError(e, "Failed to unblock account."))
+        Result.failure(mapError(e, "Failed to revive account."))
+    }
+
+    fun observeSuspendedProfiles(): Flow<Result<List<ArenaUserProfile>>> = callbackFlow {
+        val reg = db.collection(COLLECTION_PROFILES)
+            .whereEqualTo("suspended", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    trySend(Result.failure(mapError(err, "Could not load suspended accounts.")))
+                    return@addSnapshotListener
+                }
+                val items = snap?.documents.orEmpty().mapNotNull { doc ->
+                    doc.toArenaProfileOrNull()
+                }
+                trySend(Result.success(items))
+            }
+        awaitClose { reg.remove() }
     }
 
     // --- Event Group Chats ---

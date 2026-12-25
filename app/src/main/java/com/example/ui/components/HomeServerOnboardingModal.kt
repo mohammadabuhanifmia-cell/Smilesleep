@@ -4,12 +4,14 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -85,8 +88,6 @@ private const val URL_SERVER_PLACE_FOUND_GIF =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqonaNTnyDI9gpPCKZY2vnb3oVdhOiW7LmEeGQ"
 private const val URL_SERVER_PLANE_GIF =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq8I9DpMMX3JHnGuyUwQ91lBfoW5vit0a2eYRm"
-private const val URL_SERVER_LOADING_CLIP =
-    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqS6dm5HcIQvHs6LVJ3fMpRx2ClSeFano5Twb4"
 
 private val FEATURED_COMING_SOON = listOf(
     "EG" to "Egypt",
@@ -121,7 +122,32 @@ fun HomeServerOnboardingModal(
         if (!isMandatory) onDismiss()
     }
 
-    val countries = remember { SubscriptionPricingHelper.SUPPORTED_COUNTRIES }
+    val openServers = remember {
+        listOf(
+            "BD" to "Bangladesh",
+            "IN" to "India",
+            "PK" to "Pakistan",
+            "SA" to "Saudi Arabia",
+            "AE" to "United Arab Emirates",
+            "QA" to "Qatar",
+            "KW" to "Kuwait",
+            "OM" to "Oman",
+            "TR" to "Turkey",
+            "ID" to "Indonesia",
+            "MY" to "Malaysia",
+            "SG" to "Singapore",
+            "JP" to "Japan",
+            "KR" to "South Korea",
+            "GB" to "United Kingdom",
+            "EU" to "Europe",
+            "US" to "United States",
+            "CA" to "Canada",
+            "BR" to "Brazil",
+            "MA" to "Morocco",
+            "NG" to "Nigeria",
+            "ZA" to "South Africa",
+        )
+    }
     val defaultLocalCode = remember(currentHomeCode, preferredCountryCode) {
         val candidates = listOf(
             currentHomeCode.uppercase(),
@@ -129,8 +155,8 @@ fun HomeServerOnboardingModal(
             Locale.getDefault().country.uppercase(),
         )
         candidates.firstOrNull { code ->
-            code.isNotBlank() && countries.any { it.countryCode.equals(code, ignoreCase = true) }
-        } ?: countries.firstOrNull()?.countryCode ?: "US"
+            code.isNotBlank() && openServers.any { it.first.equals(code, ignoreCase = true) }
+        } ?: openServers.first().first
     }
 
     var selectedCode by remember(defaultLocalCode) { mutableStateOf(defaultLocalCode) }
@@ -139,14 +165,15 @@ fun HomeServerOnboardingModal(
     var isLoadingAd by remember { mutableStateOf(false) }
     var localAdsWatched by remember(adsWatchedCount) { mutableIntStateOf(adsWatchedCount.coerceIn(0, 3)) }
 
-    val selectedCountry = remember(selectedCode) {
-        SubscriptionPricingHelper.pricingFor(selectedCode)
+    val selectedDisplayName = remember(selectedCode, openServers) {
+        openServers.firstOrNull { it.first.equals(selectedCode, ignoreCase = true) }?.second
+            ?: serverCountryName(selectedCode)
     }
     val selectedMemberCount = countryMemberCounts[selectedCode.uppercase()] ?: 0
 
-    val pendingComingSoon = remember(countries) {
+    val pendingComingSoon = remember(openServers) {
         FEATURED_COMING_SOON.filter { (code, _) ->
-            countries.none { it.countryCode.equals(code, ignoreCase = true) }
+            openServers.none { it.first.equals(code, ignoreCase = true) }
         }.map { it.second }
     }
 
@@ -271,19 +298,29 @@ fun HomeServerOnboardingModal(
 
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         item(key = "hero_intro") {
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(26.dp),
                                 color = smile.cardSurface,
-                                border = BorderStroke(1.dp, smile.divider),
+                                shadowElevation = 2.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier
+                                        .background(
+                                            Brush.verticalGradient(
+                                                if (smile.isNight) {
+                                                    listOf(Color(0xFF102442), Color(0xFF0C1A31))
+                                                } else {
+                                                    listOf(Color(0xFFF0F7FF), Color(0xFFFFFFFF))
+                                                },
+                                            ),
+                                        )
+                                        .padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     // Step 1 headline
                                     Text(
@@ -291,65 +328,50 @@ fun HomeServerOnboardingModal(
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             lineHeight = 27.sp,
+                                            letterSpacing = (-0.2).sp,
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Start,
                                     )
 
-                                    // Medium-sized animated countries clip BESIDE the coming-soon message
+                                    // Medium animated countries cluster BESIDE the coming-soon text
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(116.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(smile.blueSoft.copy(alpha = 0.7f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            AnimatedCosmeticImage(
-                                                source = URL_SERVER_LOADING_CLIP,
-                                                contentDescription = "Countries animation",
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(6.dp),
-                                            )
-                                        }
-
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = if (pendingComingSoon.isNotEmpty()) smile.amberSoft else smile.successSoft,
-                                            border = BorderStroke(
-                                                0.8.dp,
-                                                if (pendingComingSoon.isNotEmpty()) smile.amberIcon.copy(alpha = 0.28f)
-                                                else smile.successIcon.copy(alpha = 0.28f),
-                                            ),
+                                        AnimatedCountriesCluster(
+                                            modifier = Modifier.size(104.dp),
+                                        )
+                                        Column(
                                             modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
+                                            Text(
+                                                text = if (pendingComingSoon.isNotEmpty()) {
+                                                    "Some famous countries will open soon"
+                                                } else {
+                                                    "All famous countries are now open!"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    lineHeight = 20.sp,
+                                                ),
+                                                color = if (pendingComingSoon.isNotEmpty()) primary else smile.successIcon,
+                                            )
+                                            if (pendingComingSoon.isNotEmpty()) {
                                                 Text(
-                                                    text = if (pendingComingSoon.isNotEmpty()) {
-                                                        "Some famous countries will open soon!"
-                                                    } else {
-                                                        "All famous countries are now open!"
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                    ),
-                                                    color = if (pendingComingSoon.isNotEmpty()) smile.amberIcon else smile.successIcon,
+                                                    text = pendingComingSoon.joinToString(" • "),
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    FEATURED_COMING_SOON.forEach { (cc, _) ->
+                                                        CountryIllustrationBadge(countryCode = cc, size = 20.dp)
+                                                    }
+                                                }
+                                            } else {
                                                 Text(
-                                                    text = if (pendingComingSoon.isNotEmpty()) {
-                                                        "Coming later: ${pendingComingSoon.joinToString(", ")}"
-                                                    } else {
-                                                        "Egypt, Germany, Russia, France, and Italy are ready to join."
-                                                    },
+                                                    text = "Egypt, Germany, Russia, France, and Italy are ready to join.",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -357,19 +379,19 @@ fun HomeServerOnboardingModal(
                                         }
                                     }
 
-                                    // Selected country live preview strip with animated flag + event-card member icon
+                                    // Clean integrated selected home bar
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = smile.blueSoft.copy(alpha = 0.55f),
-                                        border = BorderStroke(1.dp, primary.copy(alpha = 0.24f)),
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (smile.isNight) Color(0xFF173154) else Color.White,
+                                        border = BorderStroke(1.2.dp, primary.copy(alpha = 0.28f)),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             Box(
                                                 modifier = Modifier.graphicsLayer {
@@ -378,13 +400,13 @@ fun HomeServerOnboardingModal(
                                                 },
                                             ) {
                                                 CountryIllustrationBadge(
-                                                    countryCode = selectedCountry.countryCode,
-                                                    size = 38.dp,
+                                                    countryCode = selectedCode,
+                                                    size = 40.dp,
                                                 )
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = selectedCountry.countryName,
+                                                    text = selectedDisplayName,
                                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
@@ -392,7 +414,7 @@ fun HomeServerOnboardingModal(
                                                 )
                                                 Text(
                                                     text = if (selectedCode.equals(defaultLocalCode, ignoreCase = true) && isMandatory) {
-                                                        "Local country selected"
+                                                        "Your local country (selected by default)"
                                                     } else {
                                                         "Selected home server"
                                                     },
@@ -411,25 +433,37 @@ fun HomeServerOnboardingModal(
                             }
                         }
 
-                        items(countries, key = { it.countryCode }) { country ->
-                            val isSelected = selectedCode.equals(country.countryCode, ignoreCase = true)
-                            val isDefaultLocal = country.countryCode.equals(defaultLocalCode, ignoreCase = true)
-                            val memberCount = countryMemberCounts[country.countryCode.uppercase()] ?: 0
+                        item(key = "section_label") {
+                            Text(
+                                text = "AVAILABLE HOME SERVERS (${openServers.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 6.dp, top = 4.dp),
+                            )
+                        }
+
+                        items(openServers, key = { it.first }) { (code, name) ->
+                            val isSelected = selectedCode.equals(code, ignoreCase = true)
+                            val isDefaultLocal = code.equals(defaultLocalCode, ignoreCase = true)
+                            val memberCount = countryMemberCounts[code.uppercase()] ?: 0
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (isSelected) smile.blueSoft else smile.cardSurface,
                                 border = BorderStroke(
-                                    width = if (isSelected) 1.8.dp else 1.dp,
+                                    width = if (isSelected) 1.6.dp else 0.9.dp,
                                     color = if (isSelected) primary else smile.divider,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
                                     .clickable {
-                                        selectedCode = country.countryCode
+                                        selectedCode = code
                                         errorMsg = null
                                     }
-                                    .testTag("home_server_option_${country.countryCode.lowercase()}"),
+                                    .testTag("home_server_option_${code.lowercase()}"),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -449,8 +483,8 @@ fun HomeServerOnboardingModal(
                                         },
                                     ) {
                                         CountryIllustrationBadge(
-                                            countryCode = country.countryCode,
-                                            size = 44.dp,
+                                            countryCode = code,
+                                            size = 42.dp,
                                         )
                                     }
                                     Column(
@@ -462,7 +496,7 @@ fun HomeServerOnboardingModal(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             Text(
-                                                text = country.countryName,
+                                                text = name,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -650,7 +684,7 @@ fun HomeServerOnboardingModal(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Stay in ${selectedCountry.countryName}",
+                                    text = "Stay in $selectedDisplayName",
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false,
@@ -682,11 +716,11 @@ fun HomeServerOnboardingModal(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CountryIllustrationBadge(
-                            countryCode = selectedCountry.countryCode,
+                            countryCode = selectedCode,
                             size = 76.dp,
                         )
                         Text(
-                            text = selectedCountry.countryName,
+                            text = selectedDisplayName,
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
@@ -744,12 +778,12 @@ fun HomeServerOnboardingModal(
                             modifier = Modifier.size(230.dp),
                         )
                         Text(
-                            text = "You are in ${selectedCountry.countryName}",
+                            text = "You are in $selectedDisplayName",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
-                        CountryIllustrationBadge(countryCode = selectedCountry.countryCode, size = 48.dp)
+                        CountryIllustrationBadge(countryCode = selectedCode, size = 48.dp)
                     }
                 }
             }
@@ -848,6 +882,80 @@ fun HomeServerOnboardingModal(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Calm, medium-sized animated globe with orbiting illustrated country flags (Egypt, Germany, Russia, France, Italy).
+ */
+@Composable
+private fun AnimatedCountriesCluster(
+    modifier: Modifier = Modifier,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val transition = rememberInfiniteTransition(label = "countries_orbit")
+    val angleDeg by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "orbit_angle",
+    )
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                if (smile.isNight) Color(0xFF163156) else Color(0xFFE0F0FF),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = minOf(w, h) * 0.42f
+            drawCircle(
+                brush = Brush.linearGradient(listOf(primary.copy(alpha = 0.25f), Color(0xFF38BDF8).copy(alpha = 0.35f))),
+                radius = r,
+                center = androidx.compose.ui.geometry.Offset(cx, cy),
+            )
+            drawCircle(
+                color = primary.copy(alpha = 0.45f),
+                radius = r,
+                center = androidx.compose.ui.geometry.Offset(cx, cy),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f),
+            )
+            // Latitude & gently shifting longitude ring
+            drawLine(
+                color = primary.copy(alpha = 0.32f),
+                start = androidx.compose.ui.geometry.Offset(cx - r, cy),
+                end = androidx.compose.ui.geometry.Offset(cx + r, cy),
+                strokeWidth = 2f,
+            )
+            val phase = kotlin.math.cos(Math.toRadians(angleDeg.toDouble())).toFloat()
+            val meridianW = (kotlin.math.abs(phase) * r * 1.4f).coerceAtLeast(6f)
+            drawOval(
+                color = primary.copy(alpha = 0.40f),
+                topLeft = androidx.compose.ui.geometry.Offset(cx - meridianW / 2f, cy - r),
+                size = androidx.compose.ui.geometry.Size(meridianW, r * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+            )
+        }
+        FEATURED_COMING_SOON.forEachIndexed { idx, (code, _) ->
+            val rad = Math.toRadians((angleDeg + idx * 72f).toDouble())
+            val dx = (kotlin.math.cos(rad) * 34.0).toFloat()
+            val dy = (kotlin.math.sin(rad) * 34.0).toFloat()
+            CountryIllustrationBadge(
+                countryCode = code,
+                size = 20.dp,
+                modifier = Modifier.offset(x = dx.dp, y = dy.dp),
+            )
         }
     }
 }

@@ -132,6 +132,7 @@ import com.example.ui.components.ArenaStatusThoughtBubble
 import com.example.ui.components.ArenaWallpaperStoreModal
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.serverCountryName
 import com.example.ui.components.MemberCountBadge
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
@@ -696,10 +697,9 @@ fun ChatArenaScreen(
                         0 -> {
                             // Redesigned Illustrated Regional Country Lounge Card (zero truncation)
                             item(key = "regional_lounge_card") {
-                                val currentCountry = remember(activeLoungeCountryCode) {
-                                    SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
-                                }
-                                val memberCount = countryMemberCounts[currentCountry.countryCode.uppercase()] ?: 0
+                                val currentCountryCode = activeLoungeCountryCode.ifBlank { "BD" }.uppercase()
+                                val currentCountryName = remember(currentCountryCode) { serverCountryName(currentCountryCode) }
+                                val memberCount = countryMemberCounts[currentCountryCode] ?: 0
                                 Surface(
                                     shape = RoundedCornerShape(22.dp),
                                     color = smile.cardSurface,
@@ -757,11 +757,11 @@ fun ChatArenaScreen(
                                                         modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
                                                     ) {
                                                         CountryIllustrationBadge(
-                                                            countryCode = currentCountry.countryCode,
+                                                            countryCode = currentCountryCode,
                                                             size = 18.dp,
                                                         )
                                                         Text(
-                                                            text = "${currentCountry.countryCode} • $memberCount member${if (memberCount == 1) "" else "s"}",
+                                                            text = "$currentCountryCode • $memberCount member${if (memberCount == 1) "" else "s"}",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                             color = Color.White,
                                                             maxLines = 1,
@@ -798,10 +798,10 @@ fun ChatArenaScreen(
                                                 verticalAlignment = Alignment.Bottom,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
-                                                val cleanLoungeTitle = remember(activeLoungeTitle, currentCountry.countryName) {
-                                                    stripLeadingFlagEmoji(activeLoungeTitle).ifBlank { "${currentCountry.countryName} Lounge" }
+                                                val cleanLoungeTitle = remember(activeLoungeTitle, currentCountryName) {
+                                                    stripLeadingFlagEmoji(activeLoungeTitle).ifBlank { "$currentCountryName Lounge" }
                                                 }
-                                                val cycleLines = remember(loungeRecentMessages, globalRoom?.lastMessageText, globalRoom?.lastMessageSenderName, currentCountry.countryName) {
+                                                val cycleLines = remember(loungeRecentMessages, globalRoom?.lastMessageText, globalRoom?.lastMessageSenderName, currentCountryName) {
                                                     val fromMsgs = loungeRecentMessages
                                                         .filter { !it.deletedForEveryone && it.text.isNotBlank() }
                                                         .takeLast(8)
@@ -817,11 +817,11 @@ fun ChatArenaScreen(
                                                         )
                                                         !globalRoom?.lastMessageText.isNullOrBlank() -> listOf(
                                                             "${globalRoom?.lastMessageSenderName?.ifBlank { "Member" } ?: "Member"}: ${globalRoom?.lastMessageText.orEmpty().trim()}",
-                                                            "Peaceful community lounge in ${currentCountry.countryName}",
+                                                            "Peaceful community lounge in $currentCountryName",
                                                             "Say salam & support fellow sleepers tonight",
                                                         )
                                                         else -> listOf(
-                                                            "Peaceful community lounge in ${currentCountry.countryName}",
+                                                            "Peaceful community lounge in $currentCountryName",
                                                             "Share calm sleep routines, dhikr & encouragement",
                                                         )
                                                     }
@@ -2222,6 +2222,13 @@ private fun AddArenaContactDialog(
 
     BackHandler(enabled = true) { onDismiss() }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
@@ -2572,6 +2579,7 @@ private fun AddArenaContactDialog(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -2618,16 +2626,23 @@ private fun ArenaPeerProfileDialog(
         }
     }
     val serverCode = remember(peer.homeServerCode, peer.countryCode) {
-        peer.homeServerCode.ifBlank { peer.countryCode }
+        peer.homeServerCode.ifBlank { peer.countryCode }.uppercase()
     }
-    val countryInfo = remember(serverCode) {
-        serverCode.takeIf { it.isNotBlank() }?.let { SubscriptionPricingHelper.pricingFor(it) }
+    val serverCountryLabel = remember(serverCode) {
+        serverCode.takeIf { it.isNotBlank() }?.let { serverCountryName(it) }
     }
     var visible by remember(peer.userId) { mutableStateOf(false) }
     LaunchedEffect(peer.userId) { visible = true }
 
     BackHandler(enabled = true) { onDismiss() }
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
@@ -2716,7 +2731,7 @@ private fun ArenaPeerProfileDialog(
                             }
 
                             // Subtle country pill top-left
-                            if (countryInfo != null) {
+                            if (serverCountryLabel != null) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = Color.Black.copy(alpha = 0.42f),
@@ -2731,11 +2746,11 @@ private fun ArenaPeerProfileDialog(
                                         modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
                                     ) {
                                         CountryIllustrationBadge(
-                                            countryCode = countryInfo.countryCode,
+                                            countryCode = serverCode,
                                             size = 18.dp,
                                         )
                                         Text(
-                                            text = "Server: ${countryInfo.countryName}",
+                                            text = "Server: $serverCountryLabel",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = Color.White,
                                             maxLines = 1,
@@ -3156,6 +3171,7 @@ private fun ArenaPeerProfileDialog(
                 }
             }
         }
+    }
     }
 
     if (showReportDialog) {

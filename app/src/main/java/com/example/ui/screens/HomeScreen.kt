@@ -122,6 +122,7 @@ import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.CachedLogoImage
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.serverCountryName
 import com.example.ui.components.MemberCountBadge
 import com.example.ui.components.OneShotGifPlayer
 import com.example.ui.components.PillSearchBar
@@ -1399,9 +1400,9 @@ fun HomeScreen(
         }
 
         if (showServerInfoSheet) {
-            val code = preferences.homeServerCode.ifBlank { "BD" }
-            val info = remember(code) { SubscriptionPricingHelper.pricingFor(code) }
-            val members = countryMemberCounts[code.uppercase()] ?: 0
+            val code = preferences.homeServerCode.ifBlank { "BD" }.uppercase()
+            val serverName = remember(code) { serverCountryName(code) }
+            val members = countryMemberCounts[code] ?: 0
             val adsWatched = preferences.homeServerSwitchAdsWatched.coerceIn(0, 3)
             val weeklySwitchesUsed = remember(preferences.homeServerSwitchTimestampsJson) {
                 val weekAgo = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
@@ -1426,7 +1427,7 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     CountryIllustrationBadge(
-                        countryCode = info.countryCode,
+                        countryCode = code,
                         size = 64.dp,
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1436,7 +1437,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = info.countryName,
+                            text = serverName,
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )

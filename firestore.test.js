@@ -1056,6 +1056,73 @@ test("verified offline DM auto-reply and server switching quota fields", async (
   );
 });
 
+test("admin can list suspended arena_profiles, revive user, and restore arena_directory while non-admins cannot", async () => {
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 5000);
+  const nowMs = Date.now() - 3000;
+
+  await assertSucceeds(
+    bob.collection("arena_profiles").doc("bob-1").set({
+      handle: "bob_revive",
+      displayName: "Bob",
+      phoneNumber: "+8801700000009",
+      phoneNormalized: "8801700000009",
+      birthDate: "1998-03-03",
+      isPro: false,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      bubbleTintId: "sky",
+      homeServerCode: "BD",
+      countryCode: "BD",
+      lastSeenMs: nowMs,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Admin suspends Bob
+  await assertSucceeds(
+    admin.collection("arena_profiles").doc("bob-1").update({
+      suspended: true,
+      suspendReason: "Test suspension",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Admin can query suspended profiles; non-admin Alice cannot list arena_profiles
+  await assertSucceeds(admin.collection("arena_profiles").where("suspended", "==", true).get());
+  await assertFails(alice.collection("arena_profiles").get());
+
+  // Admin revives Bob (clears suspended & restores directory entry)
+  await assertSucceeds(
+    admin.collection("arena_profiles").doc("bob-1").update({
+      suspended: false,
+      suspendReason: "",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    admin.collection("arena_directory").doc("bob-1").set({
+      handle: "bob_revive",
+      displayName: "Bob",
+      countryCode: "BD",
+      homeServerCode: "BD",
+      homeServerJoinedAtMs: nowMs,
+      isPro: false,
+      lastSeenMs: nowMs,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
 
 
 

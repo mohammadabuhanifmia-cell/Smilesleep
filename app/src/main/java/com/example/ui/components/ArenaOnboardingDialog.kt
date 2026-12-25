@@ -5,10 +5,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,12 +24,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -212,47 +220,86 @@ fun ArenaProfileSetupDialog(
         }
     }
 
+    var sheetVisible by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { sheetVisible = true }
+
     Dialog(
         onDismissRequest = { if (!isMandatoryFirstSetup) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = smile.cardSurface,
-            border = BorderStroke(1.dp, smile.divider),
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-                .imePadding()
-                .testTag("arena_profile_setup_dialog"),
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            AnimatedVisibility(
+                visible = sheetVisible,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = tween(durationMillis = 280),
+                ) + fadeIn(tween(180)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(durationMillis = 220),
+                ) + fadeOut(tween(140)),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(0.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("arena_profile_setup_dialog"),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (existingProfile == null) "Join Chat Arena" else "Edit Arena Profile",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = "Set your @username, phone number, birth date, and photo.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (!isMandatoryFirstSetup) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .widthIn(max = 600.dp)
+                            .imePadding(),
+                    ) {
+                        // Sticky edge-to-edge top bar
+                        Surface(
+                            color = smile.cardSurface,
+                            border = BorderStroke(0.8.dp, smile.divider),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (existingProfile == null) "Join Chat Arena" else "Edit Arena Profile",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "Set your @username, phone number, birth date, and photo.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (!isMandatoryFirstSetup) {
+                                    IconButton(onClick = onDismiss) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
 
                 // Live Discord-Style Layered Preview + Photo Cropper Trigger
                 Column(
@@ -275,11 +322,9 @@ fun ArenaProfileSetupDialog(
                         badgeNote = "Live Profile Preview",
                     )
 
-                    val serverCode = existingProfile?.homeServerCode?.ifBlank { existingProfile.countryCode }.orEmpty()
+                    val serverCode = existingProfile?.homeServerCode?.ifBlank { existingProfile.countryCode }.orEmpty().uppercase()
                     if (serverCode.isNotBlank()) {
-                        val serverInfo = remember(serverCode) {
-                            com.example.util.SubscriptionPricingHelper.pricingFor(serverCode)
-                        }
+                        val serverName = remember(serverCode) { serverCountryName(serverCode) }
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = smile.blueSoft,
@@ -291,9 +336,9 @@ fun ArenaProfileSetupDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                CountryIllustrationBadge(countryCode = serverInfo.countryCode, size = 20.dp)
+                                CountryIllustrationBadge(countryCode = serverCode, size = 20.dp)
                                 Text(
-                                    text = "Home Server: ${serverInfo.countryName}",
+                                    text = "Home Server: $serverName",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = primary,
                                     maxLines = 1,
@@ -840,6 +885,9 @@ fun ArenaProfileSetupDialog(
                             maxLines = 1,
                             softWrap = false,
                         )
+                    }
+                }
+                        }
                     }
                 }
             }

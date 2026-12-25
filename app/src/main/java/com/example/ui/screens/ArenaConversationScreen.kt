@@ -192,6 +192,7 @@ import com.example.ui.components.ArenaVoiceNoteBubble
 import com.example.ui.components.ArenaWallpaperStoreModal
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.serverCountryName
 import com.example.ui.components.ForwardMessageModal
 import com.example.ui.components.FriendDuelInviteConfirmDialog
 import com.example.ui.components.ShimmerSkeletonBox
@@ -391,9 +392,10 @@ fun ArenaConversationScreen(
         else peerProfile?.userId ?: chatId.removePrefix("dm_").split("_").firstOrNull { it.isNotBlank() && it != myUid }
     }
     val isPeerBlocked = dmPeerUid != null && dmPeerUid in blockedUids
-    val loungeCountryInfo = remember(activeLoungeCountryCode) {
-        SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
+    val loungeCode = remember(activeLoungeCountryCode) {
+        activeLoungeCountryCode.ifBlank { "BD" }.uppercase()
     }
+    val loungeCountryName = remember(loungeCode) { serverCountryName(loungeCode) }
     val loungeMembers = remember(arenaDirectory, activeLoungeCountryCode) {
         arenaDirectory.filter {
             it.homeServerCode.ifBlank { it.countryCode }.equals(activeLoungeCountryCode, ignoreCase = true)
@@ -554,7 +556,7 @@ fun ArenaConversationScreen(
                 ) {
                     if (isGlobal) {
                         CountryIllustrationBadge(
-                            countryCode = loungeCountryInfo.countryCode,
+                            countryCode = loungeCode,
                             size = 42.dp,
                         )
                     } else if (isEventChat) {
@@ -662,7 +664,7 @@ fun ArenaConversationScreen(
                                 Text(
                                     text = when {
                                         isRoboChat -> RoboModerator.ROBO_NAME
-                                        isGlobal -> stripLeadingFlagEmoji(roomTitle).ifBlank { "${loungeCountryInfo.countryName} Lounge" }
+                                        isGlobal -> stripLeadingFlagEmoji(roomTitle).ifBlank { "$loungeCountryName Lounge" }
                                         else -> roomTitle
                                     },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -2189,12 +2191,12 @@ fun ArenaConversationScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     CountryIllustrationBadge(
-                        countryCode = loungeCountryInfo.countryCode,
+                        countryCode = loungeCode,
                         size = 54.dp,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${loungeCountryInfo.countryName} Lounge",
+                            text = "$loungeCountryName Lounge",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         )
                         Text(
@@ -2243,14 +2245,14 @@ fun ArenaConversationScreen(
                 ) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "Members in ${loungeCountryInfo.countryName} (${loungeMembers.size})",
+                        text = "Members in $loungeCountryName (${loungeMembers.size})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
                 }
 
                 if (loungeMembers.isEmpty()) {
                     Text(
-                        text = "Be the first member to say salam in ${loungeCountryInfo.countryName} Lounge!",
+                        text = "Be the first member to say salam in $loungeCountryName Lounge!",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -2360,7 +2362,9 @@ private fun ArenaMessageBubble(
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
     val swipeTriggerPx = 110f
     val isSticker = !message.deletedForEveryone && message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()
+    val isAutoReplyMsg = !message.deletedForEveryone && message.isAutoReply
     val isPureImage = !message.deletedForEveryone &&
+        !isAutoReplyMsg &&
         message.messageType == "IMAGE" &&
         message.text.isBlank() &&
         message.replyToText.isNullOrBlank() &&
@@ -2426,11 +2430,16 @@ private fun ArenaMessageBubble(
                 shape = if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape,
                 color = when {
                     isSticker || isPureImage -> Color.Transparent
+                    isAutoReplyMsg -> if (smile.isNight) Color(0xFF152742) else Color(0xFFF0F7FF)
                     isOwn -> ownBubbleBg
                     else -> peerBubbleBg
                 },
-                border = if (isSticker || isPureImage) null else BorderStroke(0.6.dp, smile.divider),
-                shadowElevation = if (isSticker || isPureImage) 0.dp else 1.dp,
+                border = when {
+                    isSticker || isPureImage -> null
+                    isAutoReplyMsg -> BorderStroke(1.2.dp, primary.copy(alpha = 0.42f))
+                    else -> BorderStroke(0.6.dp, smile.divider)
+                },
+                shadowElevation = if (isSticker || isPureImage) 0.dp else if (isAutoReplyMsg) 2.dp else 1.dp,
                 modifier = Modifier
                     .widthIn(min = 96.dp, max = 305.dp)
                     .clip(if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape)
@@ -2445,7 +2454,50 @@ private fun ArenaMessageBubble(
                     vertical = if (isSticker || isPureImage) 0.dp else 8.dp,
                 ),
             ) {
-                if (!isOwn && showSenderHeader) {
+                if (isAutoReplyMsg) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = primary.copy(alpha = 0.14f),
+                            border = BorderStroke(0.8.dp, primary.copy(alpha = 0.30f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "Auto-Reply",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.3.sp,
+                                    ),
+                                    color = primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Away message",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (!isOwn && showSenderHeader) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -2625,6 +2677,14 @@ private fun ArenaMessageBubble(
                     val decodedBitmap = remember(message.id, message.mediaBase64) {
                         decodeArenaBase64Bitmap(message.mediaBase64)
                     }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
+                        border = if (isAutoReplyMsg) {
+                            BorderStroke(1.5.dp, primary.copy(alpha = 0.48f))
+                        } else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2681,12 +2741,21 @@ private fun ArenaMessageBubble(
                             }
                         }
                     }
+                    }
                     if (message.text.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(7.dp))
                         Text(
                             text = formatArenaMarkdownText(message.text, primary),
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                             color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (isAutoReplyMsg) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Sent automatically while away",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         )
                     }
                 } else if (message.messageType == "FILE") {
@@ -2904,7 +2973,7 @@ private fun UnknownContactTrustCard(
     val primary = MaterialTheme.colorScheme.primary
     val countryName = remember(peerProfile.countryCode, peerProfile.homeServerCode) {
         val code = peerProfile.homeServerCode.ifBlank { peerProfile.countryCode }
-        if (code.isNotBlank()) SubscriptionPricingHelper.pricingFor(code).countryName else "Global"
+        if (code.isNotBlank()) serverCountryName(code) else "Global"
     }
     val joinedLabel = remember(peerProfile.createdAt) {
         if (peerProfile.createdAt > 0L) {

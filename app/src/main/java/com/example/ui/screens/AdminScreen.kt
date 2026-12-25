@@ -114,6 +114,7 @@ import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
 import com.example.data.ArenaSafetyReport
+import com.example.data.ArenaUserProfile
 import com.example.data.BugReport
 import com.example.data.CloudExploreTrack
 import com.example.data.CreditTopUpOrder
@@ -179,6 +180,8 @@ fun AdminScreen(
     onDeleteBugReport: (BugReport) -> Unit = {},
     onDismissSafetyReport: (ArenaSafetyReport) -> Unit = {},
     onSuspendReportedUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit = { _, _, _, _ -> },
+    suspendedProfiles: List<ArenaUserProfile> = emptyList(),
+    onReviveSuspendedUser: (targetUid: String, targetName: String) -> Unit = { _, _ -> },
     onApproveUnblockRequest: (ArenaSafetyReport) -> Unit = {},
     onApproveCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeclineCreditOrder: (CreditTopUpOrder) -> Unit = {},
@@ -580,8 +583,10 @@ fun AdminScreen(
 
                     8 -> AdminSafetyReportsSection(
                         reports = allSafetyReports,
+                        suspendedProfiles = suspendedProfiles,
                         onDismissReport = onDismissSafetyReport,
                         onSuspendUser = onSuspendReportedUser,
+                        onReviveUser = onReviveSuspendedUser,
                         onApproveUnblockRequest = onApproveUnblockRequest,
                     )
 
@@ -3837,8 +3842,10 @@ private fun AdminHomeBannersSection(
 @Composable
 private fun AdminSafetyReportsSection(
     reports: List<ArenaSafetyReport>,
+    suspendedProfiles: List<ArenaUserProfile> = emptyList(),
     onDismissReport: (ArenaSafetyReport) -> Unit,
     onSuspendUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit,
+    onReviveUser: (targetUid: String, targetName: String) -> Unit = { _, _ -> },
     onApproveUnblockRequest: (ArenaSafetyReport) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
@@ -3851,6 +3858,92 @@ private fun AdminSafetyReportsSection(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (suspendedProfiles.isNotEmpty()) {
+            item(key = "suspended_header") {
+                Column {
+                    Text(
+                        text = "Suspended Accounts (${suspendedProfiles.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFDC2626),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Revive a suspended member to cancel their suspension and restore them to Chat Arena immediately.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(suspendedProfiles, key = { "susp_${it.userId}" }) { user ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_suspended_user_${user.userId}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = user.displayName.ifBlank { "@${user.handle}" },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "@${user.handle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFDC2626).copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = "SUSPENDED",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFDC2626),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        if (user.suspendReason.isNotBlank()) {
+                            Text(
+                                text = "Reason: ${user.suspendReason}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(
+                            onClick = { onReviveUser(user.userId, user.displayName.ifBlank { "@${user.handle}" }) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = smile.successIcon),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("admin_revive_user_${user.userId}"),
+                        ) {
+                            Text(
+                                text = "Revive & Restore Account",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Column {
                 Text(

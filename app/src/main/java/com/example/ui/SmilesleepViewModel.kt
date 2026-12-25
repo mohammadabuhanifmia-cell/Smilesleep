@@ -423,6 +423,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaAnnouncementsListenerJob: Job? = null
     private var arenaBlockedListenerJob: Job? = null
     private var arenaReportsListenerJob: Job? = null
+    private var suspendedProfilesListenerJob: Job? = null
     private var arenaWallpapersListenerJob: Job? = null
     private var adminSecurityListenerJob: Job? = null
     private var userSurveysListenerJob: Job? = null
@@ -514,6 +515,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _arenaSafetyReports = MutableStateFlow<List<ArenaSafetyReport>>(emptyList())
     val arenaSafetyReports: StateFlow<List<ArenaSafetyReport>> = _arenaSafetyReports.asStateFlow()
 
+    private val _suspendedProfiles = MutableStateFlow<List<ArenaUserProfile>>(emptyList())
+    val suspendedProfiles: StateFlow<List<ArenaUserProfile>> = _suspendedProfiles.asStateFlow()
+
     private val _followCountsByUid = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
     val followCountsByUid: StateFlow<Map<String, Pair<Int, Int>>> = _followCountsByUid.asStateFlow()
 
@@ -556,8 +560,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     val countryMemberCounts: StateFlow<Map<String, Int>> = _arenaDirectory
         .map { list ->
-            list.filter { it.countryCode.isNotBlank() }
-                .groupingBy { it.countryCode.uppercase() }
+            list.mapNotNull { member ->
+                val code = member.homeServerCode.ifBlank { member.countryCode }.trim().uppercase()
+                code.takeIf { it.isNotBlank() }
+            }
+                .groupingBy { it }
                 .eachCount()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -2137,6 +2144,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaAnnouncementsListenerJob?.cancel()
         arenaBlockedListenerJob?.cancel()
         arenaReportsListenerJob?.cancel()
+        suspendedProfilesListenerJob?.cancel()
         arenaWallpapersListenerJob?.cancel()
         adminSecurityListenerJob?.cancel()
         userSurveysListenerJob?.cancel()
@@ -2185,6 +2193,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaAnnouncementsListenerJob = null
         arenaBlockedListenerJob = null
         arenaReportsListenerJob = null
+        suspendedProfilesListenerJob = null
         arenaWallpapersListenerJob = null
         adminSecurityListenerJob = null
         userSurveysListenerJob = null
@@ -2219,6 +2228,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaAnnouncements.value = emptyMap()
         _arenaBlockedUsers.value = emptyMap()
         _arenaSafetyReports.value = emptyList()
+        _suspendedProfiles.value = emptyList()
         _followCountsByUid.value = emptyMap()
         peerProfilesInFlight.clear()
         peerProfilesAttempted.clear()
@@ -4738,6 +4748,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun adminReviveArenaUser(targetUid: String, targetName: String) {
+        if (targetUid.isBlank()) return
+        viewModelScope.launch {
+            repo.cloudArena.unsuspendAndUnblockArenaUser(targetUid)
+                .onSuccess {
+                    _suspendedProfiles.value = _suspendedProfiles.value.filterNot { it.userId == targetUid }
+                    showMessage("Account revived: $targetName is active again!")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Could not revive account.")
+                }
+        }
+    }
+
     private suspend fun appendRoboPrivateBroadcast(
         text: String,
         mediaUrl: String? = null,
@@ -5589,6 +5613,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaReportsListenerJob = viewModelScope.launch {
             repo.observeArenaSafetyReports().collect { res ->
                 res.onSuccess { _arenaSafetyReports.value = it }
+            }
+        }
+        suspendedProfilesListenerJob?.cancel()
+        suspendedProfilesListenerJob = viewModelScope.launch {
+            repo.cloudArena.observeSuspendedProfiles().collect { res ->
+                res.onSuccess { _suspendedProfiles.value = it }
             }
         }
         userSurveysListenerJob?.cancel()

@@ -710,7 +710,7 @@ service cloud.firestore {
 
     match /arena_profiles/{userId} {
       allow get: if isSignedIn();
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidArenaProfile(incoming())
@@ -871,7 +871,7 @@ service cloud.firestore {
     // Safe Public Arena Member Directory (NO phone numbers or birthDates exposed!)
     match /arena_directory/{userId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isOwner(userId)
+      allow create, update: if (isOwner(userId) || isAdmin())
         && isValidId(userId)
         && isValidArenaDirectory(incoming())
         && incoming().updatedAt <= request.time;

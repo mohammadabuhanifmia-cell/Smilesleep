@@ -113,6 +113,7 @@ import com.example.update.AppUpdateInstaller
 import com.example.update.AppUpdateNotificationHelper
 import com.example.update.UpdateDownloadState
 import com.example.update.VersionHelper
+import com.example.ui.screens.ActiveSleepModeOverlay
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AppIconScreen
@@ -130,6 +131,7 @@ import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkyLanternsScreen
 import com.example.ui.screens.SleepAnalyticsScreen
+import com.example.ui.screens.SleepModeScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
@@ -447,6 +449,7 @@ private fun SmilesleepMainApp(
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
     var showSleepAnalytics by remember { mutableStateOf(false) }
+    var showSleepMode by remember { mutableStateOf(false) }
     var showSkyLanterns by remember { mutableStateOf(false) }
     var showAppIcons by remember { mutableStateOf(false) }
     var activeAppIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
@@ -841,6 +844,7 @@ private fun SmilesleepMainApp(
                                 permissions = permissions,
                                 weather = localWeather,
                                 onOpenSkyLanterns = { showSkyLanterns = true },
+                                onOpenSleepMode = { showSleepMode = true },
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 alarms = alarms,
@@ -1074,6 +1078,23 @@ private fun SmilesleepMainApp(
                                 arenaModUnblockRequested = prefs.arenaModUnblockRequested,
                                 onRequestUnblock = { vm.requestArenaUnblock() },
                                 onOpenAiAssistant = { showAiAssistant = true },
+                                onSendMedia = { type, b64, name, mime, size, caption, reply ->
+                                    vm.sendArenaMediaMessage(
+                                        messageType = type,
+                                        mediaBase64 = b64,
+                                        mediaName = name,
+                                        mediaMime = mime,
+                                        mediaSizeBytes = size,
+                                        caption = caption,
+                                        replyTo = reply,
+                                    )
+                                },
+                                onClearRoboChat = vm::clearRoboPrivateChat,
+                                onNavigateToUpdate = {
+                                    vm.closeActiveArenaChat()
+                                    currentTab = AppDestination.SETTINGS
+                                    vm.openAppUpdateModal()
+                                },
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -1238,6 +1259,8 @@ private fun SmilesleepMainApp(
                                     }
                                 },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
+                                onAddOrUpdatePreSleepTask = vm::addOrUpdatePreSleepTask,
+                                onDeletePreSleepTask = vm::deletePreSleepTask,
                             )
                         }
                         }
@@ -1596,6 +1619,8 @@ private fun SmilesleepMainApp(
                 weather = localWeather,
                 weatherLoading = weatherLoading,
                 hasLocationPermission = hasWeatherLocationPerm,
+                homeWeatherAnimationEnabled = prefs.homeWeatherAnimationEnabled,
+                onToggleHomeWeatherAnimation = vm::setHomeWeatherAnimationEnabled,
                 onRequestLocationPermission = {
                     weatherLocationLauncher.launch(
                         arrayOf(
@@ -1606,6 +1631,7 @@ private fun SmilesleepMainApp(
                 },
                 onRefreshWeather = { triggerWeatherRefresh(force = true) },
                 onSelectTheme = vm::setThemeMode,
+                onOpenSleepMode = { showSleepMode = true },
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenSleepAnalytics = { showSleepAnalytics = true },
                 onOpenSkyLanterns = { showSkyLanterns = true },
@@ -1618,6 +1644,38 @@ private fun SmilesleepMainApp(
                 onOpenCredits = { showCredits = true },
                 onDismiss = { showRightNavDrawer = false },
             )
+
+            // Guided Sleep Mode Setup Overlay
+            AnimatedVisibility(
+                visible = showSleepMode && !prefs.sleepModeActive,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SleepModeScreen(
+                    preferences = prefs,
+                    exploreTracks = exploreState.tracks,
+                    libraryTracks = tracks,
+                    availableRingtones = ringtones,
+                    hasForceClosePin = prefs.alarmForceClosePinHash.isNotBlank() && prefs.alarmForceClosePinSalt.isNotBlank(),
+                    onSaveAlarmWithChallenge = vm::saveAlarmWithChallenge,
+                    onOpenSettingsRoutine = {
+                        showSleepMode = false
+                        currentTab = AppDestination.SETTINGS
+                    },
+                    onStartSleepSession = { sleepType, targetMinutes, alarmId, selectedTrack, selectedAmbientLevels, wakeNote ->
+                        vm.startSleepModeSession(
+                            sleepType = sleepType,
+                            targetMinutes = targetMinutes,
+                            alarmId = alarmId,
+                            selectedTrack = selectedTrack,
+                            selectedAmbientLevels = selectedAmbientLevels,
+                            wakeNote = wakeNote,
+                        )
+                        showSleepMode = false
+                    },
+                    onDismiss = { showSleepMode = false },
+                )
+            }
 
             // Native Illustrated Sleep Analytics Overlay
             AnimatedVisibility(
@@ -1811,6 +1869,8 @@ private fun SmilesleepMainApp(
                 !showAdmin &&
                 !showCredits &&
                 !showBedsideClock &&
+                !showSleepMode &&
+                !prefs.sleepModeActive &&
                 activeReaderStory == null &&
                 !showTimerSheet &&
                 !showPermissionsSheet &&
@@ -1916,6 +1976,16 @@ private fun SmilesleepMainApp(
             CelebrationPopupDialog(
                 event = evt,
                 onDismiss = vm::dismissCelebration,
+            )
+        }
+
+        if (prefs.sleepModeActive) {
+            ActiveSleepModeOverlay(
+                preferences = prefs,
+                alarms = alarms,
+                playback = playback,
+                onTogglePlayPause = vm::togglePlayPause,
+                onWakeUp = { vm.finishSleepModeSession() },
             )
         }
 

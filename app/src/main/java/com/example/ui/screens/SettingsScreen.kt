@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -45,7 +47,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -76,20 +80,38 @@ import com.example.util.FormatUtils
 import com.example.util.PermissionStatusSummary
 import com.example.util.PrayerTimeCalculator
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.AppColorPalette
 import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.PRO_MONTHLY_AI_CREDITS
+import com.example.data.PreSleepTask
+import com.example.data.PreSleepTaskCodec
 import com.example.data.UserEntitlement
 import com.example.util.AppIconManager
 import com.example.util.AppIconOption
@@ -99,6 +121,11 @@ import com.example.update.VersionHelper
 import com.example.widget.PrayerAdhanWidgetProvider
 import com.example.widget.SmilesleepQuickWidgetProvider
 import com.example.widget.WidgetSyncHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -139,12 +166,19 @@ fun SettingsScreen(
     updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onOpenNavDrawer: (() -> Unit)? = null,
+    onAddOrUpdatePreSleepTask: (PreSleepTask) -> Unit = {},
+    onDeletePreSleepTask: (String) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val context = LocalContext.current
     var showClearConfirm by remember { mutableStateOf(false) }
     var versionTapCount by remember { mutableIntStateOf(0) }
+    var editingPreSleepTask by remember { mutableStateOf<PreSleepTask?>(null) }
+    var showPreSleepEditor by remember { mutableStateOf(false) }
     val nextFajr = remember { PrayerTimeCalculator.computeNextFajr() }
+    val preSleepTasks = remember(preferences.preSleepTasksJson) {
+        PreSleepTaskCodec.parse(preferences.preSleepTasksJson)
+    }
 
     Box(
         modifier = Modifier
@@ -351,6 +385,69 @@ fun SettingsScreen(
                                     softWrap = false,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Personal Details & Pre-Sleep Routine Checklist
+            item {
+                SettingsSectionCard(title = "Personal Details & Pre-Sleep Routine") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Add custom wind-down steps to check off inside Sleep Mode (starts blank until you add your routine).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (preSleepTasks.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = smile.mutedPill.copy(alpha = 0.65f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SelfImprovement,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = "No pre-sleep tasks added yet.",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            preSleepTasks.forEach { task ->
+                                PreSleepRoutineTaskRow(
+                                    task = task,
+                                    onEdit = {
+                                        editingPreSleepTask = task
+                                        showPreSleepEditor = true
+                                    },
+                                    onDelete = { onDeletePreSleepTask(task.id) },
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                editingPreSleepTask = null
+                                showPreSleepEditor = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_add_presleep_task_button"),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Pre-Sleep Task", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1312,6 +1409,21 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showPreSleepEditor) {
+        PreSleepTaskEditorDialog(
+            initial = editingPreSleepTask,
+            onSave = { task ->
+                onAddOrUpdatePreSleepTask(task)
+                showPreSleepEditor = false
+                editingPreSleepTask = null
+            },
+            onDismiss = {
+                showPreSleepEditor = false
+                editingPreSleepTask = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -1514,4 +1626,326 @@ private fun WidgetPinRow(
         }
     }
 }
+
+@Composable
+private fun PreSleepRoutineTaskRow(
+    task: PreSleepTask,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val importanceTint = when (task.importance) {
+        "Essential" -> Color(0xFFDC2626)
+        "High" -> smile.amberIcon
+        "Low" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> primary
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = smile.mutedPill.copy(alpha = 0.55f),
+        border = BorderStroke(0.8.dp, smile.divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PreSleepTaskCoverThumb(source = task.coverImageSource)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = importanceTint.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = task.importance,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = importanceTint,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                val meta = buildList {
+                    if (task.timeTakenText.isNotBlank()) add(task.timeTakenText)
+                    if (task.scheduledTimeText.isNotBlank()) add(task.scheduledTimeText)
+                }.joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (task.description.isNotBlank()) {
+                    Text(
+                        text = task.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit task", tint = primary)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete task", tint = smile.coralIcon)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreSleepTaskCoverThumb(source: String?) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val decodedBmp = remember(source) {
+        if (source?.startsWith("data:image/") == true) {
+            runCatching {
+                val b64 = source.substringAfter("base64,", "")
+                val raw = Base64.decode(b64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(raw, 0, raw.size)
+            }.getOrNull()
+        } else null
+    }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(smile.blueSoft),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            decodedBmp != null -> androidx.compose.foundation.Image(
+                bitmap = decodedBmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            source?.startsWith("https://") == true -> AsyncImage(
+                model = source,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> Icon(
+                imageVector = Icons.Rounded.SelfImprovement,
+                contentDescription = null,
+                tint = primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreSleepTaskEditorDialog(
+    initial: PreSleepTask?,
+    onSave: (PreSleepTask) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    var title by remember(initial) { mutableStateOf(initial?.title ?: "") }
+    var description by remember(initial) { mutableStateOf(initial?.description ?: "") }
+    var coverSource by remember(initial) { mutableStateOf(initial?.coverImageSource.orEmpty()) }
+    var timeTakenText by remember(initial) { mutableStateOf(initial?.timeTakenText ?: "10 min") }
+    var scheduledTime by remember(initial) { mutableStateOf(initial?.scheduledTimeText ?: "") }
+    var importance by remember(initial) { mutableStateOf(initial?.importance ?: "Normal") }
+    val importanceOptions = listOf("Essential", "High", "Normal", "Low")
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val compressed = compressCoverUriToDataUri(context, uri)
+                if (compressed != null) {
+                    coverSource = compressed
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = smile.cardSurface,
+        title = {
+            Text(
+                text = if (initial == null) "New Pre-Sleep Task" else "Edit Pre-Sleep Task",
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(80) },
+                    label = { Text("Task Name *") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(240) },
+                    label = { Text("Description (optional)") },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PreSleepTaskCoverThumb(source = coverSource.ifBlank { null })
+                    OutlinedTextField(
+                        value = if (coverSource.startsWith("data:image/")) "Uploaded image ready" else coverSource,
+                        onValueChange = { next ->
+                            if (!coverSource.startsWith("data:image/") || next.isBlank()) {
+                                coverSource = next.take(500)
+                            }
+                        },
+                        label = { Text("Cover URL or upload") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            imagePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = "Pick task photo", tint = primary)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = timeTakenText,
+                        onValueChange = { timeTakenText = it.take(30) },
+                        label = { Text("Duration (e.g. 10 min)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = scheduledTime,
+                        onValueChange = { scheduledTime = it.take(30) },
+                        label = { Text("Time (e.g. 9:30 PM)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.1f),
+                    )
+                }
+                Text(
+                    text = "Importance",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    importanceOptions.forEach { level ->
+                        val selected = importance == level
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) primary else smile.mutedPill,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { importance = level },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = level,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.trim().isNotEmpty(),
+                onClick = {
+                    onSave(
+                        PreSleepTask(
+                            id = initial?.id ?: UUID.randomUUID().toString(),
+                            title = title.trim(),
+                            description = description.trim(),
+                            coverImageSource = coverSource.trim(),
+                            timeTakenText = timeTakenText.trim(),
+                            scheduledTimeText = scheduledTime.trim(),
+                            importance = importance,
+                            createdAt = initial?.createdAt ?: System.currentTimeMillis(),
+                        ),
+                    )
+                },
+                shape = RoundedCornerShape(50),
+            ) {
+                Text("Save Task", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+private suspend fun compressCoverUriToDataUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val maxOrig = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        var sample = 1
+        while (maxOrig / sample > 400) sample *= 2
+        val raw = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return@runCatching null
+        val ratio = 192f / maxOf(raw.width, raw.height).coerceAtLeast(1)
+        val thumb = if (ratio < 1f) {
+            Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
+        } else raw
+        val baos = ByteArrayOutputStream()
+        thumb.compress(Bitmap.CompressFormat.JPEG, 76, baos)
+        "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
+}
+
 

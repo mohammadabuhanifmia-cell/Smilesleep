@@ -57,6 +57,8 @@ import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
 import com.example.data.LoopMode
+import com.example.data.PreSleepTask
+import com.example.data.PreSleepTaskCodec
 import com.example.data.XpHistoryEntry
 import com.example.data.eventChatIdFor
 import com.example.data.MONTH_MILLIS
@@ -813,11 +815,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                             if (tagKey !in prefs.roboNotifiedUpdateTags) {
                                 repo.preferencesStore.markRoboUpdateNotified(tagKey)
                                 appendRoboPrivateBroadcast(
-                                    RoboModerator.newUpdateAnnouncement(
+                                    text = RoboModerator.newUpdateAnnouncement(
                                         version = release.displayVersion(),
                                         title = release.effectiveTitle(),
                                         summary = release.effectiveDescription(),
                                     ),
+                                    mediaUrl = release.effectiveCoverImageUrl(),
+                                    actionRoute = "SETTINGS_UPDATE",
                                 )
                             }
                             if (release.forceUpdate || prefs.updateDismissedTag != tagKey) {
@@ -1275,6 +1279,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         alarm: AlarmEntity,
         challengeConfig: com.example.alarm.AlarmChallengeConfig,
         newForceClosePin: String?,
+        onSavedId: (Long) -> Unit = {},
     ) {
         viewModelScope.launch {
             if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
@@ -1310,6 +1315,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 showMessage("Alarm saved$missionNote")
             }
+            onSavedId(savedId)
         }
     }
 
@@ -2010,11 +2016,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         if (newest.id !in prefsSnap.roboNotifiedEventIds) {
                             repo.preferencesStore.markRoboEventNotified(newest.id)
                             appendRoboPrivateBroadcast(
-                                RoboModerator.newEventAnnouncement(
+                                text = RoboModerator.newEventAnnouncement(
                                     eventTitle = newest.title,
                                     rewardLabel = newest.rewardLabel,
                                     subtitle = newest.subtitle,
+                                    coverImageUrl = newest.coverImageUrl,
                                 ),
+                                mediaUrl = newest.coverImageUrl?.takeIf { it.startsWith("https://") },
+                                actionRoute = "ARENA_EVENTS",
                             )
                         }
                     }
@@ -4695,7 +4704,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun appendRoboPrivateBroadcast(text: String) {
+    private suspend fun appendRoboPrivateBroadcast(
+        text: String,
+        mediaUrl: String? = null,
+        actionRoute: String? = null,
+    ) {
         val prefs = repo.preferencesFlow.first()
         val existing = RoboModerator.parsePrivateMessages(prefs.roboPrivateMessagesJson).toMutableList()
         if (existing.isEmpty()) {
@@ -4709,6 +4722,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             chatId = RoboModerator.ROBO_CHAT_ID,
             text = text,
             createdAt = maxOf(System.currentTimeMillis(), (existing.maxOfOrNull { it.createdAt } ?: 0L) + 200L),
+            mediaUrl = mediaUrl,
+            actionRoute = actionRoute,
         )
         val updated = (existing + msg).takeLast(80)
         repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(updated))
@@ -4718,16 +4733,189 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun clearRoboPrivateChat() {
+        viewModelScope.launch {
+            val freshWelcome = RoboModerator.buildRoboMessage(
+                chatId = RoboModerator.ROBO_CHAT_ID,
+                text = RoboModerator.privateChannelWelcomeMessage(),
+                createdAt = System.currentTimeMillis(),
+            )
+            val freshList = listOf(freshWelcome)
+            repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(freshList))
+            _roomMessagesByChatId.value = _roomMessagesByChatId.value + (RoboModerator.ROBO_CHAT_ID to freshList)
+            if (_activeArenaChatId.value == RoboModerator.ROBO_CHAT_ID) {
+                _cloudArenaMessages.value = freshList
+            }
+            showMessage("Started a fresh Robo channel")
+        }
+    }
+
+    fun sendArenaMediaMessage(
+        messageType: String,
+        mediaBase64: String,
+        mediaName: String?,
+        mediaMime: String?,
+        mediaSizeBytes: Long,
+        caption: String,
+        replyTo: ArenaMessage? = null,
+    ) {
+        val myProfile = _arenaProfile.value
+        val chatId = _activeArenaChatId.value
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        if (myProfile == null || chatId.isNullOrBlank() || myUid.isNullOrBlank()) {
+            showMessage("Complete your Chat Arena profile first.")
+            return
+        }
+        if (RoboModerator.isRoboChatId(chatId)) {
+            showMessage("Replies aren't supported in the official Robo channel.")
+            return
+        }
+        if (isEventChatId(chatId) && _activeEventRoom.value?.eventEnded == true) {
+            showMessage("This event has ended.")
+            return
+        }
+        val cleanType = if (messageType.uppercase() == "FILE") "FILE" else "IMAGE"
+        val cleanCaption = caption.trim().take(1000)
+        val isGlobalLounge = isRegionalLoungeChatId(chatId)
+        val isEventRoom = isEventChatId(chatId)
+        if (!isGlobalLounge && !isEventRoom) {
+            val peerUid = resolveActiveDmMembers(chatId, myUid).firstOrNull { it != myUid }
+            if (peerUid != null && peerUid in _arenaBlockedUsers.value.keys) {
+                showMessage("You blocked this user. Unblock them to send media.")
+                return
+            }
+        }
+        val members = resolveActiveDmMembers(chatId, myUid)
+        val roomTitle = if (isRegionalLoungeChatId(chatId)) {
+            val cc = if (chatId.startsWith("lounge_")) chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+            loungeTitleForCountry(cc)
+        } else {
+            _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
+        }
+        val msgId = "${cleanType.lowercase()}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        viewModelScope.launch {
+            val prefsSnap = repo.preferencesFlow.first()
+            val modNow = System.currentTimeMillis()
+            if (isGlobalLounge || isEventRoom) {
+                if (prefsSnap.arenaModPermBlocked) {
+                    showMessage("You are permanently blocked from Global & Event chats.")
+                    return@launch
+                }
+                if (prefsSnap.arenaModBlockUntilMs > modNow) {
+                    val left = RoboModerator.formatDurationRemaining(prefsSnap.arenaModBlockUntilMs - modNow)
+                    showMessage("You are temporarily blocked for $left.")
+                    return@launch
+                }
+                if (cleanCaption.isNotBlank() && RoboModerator.detectUnsafeLanguage(cleanCaption)) {
+                    showMessage("Caption contains inappropriate language and wasn't sent.")
+                    return@launch
+                }
+            }
+            repo.markArenaChatRead(chatId, modNow)
+            repo.cloudArena.sendMessage(
+                messageId = msgId,
+                chatId = chatId,
+                memberUids = members,
+                roomTitle = roomTitle,
+                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                text = cleanCaption,
+                messageType = cleanType,
+                replyToId = replyTo?.id,
+                replyToText = replyTo?.text?.take(120),
+                replyToSenderName = replyTo?.senderName,
+                mediaBase64 = mediaBase64,
+                mediaName = mediaName,
+                mediaMime = mediaMime,
+                mediaSizeBytes = mediaSizeBytes,
+            ).onFailure { err ->
+                showMessage(err.message ?: "Could not send attachment.")
+            }
+        }
+    }
+
+    // --- Weather Animation, Pre-Sleep Routine Tasks & Sleep Mode ---
+    fun setHomeWeatherAnimationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setHomeWeatherAnimationEnabled(enabled)
+        }
+    }
+
+    fun addOrUpdatePreSleepTask(task: PreSleepTask) {
+        viewModelScope.launch {
+            val current = PreSleepTaskCodec.parse(repo.preferencesFlow.first().preSleepTasksJson)
+            val idx = current.indexOfFirst { it.id == task.id }
+            val updated = if (idx >= 0) {
+                current.toMutableList().apply { set(idx, task) }
+            } else {
+                current + task
+            }
+            repo.setPreSleepTasksJson(PreSleepTaskCodec.encode(updated))
+            showMessage(if (idx >= 0) "Task updated" else "Pre-sleep task saved")
+        }
+    }
+
+    fun deletePreSleepTask(taskId: String) {
+        viewModelScope.launch {
+            val current = PreSleepTaskCodec.parse(repo.preferencesFlow.first().preSleepTasksJson)
+            val updated = current.filterNot { it.id == taskId }
+            repo.setPreSleepTasksJson(PreSleepTaskCodec.encode(updated))
+            showMessage("Task removed")
+        }
+    }
+
+    fun startSleepModeSession(
+        sleepType: String,
+        targetMinutes: Int,
+        alarmId: Long,
+        selectedTrack: TrackEntity?,
+        selectedAmbientLevels: Map<String, Float>,
+        wakeNote: String,
+    ) {
+        val cleanType = if (sleepType == "NAP") "NAP" else "MAIN"
+        val startedMs = System.currentTimeMillis()
+        viewModelScope.launch {
+            repo.setSleepModeState(
+                active = true,
+                sleepType = cleanType,
+                startedAtMs = startedMs,
+                targetMinutes = targetMinutes.coerceIn(10, 840),
+                alarmId = alarmId,
+                wakeNote = wakeNote.trim().take(400),
+            )
+            // Start user-selected sleep audio & ambient soundscapes if any were picked
+            if (selectedTrack != null) {
+                playTrack(selectedTrack)
+            }
+            if (selectedAmbientLevels.isNotEmpty()) {
+                ensureServiceAndRun(PlaybackCommand.SetAmbientLevels(selectedAmbientLevels, autoStart = true))
+            }
+        }
+    }
+
+    fun finishSleepModeSession(onFinished: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val snap = playback.value
+            if (snap.isPlaying || snap.isAmbientPlaying) {
+                ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+            }
+            val summaryTitle = SleepActivityMonitor.finalizeSleepModeIfActive(
+                context = app,
+                repository = repo,
+                endedByAlarm = false,
+            )
+            if (summaryTitle != null) {
+                showMessage(summaryTitle)
+            } else {
+                showMessage("Good morning! Sleep session ended.")
+            }
+            onFinished?.invoke()
+        }
+    }
+
     fun deleteArenaConversation(chatId: String, onDone: (() -> Unit)? = null) {
         if (RoboModerator.isRoboChatId(chatId)) {
-            viewModelScope.launch {
-                repo.preferencesStore.setRoboPrivateMessagesJson("[]")
-                if (_activeArenaChatId.value == chatId) {
-                    _cloudArenaMessages.value = emptyList()
-                }
-                showMessage("Robo chat history cleared")
-                onDone?.invoke()
-            }
+            clearRoboPrivateChat()
+            onDone?.invoke()
             return
         }
         viewModelScope.launch {

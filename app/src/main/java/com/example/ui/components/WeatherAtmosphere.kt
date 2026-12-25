@@ -25,15 +25,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dehaze
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,7 +58,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +88,8 @@ fun DrawerWeatherCard(
     weather: LocalWeatherSnapshot?,
     isLoading: Boolean,
     hasLocationPermission: Boolean,
+    homeWeatherAnimationEnabled: Boolean = true,
+    onToggleHomeWeatherAnimation: (Boolean) -> Unit = {},
     onRequestLocationPermission: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -149,11 +157,6 @@ fun DrawerWeatherCard(
                 .fillMaxWidth()
                 .background(Brush.linearGradient(gradientColors)),
         ) {
-            // Illustrated Canvas backdrop for the weather mood
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawWeatherMiniArt(mood = mood, accent = accent, isDark = isDarkCard)
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -210,23 +213,35 @@ fun DrawerWeatherCard(
                 if (weather != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            Text(
-                                text = LocalWeatherHelper.formatTempC(weather.temperatureC),
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    lineHeight = 32.sp,
-                                ),
-                                color = textPrimary,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            WeatherConditionEmblem(
+                                weatherCode = weather.weatherCode,
+                                isDay = weather.isDay,
+                                mood = mood,
+                                accent = accent,
+                                isDark = isDarkCard,
                             )
-                            Text(
-                                text = weather.conditionLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = accent,
-                            )
+                            Column {
+                                Text(
+                                    text = LocalWeatherHelper.formatTempC(weather.temperatureC),
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        lineHeight = 32.sp,
+                                    ),
+                                    color = textPrimary,
+                                )
+                                Text(
+                                    text = weather.conditionLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = accent,
+                                )
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -307,78 +322,75 @@ fun DrawerWeatherCard(
                         }
                     }
                 }
+
+                HorizontalDivider(
+                    color = if (isDarkCard) Color.White.copy(alpha = 0.14f) else accent.copy(alpha = 0.15f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Home Sky Effects",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = textPrimary,
+                        )
+                        Text(
+                            text = "Calm falling weather particles on Home",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Switch(
+                        checked = homeWeatherAnimationEnabled,
+                        onCheckedChange = onToggleHomeWeatherAnimation,
+                        modifier = Modifier.testTag("drawer_weather_animation_switch"),
+                    )
+                }
             }
         }
     }
 }
 
-private fun DrawScope.drawWeatherMiniArt(mood: WeatherMood, accent: Color, isDark: Boolean) {
-    val w = size.width
-    val h = size.height
-    val cx = w * 0.80f
-    val cy = h * 0.34f
-
-    when (mood) {
-        WeatherMood.HOT_SUN, WeatherMood.CLEAR_SUN -> {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFBBF24).copy(alpha = 0.36f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = h * 0.65f,
-                ),
-                radius = h * 0.65f,
-                center = Offset(cx, cy),
-            )
-            drawCircle(
-                color = if (mood == WeatherMood.HOT_SUN) Color(0xFFF97316).copy(alpha = 0.32f) else Color(0xFFFBBF24).copy(alpha = 0.42f),
-                radius = h * 0.19f,
-                center = Offset(cx, cy),
-            )
-        }
-        WeatherMood.SNOW_WINTER -> {
-            drawCircle(color = accent.copy(alpha = 0.18f), radius = h * 0.24f, center = Offset(cx, cy))
-            listOf(
-                Offset(w * 0.64f, h * 0.20f) to 3.5f,
-                Offset(w * 0.90f, h * 0.18f) to 2.5f,
-                Offset(w * 0.72f, h * 0.54f) to 3.0f,
-                Offset(w * 0.88f, h * 0.48f) to 4.0f,
-            ).forEach { (pt, r) ->
-                drawCircle(color = if (isDark) Color.White.copy(alpha = 0.45f) else accent.copy(alpha = 0.35f), radius = r, center = pt)
-            }
-        }
-        WeatherMood.RAIN, WeatherMood.STORM -> {
-            val cloud = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFF64748B).copy(alpha = 0.18f)
-            drawCircle(color = cloud, radius = h * 0.17f, center = Offset(cx - 16f, cy))
-            drawCircle(color = cloud, radius = h * 0.22f, center = Offset(cx + 6f, cy - 4f))
-            drawCircle(color = cloud, radius = h * 0.14f, center = Offset(cx + 26f, cy + 4f))
-            for (i in 0..3) {
-                val rx = cx - 22f + i * 16f
-                drawLine(
-                    color = accent.copy(alpha = 0.35f),
-                    start = Offset(rx, cy + 20f),
-                    end = Offset(rx - 6f, cy + 36f),
-                    strokeWidth = 3f,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-        WeatherMood.CLEAR_NIGHT -> {
-            drawCircle(color = Color(0xFFFDE68A).copy(alpha = 0.34f), radius = h * 0.19f, center = Offset(cx, cy))
-            drawCircle(color = Color(0xFF1A2648), radius = h * 0.15f, center = Offset(cx + h * 0.08f, cy - h * 0.05f))
-            listOf(Offset(w * 0.60f, h * 0.22f), Offset(w * 0.92f, h * 0.25f), Offset(w * 0.68f, h * 0.56f)).forEach {
-                drawCircle(color = Color(0xFFFDE68A).copy(alpha = 0.45f), radius = 2.6f, center = it)
-            }
-        }
-        WeatherMood.FOG_MIST, WeatherMood.CLOUDY -> {
-            val c = if (isDark) Color.White.copy(alpha = 0.12f) else accent.copy(alpha = 0.14f)
-            drawCircle(color = c, radius = h * 0.20f, center = Offset(cx - 14f, cy + 2f))
-            drawCircle(color = c, radius = h * 0.24f, center = Offset(cx + 12f, cy - 4f))
-            drawLine(
-                color = c,
-                start = Offset(w * 0.56f, h * 0.58f),
-                end = Offset(w * 0.94f, h * 0.58f),
-                strokeWidth = 5f,
-                cap = StrokeCap.Round,
+@Composable
+private fun WeatherConditionEmblem(
+    weatherCode: Int,
+    isDay: Boolean,
+    mood: WeatherMood,
+    accent: Color,
+    isDark: Boolean,
+) {
+    val icon = when {
+        weatherCode in 95..99 || mood == WeatherMood.STORM -> Icons.Rounded.Thunderstorm
+        weatherCode in 71..77 || weatherCode in 85..86 || mood == WeatherMood.SNOW_WINTER -> Icons.Rounded.AcUnit
+        weatherCode in 51..67 || weatherCode in 80..82 || mood == WeatherMood.RAIN -> Icons.Rounded.WaterDrop
+        weatherCode in 45..48 || mood == WeatherMood.FOG_MIST -> Icons.Rounded.Dehaze
+        weatherCode in 1..3 || mood == WeatherMood.CLOUDY -> Icons.Rounded.Cloud
+        !isDay || mood == WeatherMood.CLEAR_NIGHT -> Icons.Rounded.NightsStay
+        else -> Icons.Rounded.WbSunny
+    }
+    val iconTint = when {
+        mood == WeatherMood.CLEAR_SUN || mood == WeatherMood.HOT_SUN -> Color(0xFFF59E0B)
+        mood == WeatherMood.CLEAR_NIGHT -> Color(0xFFFDE68A)
+        else -> accent
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isDark) Color.White.copy(alpha = 0.12f) else accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.16f) else accent.copy(alpha = 0.22f)),
+        modifier = Modifier.size(46.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(26.dp),
             )
         }
     }
@@ -429,73 +441,73 @@ fun WeatherAtmosphereOverlay(
 
     val particles = remember(mood) {
         when (mood) {
-            WeatherMood.SNOW_WINTER -> List(28) { i ->
+            WeatherMood.SNOW_WINTER -> List(10) { i ->
                 val isCrystal = i % 2 == 0
                 AmbientParticle(
-                    xFraction = ((i * 0.137f + 0.04f) % 0.94f) + 0.03f,
-                    phaseOffset = (i * 0.083f) % 1f,
-                    speed = if (isCrystal) 0.075f + (i % 4) * 0.018f else 0.105f + (i % 3) * 0.022f,
-                    sizeDp = if (isCrystal) 5.5f + (i % 3) * 2.2f else 2.2f + (i % 3) * 1.1f,
-                    swayAmplitude = if (isCrystal) 22f + (i % 4) * 6f else 14f + (i % 3) * 5f,
+                    xFraction = ((i * 0.137f + 0.05f) % 0.92f) + 0.04f,
+                    phaseOffset = (i * 0.11f) % 1f,
+                    speed = if (isCrystal) 0.075f + (i % 3) * 0.018f else 0.105f + (i % 3) * 0.02f,
+                    sizeDp = if (isCrystal) 5.5f + (i % 3) * 1.8f else 2.5f + (i % 2) * 1.0f,
+                    swayAmplitude = if (isCrystal) 18f else 12f,
                     isGlyph = isCrystal,
                 )
             }
-            WeatherMood.RAIN, WeatherMood.STORM -> List(30) { i ->
+            WeatherMood.RAIN, WeatherMood.STORM -> List(10) { i ->
                 AmbientParticle(
-                    xFraction = ((i * 0.097f + 0.02f) % 0.98f),
-                    phaseOffset = (i * 0.131f) % 1f,
-                    speed = if (mood == WeatherMood.STORM) 0.85f + (i % 4) * 0.18f else 0.60f + (i % 4) * 0.14f,
-                    sizeDp = 22f + (i % 4) * 8f,
+                    xFraction = ((i * 0.11f + 0.04f) % 0.94f),
+                    phaseOffset = (i * 0.14f) % 1f,
+                    speed = if (mood == WeatherMood.STORM) 0.78f + (i % 3) * 0.14f else 0.55f + (i % 3) * 0.12f,
+                    sizeDp = 20f + (i % 3) * 7f,
                     swayAmplitude = 0f,
-                    isGlyph = i % 5 == 0,
-                )
-            }
-            WeatherMood.HOT_SUN -> List(12) { i ->
-                AmbientParticle(
-                    xFraction = 0.07f + (i * 0.08f) % 0.88f,
-                    phaseOffset = (i * 0.17f) % 1f,
-                    speed = 0.11f + (i % 3) * 0.03f,
-                    sizeDp = 42f + (i % 3) * 16f,
-                    swayAmplitude = 18f + (i % 2) * 8f,
-                    isGlyph = i < 7,
-                )
-            }
-            WeatherMood.CLEAR_SUN -> List(18) { i ->
-                AmbientParticle(
-                    xFraction = ((i * 0.113f + 0.05f) % 0.92f) + 0.04f,
-                    phaseOffset = (i * 0.149f) % 1f,
-                    speed = 0.055f + (i % 4) * 0.015f,
-                    sizeDp = 2.6f + (i % 3) * 1.4f,
-                    swayAmplitude = 18f + (i % 3) * 7f,
                     isGlyph = i % 4 == 0,
                 )
             }
-            WeatherMood.CLOUDY -> List(14) { i ->
+            WeatherMood.HOT_SUN -> List(6) { i ->
                 AmbientParticle(
-                    xFraction = ((i * 0.17f + 0.03f) % 0.94f),
-                    phaseOffset = (i * 0.21f) % 1f,
-                    speed = if (i < 4) 0.025f + i * 0.008f else 0.07f + (i % 3) * 0.02f,
-                    sizeDp = if (i < 4) 90f + i * 24f else 2.5f + (i % 3) * 1.0f,
-                    swayAmplitude = 16f,
-                    isGlyph = i < 4,
+                    xFraction = 0.09f + (i * 0.16f) % 0.84f,
+                    phaseOffset = (i * 0.18f) % 1f,
+                    speed = 0.10f + (i % 3) * 0.025f,
+                    sizeDp = 38f + (i % 2) * 14f,
+                    swayAmplitude = 14f,
+                    isGlyph = i < 3,
                 )
             }
-            WeatherMood.FOG_MIST -> List(10) { i ->
+            WeatherMood.CLEAR_SUN -> List(8) { i ->
                 AmbientParticle(
-                    xFraction = ((i * 0.19f + 0.02f) % 0.95f),
+                    xFraction = ((i * 0.14f + 0.06f) % 0.90f) + 0.05f,
+                    phaseOffset = (i * 0.16f) % 1f,
+                    speed = 0.055f + (i % 3) * 0.015f,
+                    sizeDp = 2.6f + (i % 2) * 1.3f,
+                    swayAmplitude = 14f,
+                    isGlyph = i % 3 == 0,
+                )
+            }
+            WeatherMood.CLOUDY -> List(6) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.18f + 0.05f) % 0.92f),
+                    phaseOffset = (i * 0.22f) % 1f,
+                    speed = if (i < 2) 0.025f + i * 0.008f else 0.07f,
+                    sizeDp = if (i < 2) 84f + i * 20f else 2.5f,
+                    swayAmplitude = 12f,
+                    isGlyph = i < 2,
+                )
+            }
+            WeatherMood.FOG_MIST -> List(6) { i ->
+                AmbientParticle(
+                    xFraction = ((i * 0.20f + 0.04f) % 0.92f),
                     phaseOffset = (i * 0.25f) % 1f,
-                    speed = if (i < 5) 0.03f + i * 0.006f else 0.08f,
-                    sizeDp = if (i < 5) 140f else 3f,
-                    swayAmplitude = 28f,
-                    isGlyph = i < 5,
+                    speed = if (i < 3) 0.03f + i * 0.006f else 0.075f,
+                    sizeDp = if (i < 3) 120f else 3f,
+                    swayAmplitude = 20f,
+                    isGlyph = i < 3,
                 )
             }
-            WeatherMood.CLEAR_NIGHT -> List(20) { i ->
+            WeatherMood.CLEAR_NIGHT -> List(9) { i ->
                 AmbientParticle(
-                    xFraction = ((i * 0.143f + 0.04f) % 0.92f) + 0.04f,
-                    phaseOffset = (i * 0.193f) % 1f,
-                    speed = 0.35f + (i % 4) * 0.12f,
-                    sizeDp = if (i % 3 == 0) 4.5f else 2.2f + (i % 2) * 0.8f,
+                    xFraction = ((i * 0.15f + 0.05f) % 0.90f) + 0.04f,
+                    phaseOffset = (i * 0.19f) % 1f,
+                    speed = 0.32f + (i % 3) * 0.10f,
+                    sizeDp = if (i % 3 == 0) 4.2f else 2.4f,
                     swayAmplitude = 0f,
                     isGlyph = i % 3 == 0,
                 )

@@ -108,6 +108,14 @@ data class UserPreferences(
     val arenaModLastBlockedAtMs: Long = 0L,
     val roboNotifiedEventIds: Set<String> = emptySet(),
     val roboNotifiedUpdateTags: Set<String> = emptySet(),
+    val homeWeatherAnimationEnabled: Boolean = true,
+    val preSleepTasksJson: String = "[]",
+    val sleepModeActive: Boolean = false,
+    val sleepModeType: String = "MAIN",
+    val sleepModeStartedAtMs: Long = 0L,
+    val sleepModeTargetMinutes: Int = 480,
+    val sleepModeAlarmId: Long = 0L,
+    val sleepModeWakeNote: String = "",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -228,6 +236,14 @@ class PreferencesStore(private val context: Context) {
         fun arenaModLastBlockedKey(scope: String) = longPreferencesKey("arena_mod_last_blocked_${sanitizeScope(scope)}")
         fun roboNotifiedEventsKey(scope: String) = stringPreferencesKey("robo_notified_events_${sanitizeScope(scope)}")
         fun roboNotifiedUpdatesKey(scope: String) = stringPreferencesKey("robo_notified_updates_${sanitizeScope(scope)}")
+        val HOME_WEATHER_ANIM_ENABLED = booleanPreferencesKey("home_weather_anim_enabled")
+        fun preSleepTasksKey(scope: String) = stringPreferencesKey("pre_sleep_tasks_json_${sanitizeScope(scope)}")
+        val SLEEP_MODE_ACTIVE = booleanPreferencesKey("sleep_mode_active")
+        val SLEEP_MODE_TYPE = stringPreferencesKey("sleep_mode_type")
+        val SLEEP_MODE_STARTED_AT_MS = longPreferencesKey("sleep_mode_started_at_ms")
+        val SLEEP_MODE_TARGET_MIN = intPreferencesKey("sleep_mode_target_min")
+        val SLEEP_MODE_ALARM_ID = longPreferencesKey("sleep_mode_alarm_id")
+        val SLEEP_MODE_WAKE_NOTE = stringPreferencesKey("sleep_mode_wake_note")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -423,6 +439,17 @@ class PreferencesStore(private val context: Context) {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.roboNotifiedUpdatesKey(scope)]?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
             },
+            homeWeatherAnimationEnabled = prefs[Keys.HOME_WEATHER_ANIM_ENABLED] ?: true,
+            preSleepTasksJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.preSleepTasksKey(scope)] ?: "[]"
+            },
+            sleepModeActive = prefs[Keys.SLEEP_MODE_ACTIVE] ?: false,
+            sleepModeType = prefs[Keys.SLEEP_MODE_TYPE] ?: "MAIN",
+            sleepModeStartedAtMs = prefs[Keys.SLEEP_MODE_STARTED_AT_MS] ?: 0L,
+            sleepModeTargetMinutes = (prefs[Keys.SLEEP_MODE_TARGET_MIN] ?: 480).coerceIn(10, 960),
+            sleepModeAlarmId = prefs[Keys.SLEEP_MODE_ALARM_ID] ?: 0L,
+            sleepModeWakeNote = prefs[Keys.SLEEP_MODE_WAKE_NOTE] ?: "",
         )
     }
 
@@ -988,6 +1015,35 @@ class PreferencesStore(private val context: Context) {
             val current = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
             current.add(tag)
             prefs[key] = current.toList().takeLast(80).joinToString(",")
+        }
+    }
+
+    suspend fun setHomeWeatherAnimationEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.HOME_WEATHER_ANIM_ENABLED] = enabled }
+    }
+
+    suspend fun setPreSleepTasksJson(json: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.preSleepTasksKey(scope)] = json.ifBlank { "[]" }
+        }
+    }
+
+    suspend fun setSleepModeState(
+        active: Boolean,
+        type: String = "MAIN",
+        startedAtMs: Long = 0L,
+        targetMinutes: Int = 480,
+        alarmId: Long = 0L,
+        wakeNote: String = "",
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SLEEP_MODE_ACTIVE] = active
+            prefs[Keys.SLEEP_MODE_TYPE] = if (type == "NAP") "NAP" else "MAIN"
+            prefs[Keys.SLEEP_MODE_STARTED_AT_MS] = startedAtMs.coerceAtLeast(0L)
+            prefs[Keys.SLEEP_MODE_TARGET_MIN] = targetMinutes.coerceIn(10, 960)
+            prefs[Keys.SLEEP_MODE_ALARM_ID] = alarmId.coerceAtLeast(0L)
+            prefs[Keys.SLEEP_MODE_WAKE_NOTE] = wakeNote.trim().take(300)
         }
     }
 }

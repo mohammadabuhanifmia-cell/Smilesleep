@@ -876,7 +876,7 @@ private fun CallReminderCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlarmEditorDialog(
+internal fun AlarmEditorDialog(
     initial: AlarmEntity,
     initialChallenge: com.example.alarm.AlarmChallengeConfig = com.example.alarm.AlarmChallengeConfig(),
     hasForceClosePin: Boolean = false,

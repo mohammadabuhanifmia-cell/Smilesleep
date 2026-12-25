@@ -228,6 +228,17 @@ fun ChatArenaScreen(
     arenaModUnblockRequested: Boolean = false,
     onRequestUnblock: () -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
+    onSendMedia: (
+        messageType: String,
+        base64: String,
+        name: String?,
+        mime: String?,
+        sizeBytes: Long,
+        caption: String,
+        replyTo: ArenaMessage?,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onClearRoboChat: () -> Unit = {},
+    onNavigateToUpdate: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -376,6 +387,13 @@ fun ChatArenaScreen(
             arenaModUnblockRequested = arenaModUnblockRequested,
             onRequestUnblock = onRequestUnblock,
             onOpenAiAssistant = onOpenAiAssistant,
+            onSendMedia = onSendMedia,
+            onClearRoboChat = onClearRoboChat,
+            onNavigateToUpdate = onNavigateToUpdate,
+            onNavigateToArenaEvents = {
+                onCloseChat()
+                subTab = 1
+            },
         )
     } else {
         // Main Uncrowded Chat Arena Hub
@@ -451,7 +469,7 @@ fun ChatArenaScreen(
                         .widthIn(max = 600.dp)
                         .testTag("chat_arena_hub"),
                     contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // Clean Header Bar
                     item(key = "arena_header") {
@@ -575,49 +593,7 @@ fun ChatArenaScreen(
                         }
                     }
 
-                    // Real Admin Event Banners Carousel (zero mock/fallback events!)
-                    if (events.isNotEmpty()) {
-                        item(key = "events_carousel") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "ARENA EVENTS & SPOTLIGHT",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.7.sp,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(events, key = { it.id }) { ev ->
-                                        ArenaEventCard(
-                                            title = ev.title,
-                                            subtitle = ev.subtitle,
-                                            category = ev.category,
-                                            rewardLabel = ev.rewardLabel,
-                                            coverImageUrl = ev.coverImageUrl,
-                                            fallbackRes = R.drawable.img_arena_hero,
-                                            onClick = {
-                                                if (myProfile == null) showProfileDialog = true
-                                                else activeEventDialog = ev
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // Arena Events live exclusively inside the dedicated Events tab so Chats stays calm and uncrowded.
 
                     // 3 Clean Pill Sub-Tabs
                     item(key = "arena_subtabs") {
@@ -943,10 +919,16 @@ fun ChatArenaScreen(
                                 }
                             }
 
-                            // Event Group Chats + 1-on-1 Direct Message Rooms
+                            // Event Group Chats + 1-on-1 Direct Message Rooms (smartly sorted: active typers & most recent talk first)
                             val eventRooms = dmRooms.filter {
                                 it.isEvent || com.example.data.isEventChatId(it.id)
-                            }
+                            }.sortedWith(
+                                compareByDescending<ArenaChatRoom> { room ->
+                                    room.typingByUid.any { (uid, ts) ->
+                                        uid != myUid && uid !in blockedUsers.keys && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                    }
+                                }.thenByDescending { it.lastMessageAtMs },
+                            )
                             if (eventRooms.isNotEmpty()) {
                                 items(eventRooms, key = { "evt_${it.id}" }) { room ->
                                     val timeStr = remember(room.lastMessageAtMs) {
@@ -1118,7 +1100,13 @@ fun ChatArenaScreen(
                                                 uid != myUid && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
                                             }
                                         )
-                            }
+                            }.sortedWith(
+                                compareByDescending<ArenaChatRoom> { room ->
+                                    room.typingByUid.any { (uid, ts) ->
+                                        uid != myUid && uid !in blockedUsers.keys && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                    }
+                                }.thenByDescending { it.lastMessageAtMs },
+                            )
                             if (privateRooms.isEmpty() && eventRooms.isEmpty()) {
                                 item(key = "empty_dms_hint") {
                                     Surface(

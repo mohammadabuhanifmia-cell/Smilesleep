@@ -197,4 +197,114 @@ object SleepActivityMonitor {
             )
         }
     }
+
+    private const val NOTIF_ID_SLEEP_SUMMARY = 8201
+
+    suspend fun finalizeSleepModeIfActive(
+        context: Context,
+        repository: SmilesleepRepository,
+        endedByAlarm: Boolean,
+    ): String? {
+        return mutex.withLock {
+            val prefs = repository.preferencesFlow.first()
+            if (!prefs.sleepModeActive || prefs.sleepModeStartedAtMs <= 0L) return@withLock null
+            val startMs = prefs.sleepModeStartedAtMs
+            val nowMs = System.currentTimeMillis()
+            val sleepType = prefs.sleepModeType
+            val alarmId = prefs.sleepModeAlarmId
+            val wakeNote = prefs.sleepModeWakeNote.trim()
+
+            // Clear persistent Sleep Mode flags first
+            repository.setSleepModeState(
+                active = false,
+                sleepType = sleepType,
+                startedAtMs = 0L,
+                targetMinutes = prefs.sleepModeTargetMinutes,
+                alarmId = 0L,
+                wakeNote = "",
+            )
+            if (prefs.activeSleepStartMs > 0L) {
+                repository.setActiveSleepStart(0L, "")
+            }
+
+            // If user woke manually early, cancel any one-shot sleep-mode alarm so it won't ring later
+            if (!endedByAlarm && alarmId > 0L) {
+                val alarm = runCatching { repository.getAlarmById(alarmId) }.getOrNull()
+                if (alarm != null && alarm.isOneShotSleepWake) {
+                    runCatching {
+                        com.example.alarm.AlarmScheduler.cancelAlarm(context, alarm.id)
+                        repository.setAlarmEnabled(alarm.id, false)
+                    }
+                }
+            }
+
+            val rawMinutes = ((nowMs - startMs) / 60_000L).toInt().coerceIn(1, 960)
+            val loggedMinutes = if (sleepType == "NAP") {
+                // Nap started in Sleep Mode ALWAYS counts real duration regardless of 9 PM - 3 PM window
+                repository.logSleepSession(startMs, nowMs, "Nap Sleep")
+                rawMinutes
+            } else {
+                // Main Sleep respects the 9:00 PM - 3:00 PM overnight window
+                val (clippedStartMs, validSleepMin) = computeAllowedSleepOverlapMinutes(startMs, nowMs)
+                if (validSleepMin >= 1) {
+                    val effStart = if (clippedStartMs > 0L) clippedStartMs else startMs
+                    val effEnd = (effStart + validSleepMin * 60_000L).coerceAtMost(nowMs)
+                    repository.logSleepSession(effStart, effEnd, "Main Sleep (9 PM–3 PM)")
+                    val updatedToday = (prefs.todaySleepMinutes(nowMs) + validSleepMin).coerceIn(0, 1440)
+                    evaluateLowSleepAlert(
+                        context = context,
+                        repository = repository,
+                        todayTotalMin = updatedToday,
+                        sessionMin = validSleepMin,
+                        endedAtMs = effEnd,
+                        lastAlertDate = prefs.lastLowSleepAlertDate,
+                    )
+                }
+                rawMinutes
+            }
+
+            val readableDuration = FormatUtils.formatMinutesReadable(loggedMinutes)
+            val kindLabel = if (sleepType == "NAP") "Nap" else "Sleep"
+            val title = "Good Morning • $kindLabel ($readableDuration)"
+            val body = buildString {
+                append("You rested for $readableDuration.")
+                if (wakeNote.isNotBlank()) {
+                    append("\nWake Note: $wakeNote")
+                }
+            }
+            postSleepSummaryNotification(
+                context = context,
+                repository = repository,
+                title = title,
+                body = body,
+            )
+            title
+        }
+    }
+
+    suspend fun postSleepSummaryNotification(
+        context: Context,
+        repository: SmilesleepRepository,
+        title: String,
+        body: String,
+    ) {
+        runCatching {
+            repository.insertNotification(
+                AppNotificationEntity(
+                    title = title,
+                    body = body,
+                    type = "BEDTIME",
+                    targetScreen = NotificationTarget.SLEEP_ANALYTICS.name,
+                ),
+            )
+            ReminderScheduler.postSystemNotification(
+                context = context,
+                notificationId = NOTIF_ID_SLEEP_SUMMARY,
+                title = title,
+                body = body,
+                target = NotificationTarget.SLEEP_ANALYTICS,
+            )
+        }
+    }
 }
+

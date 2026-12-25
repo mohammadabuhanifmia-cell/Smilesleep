@@ -99,6 +99,19 @@ class AlarmRingingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_RINGING -> {
+                if (currentAlarmId > 0L && !currentIsPrayerAdhan && !currentIsAiReminder && !currentIsCallReminder) {
+                    val appCtx = applicationContext
+                    val repo = (appCtx as? SmilesleepApplication)?.repository
+                    if (repo != null) {
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                            com.example.util.SleepActivityMonitor.finalizeSleepModeIfActive(
+                                context = appCtx,
+                                repository = repo,
+                                endedByAlarm = true,
+                            )
+                        }
+                    }
+                }
                 stopRingingAndSelf()
                 return START_NOT_STICKY
             }

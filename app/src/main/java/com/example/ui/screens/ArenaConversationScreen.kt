@@ -3,17 +3,31 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +52,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -46,13 +61,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -102,11 +122,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URL
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ARENA_REACTIONS
@@ -207,6 +237,18 @@ fun ArenaConversationScreen(
     arenaModUnblockRequested: Boolean = false,
     onRequestUnblock: () -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
+    onSendMedia: (
+        messageType: String,
+        base64: String,
+        name: String?,
+        mime: String?,
+        sizeBytes: Long,
+        caption: String,
+        replyTo: ArenaMessage?,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onClearRoboChat: () -> Unit = {},
+    onNavigateToUpdate: () -> Unit = {},
+    onNavigateToArenaEvents: () -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -238,6 +280,9 @@ fun ArenaConversationScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var showDuelInviteConfirm by remember { mutableStateOf(false) }
     var showRoboProfileDialog by remember { mutableStateOf(false) }
+    var showClearRoboConfirm by remember { mutableStateOf(false) }
+    var pendingMediaDraft by remember { mutableStateOf<ArenaMediaDraft?>(null) }
+    var fullscreenImageMsg by remember { mutableStateOf<ArenaMessage?>(null) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -247,6 +292,36 @@ fun ArenaConversationScreen(
             isRecordingVoice = true
         } else {
             onCopyFeedback("Microphone permission is needed for voice notes.")
+        }
+    }
+
+    val pickImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val draft = prepareImageMediaDraft(context, uri)
+                if (draft != null) {
+                    pendingMediaDraft = draft
+                } else {
+                    onCopyFeedback("Could not read selected image.")
+                }
+            }
+        }
+    }
+
+    val pickFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val result = prepareFileMediaDraft(context, uri)
+                if (result.draft != null) {
+                    pendingMediaDraft = result.draft
+                } else {
+                    onCopyFeedback(result.errorMessage ?: "Could not attach selected file.")
+                }
+            }
         }
     }
 
@@ -627,6 +702,17 @@ fun ArenaConversationScreen(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Delete event",
                             tint = Color(0xFFDC2626),
+                        )
+                    }
+                } else if (isRoboChat) {
+                    IconButton(
+                        onClick = { showClearRoboConfirm = true },
+                        modifier = Modifier.testTag("arena_clear_robo_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear Robo chat and start fresh",
+                            tint = primary,
                         )
                     }
                 } else if (isPrivateDm) {
@@ -1101,6 +1187,18 @@ fun ArenaConversationScreen(
                                         }
                                     },
                                     onOpenAiAssistant = onOpenAiAssistant,
+                                    onOpenImageViewer = { fullscreenImageMsg = msg },
+                                    onDownloadFile = {
+                                        coroutineScope.launch {
+                                            saveArenaMediaToDevice(context, msg, onCopyFeedback)
+                                        }
+                                    },
+                                    onNavigateActionRoute = { route ->
+                                        when (route) {
+                                            "SETTINGS_UPDATE" -> onNavigateToUpdate()
+                                            "ARENA_EVENTS" -> onNavigateToArenaEvents()
+                                        }
+                                    },
                                     onAcceptChallenge = { onAcceptChallenge(msg) },
                                     onCompleteChallenge = { onCompleteChallenge(msg) },
                                 )
@@ -1417,6 +1515,63 @@ fun ArenaConversationScreen(
                     }
                 }
             }
+        } else if (isRoboChat) {
+            Surface(
+                color = Color.White,
+                border = BorderStroke(0.8.dp, Color(0xFFE2E8F0)),
+                shadowElevation = 1.dp,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("arena_robo_closed_notice_bar"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Official updates only • Replies aren't supported here",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFF334155),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = primary,
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onOpenAiAssistant() }
+                            .testTag("arena_robo_bar_ai_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Smilesleep AI",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
         } else if (isRecordingVoice) {
             VoiceNoteRecorderBar(
                 onSendVoice = { b64, durSec ->
@@ -1499,23 +1654,47 @@ fun ArenaConversationScreen(
                                         .testTag("arena_message_input"),
                                 )
                             }
-                            // WhatsApp-style + menu beside microphone/send (ONLY Play Memory Duel in 1-on-1 DMs)
-                            if (isPrivateDm && peerProfile != null) {
-                                Box {
-                                    IconButton(
-                                        onClick = { showAttachMenu = true },
-                                        modifier = Modifier.testTag("arena_attach_options_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AddCircleOutline,
-                                            contentDescription = "Play game with friend",
-                                            tint = primary,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showAttachMenu,
-                                        onDismissRequest = { showAttachMenu = false },
-                                    ) {
+                            // WhatsApp-style + attach menu in all chats (Photo, File, plus Duel in 1-on-1 DMs)
+                            Box {
+                                IconButton(
+                                    onClick = { showAttachMenu = true },
+                                    modifier = Modifier.testTag("arena_attach_options_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddCircleOutline,
+                                        contentDescription = "Attach image, file, or activity",
+                                        tint = primary,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showAttachMenu,
+                                    onDismissRequest = { showAttachMenu = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Photo / Image", fontWeight = FontWeight.SemiBold) },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Image, contentDescription = null, tint = primary)
+                                        },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            pickImageLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("arena_option_send_image"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Document / File", fontWeight = FontWeight.SemiBold) },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = primary)
+                                        },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            pickFileLauncher.launch(arrayOf("*/*"))
+                                        },
+                                        modifier = Modifier.testTag("arena_option_send_file"),
+                                    )
+                                    if (isPrivateDm && peerProfile != null) {
                                         DropdownMenuItem(
                                             text = { Text("Play Memory Duel", fontWeight = FontWeight.SemiBold) },
                                             leadingIcon = {
@@ -1694,10 +1873,76 @@ fun ArenaConversationScreen(
             },
             onDeleteForMe = { onDeleteForMe(target.id) },
             onDeleteForEveryone = { onDeleteForEveryone(target.id) },
+            onDownloadMedia = if ((target.messageType == "IMAGE" || target.messageType == "FILE") &&
+                (!target.mediaBase64.isNullOrBlank() || !target.mediaUrl.isNullOrBlank())
+            ) {
+                {
+                    coroutineScope.launch {
+                        saveArenaMediaToDevice(context, target, onCopyFeedback)
+                    }
+                }
+            } else null,
             onReport = if (target.senderUid != myUid) {
                 { reportTargetMsg = target }
             } else null,
             onDismiss = { actionTargetMsg = null },
+        )
+    }
+
+    if (showClearRoboConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearRoboConfirm = false },
+            containerColor = smile.cardSurface,
+            title = { Text("Start Fresh with Robo?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Erase previous official messages in this chat and start fresh? New updates and events will appear here automatically.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearRoboConfirm = false
+                        onClearRoboChat()
+                    },
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text("Erase & Start New", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearRoboConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingMediaDraft?.let { draft ->
+        ArenaMediaPreviewDialog(
+            draft = draft,
+            onSend = { caption ->
+                onSendMedia(
+                    draft.messageType,
+                    draft.base64,
+                    draft.fileName,
+                    draft.mimeType,
+                    draft.sizeBytes,
+                    caption.trim(),
+                    replyingTo,
+                )
+                replyingTo = null
+                pendingMediaDraft = null
+            },
+            onDismiss = { pendingMediaDraft = null },
+        )
+    }
+
+    fullscreenImageMsg?.let { imgMsg ->
+        ArenaFullscreenImageDialog(
+            message = imgMsg,
+            onDownload = {
+                coroutineScope.launch {
+                    saveArenaMediaToDevice(context, imgMsg, onCopyFeedback)
+                }
+            },
+            onDismiss = { fullscreenImageMsg = null },
         )
     }
 
@@ -1983,6 +2228,9 @@ private fun ArenaMessageBubble(
     onLongOrClick: () -> Unit,
     onSenderClick: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
+    onOpenImageViewer: () -> Unit = {},
+    onDownloadFile: () -> Unit = {},
+    onNavigateActionRoute: (String) -> Unit = {},
     onAcceptChallenge: () -> Unit,
     onCompleteChallenge: () -> Unit,
 ) {
@@ -1991,6 +2239,11 @@ private fun ArenaMessageBubble(
     val ownBubbleBg = if (smile.isNight) Color(0xFF1A3A63) else Color(0xFFD9ECFF)
     val peerBubbleBg = if (smile.isNight) Color(0xFF192436) else Color.White
     val isSticker = !message.deletedForEveryone && message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()
+    val isPureImage = !message.deletedForEveryone &&
+        message.messageType == "IMAGE" &&
+        message.text.isBlank() &&
+        message.replyToText.isNullOrBlank() &&
+        (isOwn || !showSenderHeader)
     val bubbleShape = if (isOwn) {
         RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     } else {
@@ -2005,19 +2258,28 @@ private fun ArenaMessageBubble(
         horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
     ) {
         Surface(
-            shape = bubbleShape,
-            color = if (isSticker) Color.Transparent else if (isOwn) ownBubbleBg else peerBubbleBg,
-            border = if (isSticker) null else BorderStroke(0.6.dp, smile.divider),
-            shadowElevation = if (isSticker) 0.dp else 1.dp,
+            shape = if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape,
+            color = when {
+                isSticker || isPureImage -> Color.Transparent
+                isOwn -> ownBubbleBg
+                else -> peerBubbleBg
+            },
+            border = if (isSticker || isPureImage) null else BorderStroke(0.6.dp, smile.divider),
+            shadowElevation = if (isSticker || isPureImage) 0.dp else 1.dp,
             modifier = Modifier
                 .widthIn(min = 96.dp, max = 305.dp)
-                .clip(bubbleShape)
+                .clip(if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape)
                 .combinedClickable(
-                    onClick = onLongOrClick,
+                    onClick = if (!message.deletedForEveryone && message.messageType == "IMAGE") onOpenImageViewer else onLongOrClick,
                     onLongClick = onLongOrClick,
                 ),
         ) {
-            Column(modifier = Modifier.padding(horizontal = if (isSticker) 4.dp else 12.dp, vertical = if (isSticker) 4.dp else 8.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (isSticker || isPureImage) 0.dp else 12.dp,
+                    vertical = if (isSticker || isPureImage) 0.dp else 8.dp,
+                ),
+            ) {
                 if (!isOwn && showSenderHeader) {
                     Row(
                         modifier = Modifier
@@ -2194,39 +2456,181 @@ private fun ArenaMessageBubble(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(124.dp),
                     )
-                } else {
-                    val annotatedText = remember(message.text, primary) {
-                        buildAnnotatedString {
-                            val mentionRegex = Regex("@[a-zA-Z0-9_]+")
-                            var cursor = 0
-                            mentionRegex.findAll(message.text).forEach { match ->
-                                if (match.range.first > cursor) {
-                                    append(message.text.substring(cursor, match.range.first))
-                                }
-                                withStyle(
-                                    SpanStyle(
-                                        color = if (match.value.equals("@all", ignoreCase = true)) {
-                                            Color(0xFFD97706)
-                                        } else {
-                                            primary
-                                        },
-                                        fontWeight = FontWeight.ExtraBold,
-                                    ),
+                } else if (message.messageType == "IMAGE") {
+                    val decodedBitmap = remember(message.id, message.mediaBase64) {
+                        decodeArenaBase64Bitmap(message.mediaBase64)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .combinedClickable(
+                                onClick = onOpenImageViewer,
+                                onLongClick = onLongOrClick,
+                            ),
+                    ) {
+                        if (decodedBitmap != null) {
+                            Image(
+                                bitmap = decodedBitmap.asImageBitmap(),
+                                contentDescription = message.text.ifBlank { "Shared image" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 270.dp),
+                            )
+                        } else if (!message.mediaUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = message.mediaUrl,
+                                contentDescription = message.text.ifBlank { "Shared image" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 270.dp),
+                            )
+                        }
+                        if (isPureImage) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0x88000000),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    append(match.value)
+                                    Text(
+                                        text = timeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = Color.White,
+                                    )
+                                    if (isOwn) {
+                                        ArenaMessageStatusTicks(
+                                            state = message.deliveryStateForSender(if (isGlobalRoom) null else peerUid),
+                                            tintDefault = Color.White,
+                                        )
+                                    }
                                 }
-                                cursor = match.range.last + 1
-                            }
-                            if (cursor < message.text.length) {
-                                append(message.text.substring(cursor))
                             }
                         }
+                    }
+                    if (message.text.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = formatArenaMarkdownText(message.text, primary),
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                } else if (message.messageType == "FILE") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = primary.copy(alpha = 0.08f),
+                        border = BorderStroke(0.8.dp, primary.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = primary.copy(alpha = 0.16f),
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = null,
+                                        tint = primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = message.mediaName?.ifBlank { "Document" } ?: "Document",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (message.mediaSizeBytes > 0L) {
+                                    Text(
+                                        text = formatMediaFileSize(message.mediaSizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onDownloadFile) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Save file",
+                                    tint = primary,
+                                )
+                            }
+                        }
+                    }
+                    if (message.text.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = formatArenaMarkdownText(message.text, primary),
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                } else {
+                    if (RoboModerator.isRoboUid(message.senderUid) && message.mediaUrl?.startsWith("https://") == true) {
+                        AsyncImage(
+                            model = message.mediaUrl,
+                            contentDescription = "Announcement banner",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 110.dp, max = 165.dp)
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
+                    val annotatedText = remember(message.text, primary) {
+                        formatArenaMarkdownText(message.text, primary)
                     }
                     Text(
                         text = annotatedText,
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    val route = message.actionRoute
+                    if (RoboModerator.isRoboUid(message.senderUid) && !route.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onNavigateActionRoute(route) },
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (route == "SETTINGS_UPDATE") "View Update" else "Explore Event",
+                                fontWeight = FontWeight.Bold,
+                                color = primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     val isAiRedirect = RoboModerator.isRoboUid(message.senderUid) &&
                         (message.messageType == RoboModerator.ROBO_AI_REDIRECT_TYPE ||
                             message.text.contains("Smilesleep AI", ignoreCase = true))
@@ -2259,34 +2663,36 @@ private fun ArenaMessageBubble(
                     }
                 }
 
-                // Footer row: Edited + Time + Ticks
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .padding(top = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (message.isEdited && !message.deletedForEveryone) {
+                // Footer row: Edited + Time + Ticks (hidden for borderless image-only bubble since it overlays bottom-right)
+                if (!isPureImage) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(top = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (message.isEdited && !message.deletedForEveryone) {
+                            Text(
+                                text = "edited",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontStyle = FontStyle.Italic,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Text(
-                            text = "edited",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontStyle = FontStyle.Italic,
-                            ),
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (isOwn && !message.deletedForEveryone) {
-                        ArenaMessageStatusTicks(
-                            state = message.deliveryStateForSender(if (isGlobalRoom) null else peerUid),
-                            tintDefault = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (isOwn && !message.deletedForEveryone) {
+                            ArenaMessageStatusTicks(
+                                state = message.deliveryStateForSender(if (isGlobalRoom) null else peerUid),
+                                tintDefault = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -2513,3 +2919,455 @@ private fun EventMembersDialog(
         },
     )
 }
+
+private data class ArenaMediaDraft(
+    val messageType: String,
+    val base64: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val previewBitmap: Bitmap?,
+)
+
+private data class ArenaMediaDraftResult(
+    val draft: ArenaMediaDraft?,
+    val errorMessage: String? = null,
+)
+
+@Composable
+private fun ArenaMediaPreviewDialog(
+    draft: ArenaMediaDraft,
+    onSend: (caption: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    var caption by remember(draft) { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = smile.cardSurface,
+            border = BorderStroke(1.dp, smile.divider),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (draft.messageType == "IMAGE") "Send Photo" else "Send Document",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                    }
+                }
+
+                if (draft.messageType == "IMAGE" && draft.previewBitmap != null) {
+                    Image(
+                        bitmap = draft.previewBitmap.asImageBitmap(),
+                        contentDescription = "Photo preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 280.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = smile.blueSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = draft.fileName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatMediaFileSize(draft.sizeBytes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it.take(400) },
+                    label = { Text("Add a caption (optional)") },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = { onSend(caption) },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("arena_media_send_confirm"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Send", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArenaFullscreenImageDialog(
+    message: ArenaMessage,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val decodedBitmap = remember(message.id, message.mediaBase64) {
+        decodeArenaBase64Bitmap(message.mediaBase64)
+    }
+    var scale by remember { mutableStateOf(1f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = nextScale
+                            if (nextScale > 1f) {
+                                offsetX += pan.x
+                                offsetY += pan.y
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.2f) {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val imgModifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offsetX,
+                        translationY = offsetY,
+                    )
+                if (decodedBitmap != null) {
+                    Image(
+                        bitmap = decodedBitmap.asImageBitmap(),
+                        contentDescription = message.text.ifBlank { "Image viewer" },
+                        contentScale = ContentScale.Fit,
+                        modifier = imgModifier,
+                    )
+                } else if (!message.mediaUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = message.mediaUrl,
+                        contentDescription = message.text.ifBlank { "Image viewer" },
+                        contentScale = ContentScale.Fit,
+                        modifier = imgModifier,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close viewer", tint = Color.White)
+                }
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier.testTag("arena_image_viewer_download"),
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = "Save image", tint = Color.White)
+                }
+            }
+
+            if (message.text.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(Color(0x99000000))
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatArenaMarkdownText(raw: String, accentColor: Color) = buildAnnotatedString {
+    val lines = raw.split('\n')
+    val tokenRegex = Regex("(\\*\\*[^*]+\\*\\*|@[a-zA-Z0-9_]+)")
+    lines.forEachIndexed { lineIdx, rawLine ->
+        val line = if (rawLine.startsWith("- ") || rawLine.startsWith("* ")) {
+            "• " + rawLine.substring(2)
+        } else {
+            rawLine
+        }
+        var cursor = 0
+        tokenRegex.findAll(line).forEach { match ->
+            if (match.range.first > cursor) {
+                append(line.substring(cursor, match.range.first))
+            }
+            val token = match.value
+            if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) {
+                    append(token.substring(2, token.length - 2))
+                }
+            } else {
+                withStyle(
+                    SpanStyle(
+                        color = if (token.equals("@all", ignoreCase = true)) Color(0xFFD97706) else accentColor,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                ) {
+                    append(token)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < line.length) {
+            append(line.substring(cursor))
+        }
+        if (lineIdx < lines.lastIndex) {
+            append('\n')
+        }
+    }
+}
+
+private fun decodeArenaBase64Bitmap(b64: String?): Bitmap? {
+    if (b64.isNullOrBlank()) return null
+    return runCatching {
+        val raw = Base64.decode(b64, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(raw, 0, raw.size)
+    }.getOrNull()
+}
+
+private fun formatMediaFileSize(bytes: Long): String = when {
+    bytes >= 1_048_576L -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1024L -> "${(bytes / 1024L).coerceAtLeast(1)} KB"
+    else -> "$bytes B"
+}
+
+private suspend fun prepareImageMediaDraft(context: Context, uri: Uri): ArenaMediaDraft? = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        val displayName = resolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        } ?: "photo_${System.currentTimeMillis()}.jpg"
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val maxOrig = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        var sample = 1
+        while (maxOrig / sample > 1400) sample *= 2
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val rawBmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+            ?: return@runCatching null
+
+        val maxEdge = maxOf(rawBmp.width, rawBmp.height)
+        val scaledBmp = if (maxEdge > 1080) {
+            val ratio = 1080f / maxEdge.toFloat()
+            Bitmap.createScaledBitmap(
+                rawBmp,
+                (rawBmp.width * ratio).toInt().coerceAtLeast(1),
+                (rawBmp.height * ratio).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            rawBmp
+        }
+
+        var jpegBytes = ByteArray(0)
+        for (q in listOf(84, 72, 60, 50)) {
+            val baos = ByteArrayOutputStream()
+            scaledBmp.compress(Bitmap.CompressFormat.JPEG, q, baos)
+            jpegBytes = baos.toByteArray()
+            if (jpegBytes.size <= 450_000) break
+        }
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        ArenaMediaDraft(
+            messageType = "IMAGE",
+            base64 = b64,
+            fileName = displayName,
+            mimeType = "image/jpeg",
+            sizeBytes = jpegBytes.size.toLong(),
+            previewBitmap = scaledBmp,
+        )
+    }.getOrNull()
+}
+
+private suspend fun prepareFileMediaDraft(context: Context, uri: Uri): ArenaMediaDraftResult = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        var fileName = "document"
+        var declaredSize = -1L
+        resolver.query(uri, null, null, null, null)?.use { c ->
+            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+            if (c.moveToFirst()) {
+                if (nameIdx >= 0) fileName = c.getString(nameIdx) ?: fileName
+                if (sizeIdx >= 0) declaredSize = c.getLong(sizeIdx)
+            }
+        }
+        if (declaredSize > 440_000L) {
+            return@runCatching ArenaMediaDraftResult(null, "File is too large (max ~440 KB).")
+        }
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@runCatching ArenaMediaDraftResult(null, "Unable to read file.")
+        if (bytes.size > 440_000) {
+            return@runCatching ArenaMediaDraftResult(null, "File is too large (max ~440 KB).")
+        }
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        ArenaMediaDraftResult(
+            draft = ArenaMediaDraft(
+                messageType = "FILE",
+                base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                fileName = fileName,
+                mimeType = mime,
+                sizeBytes = bytes.size.toLong(),
+                previewBitmap = null,
+            ),
+        )
+    }.getOrElse {
+        ArenaMediaDraftResult(null, "Could not attach selected file.")
+    }
+}
+
+private suspend fun saveArenaMediaToDevice(
+    context: Context,
+    message: ArenaMessage,
+    onFeedback: (String) -> Unit,
+) {
+    val resultMsg = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = when {
+                !message.mediaBase64.isNullOrBlank() -> Base64.decode(message.mediaBase64, Base64.DEFAULT)
+                !message.mediaUrl.isNullOrBlank() -> URL(message.mediaUrl).openStream().use { it.readBytes() }
+                else -> return@runCatching "Nothing to save."
+            }
+            val isImage = message.messageType == "IMAGE"
+            val defaultName = if (isImage) "smilesleep_${System.currentTimeMillis()}.jpg" else "smilesleep_file_${System.currentTimeMillis()}"
+            val fileName = message.mediaName?.takeIf { it.isNotBlank() } ?: defaultName
+            val mimeType = message.mediaMime?.takeIf { it.isNotBlank() } ?: if (isImage) "image/jpeg" else "application/octet-stream"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        if (isImage) Environment.DIRECTORY_PICTURES + "/Smilesleep" else Environment.DIRECTORY_DOWNLOADS + "/Smilesleep",
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = if (isImage) {
+                    context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                } else {
+                    context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                } ?: return@runCatching "Could not create destination file."
+
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                if (isImage) "Saved to Pictures/Smilesleep" else "Saved to Downloads/Smilesleep"
+            } else {
+                val dir = File(context.cacheDir, "shared_media").apply { mkdirs() }
+                val outFile = File(dir, fileName).apply { writeBytes(bytes) }
+                val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(shareIntent, "Save or share $fileName").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+                "Opened save/share options"
+            }
+        }.getOrElse { "Could not save file." }
+    }
+    onFeedback(resultMsg)
+}
+

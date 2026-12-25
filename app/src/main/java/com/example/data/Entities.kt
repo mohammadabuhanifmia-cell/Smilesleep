@@ -978,6 +978,64 @@ enum class ArenaMessageDeliveryState {
     READ,            // double blue ticks ✓✓
 }
 
+data class PreSleepTask(
+    val id: String,
+    val title: String,
+    val description: String = "",
+    val coverImageSource: String = "", // HTTPS URL or data:image/... base64
+    val timeTakenText: String = "",
+    val scheduledTimeText: String = "",
+    val importance: String = "Normal", // Essential, High, Normal, Low
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+object PreSleepTaskCodec {
+    fun parse(json: String): List<PreSleepTask> {
+        if (json.isBlank() || json == "[]") return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title").trim()
+                    if (title.isBlank()) continue
+                    add(
+                        PreSleepTask(
+                            id = o.optString("id").ifBlank { "pst_${i}_${title.hashCode()}" },
+                            title = title,
+                            description = o.optString("description").trim(),
+                            coverImageSource = o.optString("cover").trim(),
+                            timeTakenText = o.optString("timeTaken").trim(),
+                            scheduledTimeText = o.optString("timeAt").trim(),
+                            importance = o.optString("importance").trim().ifBlank { "Normal" },
+                            createdAt = o.optLong("createdAt", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encode(tasks: List<PreSleepTask>): String {
+        val arr = org.json.JSONArray()
+        tasks.take(30).forEach { t ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("id", t.id)
+                    put("title", t.title)
+                    put("description", t.description)
+                    put("cover", t.coverImageSource)
+                    put("timeTaken", t.timeTakenText)
+                    put("timeAt", t.scheduledTimeText)
+                    put("importance", t.importance)
+                    put("createdAt", t.createdAt)
+                },
+            )
+        }
+        return arr.toString()
+    }
+}
+
 data class ArenaMessage(
     val id: String,
     val chatId: String,
@@ -992,7 +1050,7 @@ data class ArenaMessage(
     val senderAvatarDecorationUrl: String? = null,
     val senderNameplateUrl: String? = null,
     val text: String,
-    val messageType: String = "TEXT", // TEXT, CHALLENGE, VOICE, STICKER
+    val messageType: String = "TEXT", // TEXT, CHALLENGE, VOICE, STICKER, IMAGE, FILE
     val replyToId: String? = null,
     val replyToText: String? = null,
     val replyToSenderName: String? = null,
@@ -1002,6 +1060,12 @@ data class ArenaMessage(
     val voiceBase64: String? = null,
     val voiceDurationSec: Int = 0,
     val stickerUrl: String? = null,
+    val mediaUrl: String? = null,
+    val mediaBase64: String? = null,
+    val mediaName: String? = null,
+    val mediaMime: String? = null,
+    val mediaSizeBytes: Long = 0L,
+    val actionRoute: String? = null,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
     val deletedForUids: List<String> = emptyList(),

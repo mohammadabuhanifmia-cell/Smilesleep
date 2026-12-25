@@ -606,4 +606,138 @@ fun AnimatedBundledOrRemoteGif(
     }
 }
 
+/**
+ * Plays a remote/cached GIF or WebP ONCE (never loops) and triggers [onFinished] immediately
+ * when the single playback completes based on the actual GIF frame delay sum.
+ */
+@Composable
+fun OneShotGifPlayer(
+    url: String,
+    onFinished: () -> Unit,
+    contentDescription: String? = null,
+    contentScale: ContentScale = ContentScale.Fit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var loadedDrawable by remember(url) { mutableStateOf<Drawable?>(null) }
+    var durationMs by remember(url) { mutableStateOf(2600L) }
+
+    LaunchedEffect(url) {
+        loadedDrawable = null
+        val file = CosmeticMediaSupport.fetchRawFile(context, url)
+        if (file == null) {
+            kotlinx.coroutines.delay(900L)
+            onFinished()
+            return@LaunchedEffect
+        }
+        val (drawable, parsedDuration) = withContext(Dispatchers.IO) {
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0)
+            val dur = parseGifDurationMs(bytes)
+            val fmt = CosmeticMediaSupport.detectImageFormat(bytes)
+            val d: Drawable? = runCatching {
+                when {
+                    fmt?.mime == "image/gif" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            val src = ImageDecoder.createSource(file)
+                            ImageDecoder.decodeDrawable(src) { decoder, _, _ ->
+                                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            }.also { decoded ->
+                                if (decoded is AnimatedImageDrawable) {
+                                    decoded.repeatCount = 0
+                                }
+                            }
+                        } else {
+                            GifDrawable(FileLoader(file.absolutePath)).apply {
+                                setLoopLimit(1)
+                            }
+                        }
+                    }
+                    fmt?.mime == "image/webp" && (fmt.isAnimated || runCatching { WebPParser.isAWebP(file.absolutePath) }.getOrDefault(false)) -> {
+                        WebPDrawable(FileLoader(file.absolutePath)).apply {
+                            setLoopLimit(1)
+                        }
+                    }
+                    fmt?.mime == "image/png" && (fmt.isAnimated || runCatching { APNGParser.isAPNG(file.absolutePath) }.getOrDefault(false)) -> {
+                        APNGDrawable(FileLoader(file.absolutePath)).apply {
+                            setLoopLimit(1)
+                        }
+                    }
+                    else -> {
+                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                        if (bmp != null) BitmapDrawable(context.resources, bmp) else null
+                    }
+                }
+            }.getOrNull()
+            d to dur
+        }
+        durationMs = parsedDuration
+        loadedDrawable = drawable
+        kotlinx.coroutines.delay(parsedDuration)
+        onFinished()
+    }
+
+    val scaleType = when (contentScale) {
+        ContentScale.Crop -> ImageView.ScaleType.CENTER_CROP
+        ContentScale.FillBounds -> ImageView.ScaleType.FIT_XY
+        else -> ImageView.ScaleType.FIT_CENTER
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                isClickable = false
+                isFocusable = false
+                setOnTouchListener { _, _ -> false }
+                this.contentDescription = contentDescription
+                this.scaleType = scaleType
+                adjustViewBounds = false
+            }
+        },
+        update = { imageView ->
+            imageView.scaleType = scaleType
+            imageView.contentDescription = contentDescription
+            val cur = imageView.drawable
+            val next = loadedDrawable
+            if (cur !== next) {
+                if (cur is Animatable && cur.isRunning) {
+                    runCatching { cur.stop() }
+                }
+                imageView.setImageDrawable(next)
+                if (next is Animatable && !next.isRunning) {
+                    runCatching { next.start() }
+                }
+            }
+        },
+        onRelease = { imageView ->
+            val d = imageView.drawable
+            if (d is Animatable && d.isRunning) {
+                runCatching { d.stop() }
+            }
+            imageView.setImageDrawable(null)
+        },
+    )
+}
+
+private fun parseGifDurationMs(bytes: ByteArray): Long {
+    if (bytes.size < 20) return 2400L
+    val isGif = bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
+    if (!isGif) return 2400L
+    var totalMs = 0L
+    var i = 0
+    while (i + 7 < bytes.size) {
+        if (bytes[i] == 0x21.toByte() && bytes[i + 1] == 0xF9.toByte() && (bytes[i + 2].toInt() and 0xFF) == 4) {
+            val lo = bytes[i + 4].toInt() and 0xFF
+            val hi = bytes[i + 5].toInt() and 0xFF
+            val delayCs = ((hi shl 8) or lo).coerceAtLeast(2)
+            totalMs += delayCs * 10L
+            i += 8
+        } else {
+            i++
+        }
+    }
+    return totalMs.takeIf { it > 0L }?.coerceIn(1500L, 6500L) ?: 2600L
+}
+
+
 

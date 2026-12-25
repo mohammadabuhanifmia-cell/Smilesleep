@@ -173,6 +173,7 @@ fun HomeScreen(
     onOpenNavDrawer: (() -> Unit)? = null,
     weather: LocalWeatherSnapshot? = null,
     onOpenSkyLanterns: () -> Unit = {},
+    onOpenSleepMode: () -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -1091,11 +1092,35 @@ fun HomeScreen(
             }
         }
 
-        // Subtle, non-blocking local weather atmosphere overlay
-        WeatherAtmosphereOverlay(
-            weather = weather,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Subtle, non-blocking local weather atmosphere overlay (user-toggleable in drawer)
+        if (preferences.homeWeatherAnimationEnabled) {
+            WeatherAtmosphereOverlay(
+                weather = weather,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Bottom-right quick launcher for Sleep Mode ritual
+        Surface(
+            shape = CircleShape,
+            color = smile.cardSurface,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .size(56.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenSleepMode)
+                .testTag("home_sleep_mode_fab"),
+        ) {
+            AsyncImage(
+                model = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq5X68WOTRAUYQn3NjteXk5DLO9f7v6Icpihlz",
+                contentDescription = "Open Sleep Mode",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // Waterfall from top + fire flames from bottom Easter Egg overlay (native animated GIFs, non-blocking)
         AnimatedVisibility(

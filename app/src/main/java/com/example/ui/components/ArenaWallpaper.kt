@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lock
@@ -268,6 +269,7 @@ fun ArenaMessageActionSheet(
     onCopy: () -> Unit,
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: () -> Unit,
+    onDownloadMedia: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -325,15 +327,31 @@ fun ArenaMessageActionSheet(
                         onDismiss()
                     },
                 )
-                ActionSheetRow(
-                    icon = Icons.Rounded.ContentCopy,
-                    label = "Copy text",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onCopy()
-                        onDismiss()
-                    },
-                )
+                if (onDownloadMedia != null &&
+                    (message.messageType == "IMAGE" || message.messageType == "FILE") &&
+                    (!message.mediaBase64.isNullOrBlank() || !message.mediaUrl.isNullOrBlank())
+                ) {
+                    ActionSheetRow(
+                        icon = Icons.Rounded.Download,
+                        label = if (message.messageType == "IMAGE") "Save image" else "Save file",
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            onDownloadMedia()
+                            onDismiss()
+                        },
+                    )
+                }
+                if (message.text.isNotBlank()) {
+                    ActionSheetRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        label = "Copy text",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onCopy()
+                            onDismiss()
+                        },
+                    )
+                }
                 if (isOwnMessage && message.messageType == "TEXT") {
                     ActionSheetRow(
                         icon = Icons.Rounded.Edit,

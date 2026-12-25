@@ -142,16 +142,39 @@ object RoboModerator {
         return "@$cleanHandle Your message was removed. Because violations continued after your temporary block, you are now permanently blocked from all Global & Event chats until an Admin approves your unblock request."
     }
 
-    fun newEventAnnouncement(eventTitle: String, rewardLabel: String, subtitle: String): String {
-        val reward = rewardLabel.trim().takeIf { it.isNotBlank() }?.let { " • Reward: $it" }.orEmpty()
-        val detail = subtitle.trim().take(180).takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
-        return "New Event: ${eventTitle.trim()}$reward$detail\nOpen Events in Chat Arena to join."
+    fun newEventAnnouncement(
+        eventTitle: String,
+        rewardLabel: String,
+        subtitle: String,
+        coverImageUrl: String? = null,
+    ): String {
+        val cleanTitle = eventTitle.trim().ifBlank { "Community Event" }
+        val reward = rewardLabel.trim().ifBlank { "+50 XP" }
+        val detail = subtitle.trim().take(220)
+        return buildString {
+            append("✨ **New Community Event: $cleanTitle**\n")
+            if (detail.isNotBlank()) {
+                append("$detail\n")
+            }
+            append("- **Reward:** $reward\n")
+            append("- **How to join:** Open the **Events** tab in Chat Arena & tap Join")
+        }
     }
 
-    fun newUpdateAnnouncement(version: String, title: String, summary: String): String {
-        val headline = title.trim().ifBlank { "A new version is ready" }
-        val cleanSummary = summary.trim().take(240).takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
-        return "New Update ($version): $headline$cleanSummary\nGo to Settings → App Updates to install."
+    fun newUpdateAnnouncement(
+        version: String,
+        title: String,
+        summary: String,
+    ): String {
+        val headline = title.trim().ifBlank { "Fresh Improvements Ready" }
+        val cleanSummary = summary.trim().take(280)
+        return buildString {
+            append("🚀 **Smilesleep $version — $headline**\n")
+            if (cleanSummary.isNotBlank()) {
+                append("$cleanSummary\n")
+            }
+            append("- **Install now:** Open **Settings → App Updates** to download & upgrade")
+        }
     }
 
     fun formatDurationRemaining(remainingMs: Long): String {
@@ -204,6 +227,8 @@ object RoboModerator {
         replyToId: String? = null,
         replyToText: String? = null,
         replyToSenderName: String? = null,
+        mediaUrl: String? = null,
+        actionRoute: String? = null,
     ): ArenaMessage = ArenaMessage(
         id = "robo_${createdAt}_${UUID.randomUUID().toString().take(6)}",
         chatId = chatId,
@@ -217,6 +242,8 @@ object RoboModerator {
         replyToId = replyToId,
         replyToText = replyToText,
         replyToSenderName = replyToSenderName,
+        mediaUrl = mediaUrl?.takeIf { it.startsWith("https://") },
+        actionRoute = actionRoute?.takeIf { it.isNotBlank() },
         createdAt = createdAt,
         readByUids = listOf(ROBO_UID),
     )
@@ -249,6 +276,8 @@ object RoboModerator {
                             senderAvatarDecorationUrl = o.optString("decor").ifBlank { null },
                             text = cleanText,
                             messageType = rawType,
+                            mediaUrl = o.optString("mediaUrl").takeIf { it.startsWith("https://") },
+                            actionRoute = o.optString("actionRoute").ifBlank { null },
                             createdAt = o.optLong("createdAt", 0L),
                         ),
                     )
@@ -271,6 +300,8 @@ object RoboModerator {
                     put("decor", m.senderAvatarDecorationUrl.orEmpty())
                     put("text", m.text)
                     put("type", m.messageType.ifBlank { "TEXT" })
+                    if (!m.mediaUrl.isNullOrBlank()) put("mediaUrl", m.mediaUrl)
+                    if (!m.actionRoute.isNullOrBlank()) put("actionRoute", m.actionRoute)
                     put("createdAt", m.createdAt)
                 },
             )

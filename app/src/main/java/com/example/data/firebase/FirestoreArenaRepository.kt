@@ -268,6 +268,11 @@ data class ArenaMessageDoc(
     val voiceBase64: String? = null,
     val voiceDurationSec: Int = 0,
     val stickerUrl: String? = null,
+    val mediaUrl: String? = null,
+    val mediaBase64: String? = null,
+    val mediaName: String? = null,
+    val mediaMime: String? = null,
+    val mediaSizeBytes: Long = 0L,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
     val deletedForUids: List<String> = emptyList(),
@@ -301,6 +306,11 @@ data class ArenaMessageDoc(
         voiceBase64 = voiceBase64,
         voiceDurationSec = voiceDurationSec.coerceIn(0, 35),
         stickerUrl = stickerUrl?.takeIf { it.startsWith("https://") },
+        mediaUrl = mediaUrl?.takeIf { it.startsWith("https://") },
+        mediaBase64 = mediaBase64,
+        mediaName = mediaName,
+        mediaMime = mediaMime,
+        mediaSizeBytes = mediaSizeBytes.coerceAtLeast(0L),
         isEdited = isEdited,
         deletedForEveryone = deletedForEveryone,
         deletedForUids = deletedForUids,
@@ -503,6 +513,11 @@ class FirestoreArenaRepository(context: Context) {
             voiceBase64 = getString("voiceBase64"),
             voiceDurationSec = (getLong("voiceDurationSec") ?: 0L).toInt().coerceIn(0, 35),
             stickerUrl = getString("stickerUrl")?.takeIf { it.startsWith("https://") },
+            mediaUrl = getString("mediaUrl")?.takeIf { it.startsWith("https://") },
+            mediaBase64 = getString("mediaBase64"),
+            mediaName = getString("mediaName"),
+            mediaMime = getString("mediaMime"),
+            mediaSizeBytes = (getLong("mediaSizeBytes") ?: 0L).coerceAtLeast(0L),
             isEdited = boolAny("isEdited", "edited"),
             deletedForEveryone = boolAny("deletedForEveryone"),
             deletedForUids = stringList("deletedForUids"),
@@ -1551,6 +1566,11 @@ class FirestoreArenaRepository(context: Context) {
         voiceBase64: String? = null,
         voiceDurationSec: Int = 0,
         stickerUrl: String? = null,
+        mediaUrl: String? = null,
+        mediaBase64: String? = null,
+        mediaName: String? = null,
+        mediaMime: String? = null,
+        mediaSizeBytes: Long = 0L,
     ): Result<Unit> = try {
         val uid = requireUid()
         val isGlobal = isRegionalLoungeChatId(chatId)
@@ -1562,7 +1582,7 @@ class FirestoreArenaRepository(context: Context) {
             }
         }
         val safeType = when (messageType) {
-            "CHALLENGE", "VOICE", "STICKER" -> messageType
+            "CHALLENGE", "VOICE", "STICKER", "IMAGE", "FILE" -> messageType
             else -> "TEXT"
         }
         val cleanText = text.trim().take(2000)
@@ -1570,7 +1590,9 @@ class FirestoreArenaRepository(context: Context) {
             cleanText.isNotEmpty() ||
                 safeType == "CHALLENGE" ||
                 (safeType == "VOICE" && !voiceBase64.isNullOrBlank()) ||
-                (safeType == "STICKER" && !stickerUrl.isNullOrBlank()),
+                (safeType == "STICKER" && !stickerUrl.isNullOrBlank()) ||
+                (safeType == "IMAGE" && (!mediaBase64.isNullOrBlank() || !mediaUrl.isNullOrBlank())) ||
+                (safeType == "FILE" && (!mediaBase64.isNullOrBlank() || !mediaUrl.isNullOrBlank())),
         ) { "Message cannot be empty." }
 
         val safeHandle = senderProfile.handle.lowercase()
@@ -1622,12 +1644,23 @@ class FirestoreArenaRepository(context: Context) {
         stickerUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
             msgPayload["stickerUrl"] = it
         }
+        mediaUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
+            msgPayload["mediaUrl"] = it
+        }
+        mediaBase64?.takeIf { it.isNotBlank() && it.length <= 680_000 }?.let {
+            msgPayload["mediaBase64"] = it
+        }
+        mediaName?.takeIf { it.isNotBlank() }?.let { msgPayload["mediaName"] = it.take(120) }
+        mediaMime?.takeIf { it.isNotBlank() }?.let { msgPayload["mediaMime"] = it.take(80) }
+        if (mediaSizeBytes > 0L) msgPayload["mediaSizeBytes"] = mediaSizeBytes
 
         val nowMs = System.currentTimeMillis()
         val roomPreview = when (safeType) {
             "CHALLENGE" -> "Challenge: ${challengeTitle ?: cleanText}".take(400)
             "VOICE" -> "🎤 Voice note (${voiceDurationSec.coerceAtLeast(1)}s)"
             "STICKER" -> "${cleanText.ifBlank { "✨" }} Sticker".take(400)
+            "IMAGE" -> if (cleanText.isNotBlank()) "📷 $cleanText".take(400) else "📷 Photo"
+            "FILE" -> "📄 ${(mediaName ?: cleanText).ifBlank { "Document" }}".take(400)
             else -> cleanText.take(400)
         }
         val roomPayload: Map<String, Any> = if (isEvent) {

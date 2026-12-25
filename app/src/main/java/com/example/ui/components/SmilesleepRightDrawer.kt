@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaUserProfile
@@ -89,9 +90,12 @@ fun SmilesleepRightDrawer(
     weather: LocalWeatherSnapshot? = null,
     weatherLoading: Boolean = false,
     hasLocationPermission: Boolean = false,
+    homeWeatherAnimationEnabled: Boolean = true,
+    onToggleHomeWeatherAnimation: (Boolean) -> Unit = {},
     onRequestLocationPermission: () -> Unit = {},
     onRefreshWeather: () -> Unit = {},
     onSelectTheme: (ThemeMode) -> Unit,
+    onOpenSleepMode: () -> Unit = {},
     onOpenDreamGuard: () -> Unit,
     onOpenAi: () -> Unit,
     onOpenNightlyReads: () -> Unit,
@@ -431,6 +435,27 @@ fun SmilesleepRightDrawer(
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                     )
 
+                    DrawerItemRow(
+                        title = "Sleep Mode",
+                        subtitle = "Guided bedtime ritual, alarm & dim mode",
+                        accentTint = primary,
+                        leadingContent = {
+                            AsyncImage(
+                                model = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq5X68WOTRAUYQn3NjteXk5DLO9f7v6Icpihlz",
+                                contentDescription = "Sleep Mode",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape),
+                            )
+                        },
+                        testTag = "nav_menu_sleep_mode",
+                        onClick = {
+                            onDismiss()
+                            onOpenSleepMode()
+                        },
+                    )
+
                     // Smilesleep AI
                     DrawerItemRow(
                         title = "Smilesleep AI",
@@ -547,6 +572,8 @@ fun SmilesleepRightDrawer(
                         weather = weather,
                         isLoading = weatherLoading,
                         hasLocationPermission = hasLocationPermission,
+                        homeWeatherAnimationEnabled = homeWeatherAnimationEnabled,
+                        onToggleHomeWeatherAnimation = onToggleHomeWeatherAnimation,
                         onRequestLocationPermission = onRequestLocationPermission,
                         onRefresh = onRefreshWeather,
                         modifier = Modifier.padding(top = 6.dp),

@@ -96,11 +96,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.AdminMessageSearchHit
+import com.example.data.AdminSecurityConfig
 import com.example.data.AiEventDraft
 import com.example.data.AiStoryDraft
+import com.example.data.ArenaCloudWallpaper
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaEventBanner
@@ -121,6 +130,7 @@ import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaLayeredProfileHeader
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.PaymentProviderLogoBadge
+import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.decodeBase64Image
 import com.example.ui.theme.SmileTheme
@@ -207,12 +217,28 @@ fun AdminScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onClearActiveAppUpdate: () -> Unit = {},
     onDeleteAppUpdateHistoryItem: (String) -> Unit = {},
+    isPrimaryAdmin: Boolean = false,
+    adminSecurityConfig: AdminSecurityConfig = AdminSecurityConfig(),
+    adminUnlockLoading: Boolean = false,
+    adminUnlockError: String? = null,
+    onUnlockAdminWithPassword: (password: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
+    onClearAdminUnlockError: () -> Unit = {},
+    onSaveAdminUnlockPassword: (password: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
+    onClearAdminUnlockPassword: (onDone: (Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "Unavailable") },
+    arenaWallpapers: List<ArenaCloudWallpaper> = emptyList(),
+    onPublishWallpaper: (title: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, cb -> cb(false, "Unavailable") },
+    onToggleWallpaperPro: (wallpaper: ArenaCloudWallpaper, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(false, "Unavailable") },
+    onDeleteWallpaper: (wallpaper: ArenaCloudWallpaper, onDone: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
+    adminMessageSearchResults: List<AdminMessageSearchHit> = emptyList(),
+    adminMessageSearchLoading: Boolean = false,
+    onSearchAdminMessages: (String) -> Unit = {},
+    onDeleteAnyAdminMessage: (AdminMessageSearchHit) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Overview, 1=Audio, 2=Nightly, 3=Requests, 4=Bugs, 5=Orders, 6=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Account, 1=Overview, 2=Home, ..., 11=Wallpapers, 12=Messages, 13=Updates, 14=Manage
     val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
     val pendingBugCount = remember(allBugReports) { allBugReports.count { it.status == "pending" } }
     val pendingOrderCount = remember(allCreditOrders) { allCreditOrders.count { it.status == "pending" } }
@@ -230,7 +256,8 @@ fun AdminScreen(
         contentAlignment = Alignment.TopCenter,
     ) {
         if (!isAdminUser) {
-            // Backend-enforced verified Google Admin gate
+            var passwordInput by remember { mutableStateOf("") }
+            var unlockSuccessHint by remember { mutableStateOf<String?>(null) }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -254,46 +281,113 @@ fun AdminScreen(
                             modifier = Modifier
                                 .size(68.dp)
                                 .clip(CircleShape)
-                                .background(smile.coralSoft),
+                                .background(smile.blueSoft),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Shield,
+                                imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
-                                tint = smile.coralIcon,
+                                tint = primary,
                                 modifier = Modifier.size(34.dp),
                             )
                         }
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = "Admin Access Restricted",
+                            text = "Admin Access",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "For security, only the verified Smilesleep administrator Google account (${GoogleAuthHelper.PRIMARY_ADMIN_EMAIL}) can manage Explore audio or Nightly reads.",
+                            text = "Sign in as the primary admin (${GoogleAuthHelper.PRIMARY_ADMIN_EMAIL}) or unlock this account using your Admin Access Password.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = smile.mutedPill,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Signed in as: ${currentUserEmail ?: "Unknown"}",
+                                text = "Signed in as: ${currentUserEmail ?: "Not signed in"}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(10.dp),
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        Button(
+                        if (!currentUserEmail.isNullOrBlank()) {
+                            Spacer(Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = passwordInput,
+                                onValueChange = {
+                                    passwordInput = it
+                                    if (adminUnlockError != null) onClearAdminUnlockError()
+                                    if (unlockSuccessHint != null) unlockSuccessHint = null
+                                },
+                                label = { Text("Admin Access Password") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_unlock_password_input"),
+                            )
+                            if (!adminUnlockError.isNullOrBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = adminUnlockError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            if (!unlockSuccessHint.isNullOrBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = unlockSuccessHint.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = smile.successIcon,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = {
+                                    if (passwordInput.isNotBlank()) {
+                                        onUnlockAdminWithPassword(passwordInput) { ok, msg ->
+                                            if (ok) {
+                                                passwordInput = ""
+                                                unlockSuccessHint = msg
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !adminUnlockLoading && passwordInput.isNotBlank(),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("admin_unlock_submit_button"),
+                            ) {
+                                if (adminUnlockLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Unlock Admin Studio", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
                             onClick = onDismiss,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -366,6 +460,7 @@ fun AdminScreen(
 
                 // Horizontally scrollable section bar (zero wrapping/truncation)
                 val tabs = listOf(
+                    "Account",
                     "Overview",
                     "Home",
                     "Audio",
@@ -376,6 +471,8 @@ fun AdminScreen(
                     if (safetyReportCount > 0) "Reports ($safetyReportCount)" else "Reports",
                     "Arena",
                     "Cosmetics",
+                    "Wallpapers",
+                    "Messages",
                     "Updates",
                     "Manage",
                 )
@@ -414,23 +511,31 @@ fun AdminScreen(
                 Spacer(Modifier.height(6.dp))
 
                 when (activeSection) {
-                    0 -> AdminOverviewSection(
+                    0 -> AdminAccountSection(
+                        currentUserEmail = currentUserEmail,
+                        isPrimaryAdmin = isPrimaryAdmin,
+                        config = adminSecurityConfig,
+                        onSavePassword = onSaveAdminUnlockPassword,
+                        onClearPassword = onClearAdminUnlockPassword,
+                    )
+
+                    1 -> AdminOverviewSection(
                         currentUserEmail = currentUserEmail,
                         exploreState = exploreState,
                         storyCount = cloudStories.size,
-                        onGoAdd = { activeSection = 2 },
-                        onGoNightly = { activeSection = 3 },
-                        onGoManage = { activeSection = 11 },
+                        onGoAdd = { activeSection = 3 },
+                        onGoNightly = { activeSection = 4 },
+                        onGoManage = { activeSection = 14 },
                     )
 
-                    1 -> AdminHomeBannersSection(
+                    2 -> AdminHomeBannersSection(
                         banners = homeBanners,
                         onPublish = onPublishHomeBanner,
                         onUpdate = onUpdateHomeBanner,
                         onDelete = onDeleteHomeBanner,
                     )
 
-                    2 -> AdminPublishSection(
+                    3 -> AdminPublishSection(
                         adminUploadState = adminUploadState,
                         ytState = ytState,
                         onLookupYouTube = onLookupYouTube,
@@ -439,7 +544,7 @@ fun AdminScreen(
                         onClearUploadState = onClearUploadState,
                     )
 
-                    3 -> AdminNightlySection(
+                    4 -> AdminNightlySection(
                         cloudStories = cloudStories,
                         adminStoryState = adminStoryState,
                         onPublishStory = onPublishStory,
@@ -448,48 +553,62 @@ fun AdminScreen(
                         onClearStoryState = onClearStoryState,
                     )
 
-                    4 -> AdminRequestsSection(
+                    5 -> AdminRequestsSection(
                         recommendations = allRecommendations,
                         onApprove = onApproveRecommendation,
                         onDecline = onDeclineRecommendation,
                         onDelete = onDeleteRecommendation,
                     )
 
-                    5 -> AdminBugsSection(
+                    6 -> AdminBugsSection(
                         reports = allBugReports,
                         onReview = onReviewBugReport,
                         onDelete = onDeleteBugReport,
                     )
 
-                    6 -> AdminOrdersSection(
+                    7 -> AdminOrdersSection(
                         orders = allCreditOrders,
                         onApprove = onApproveCreditOrder,
                         onDecline = onDeclineCreditOrder,
                         onDelete = onDeleteCreditOrder,
                     )
 
-                    7 -> AdminSafetyReportsSection(
+                    8 -> AdminSafetyReportsSection(
                         reports = allSafetyReports,
                         onDismissReport = onDismissSafetyReport,
                         onSuspendUser = onSuspendReportedUser,
                         onApproveUnblockRequest = onApproveUnblockRequest,
                     )
 
-                    8 -> AdminArenaEventsSection(
+                    9 -> AdminArenaEventsSection(
                         events = arenaEvents,
                         onPublish = onPublishArenaEvent,
                         onAiDraftEvent = onAiDraftEvent,
                         onDelete = onDeleteArenaEvent,
                     )
 
-                    9 -> AdminArenaCosmeticsSection(
+                    10 -> AdminArenaCosmeticsSection(
                         cosmetics = arenaCosmetics,
                         onPublish = onPublishArenaCosmetic,
                         onUpdate = onUpdateArenaCosmetic,
                         onDelete = onDeleteArenaCosmetic,
                     )
 
-                    10 -> AdminUpdatesSection(
+                    11 -> AdminWallpapersSection(
+                        wallpapers = arenaWallpapers,
+                        onPublish = onPublishWallpaper,
+                        onTogglePro = onToggleWallpaperPro,
+                        onDelete = onDeleteWallpaper,
+                    )
+
+                    12 -> AdminMessagesSearchSection(
+                        results = adminMessageSearchResults,
+                        loading = adminMessageSearchLoading,
+                        onSearch = onSearchAdminMessages,
+                        onDeleteMessage = onDeleteAnyAdminMessage,
+                    )
+
+                    13 -> AdminUpdatesSection(
                         activeUpdate = activeAppUpdate,
                         updateHistory = appUpdateHistory,
                         githubReleases = githubReleases,
@@ -503,11 +622,11 @@ fun AdminScreen(
                         onDeleteHistoryItem = onDeleteAppUpdateHistoryItem,
                     )
 
-                    11 -> AdminManageSection(
+                    14 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
-                        onGoAdd = { activeSection = 2 },
+                        onGoAdd = { activeSection = 3 },
                     )
                 }
             }
@@ -3906,8 +4025,548 @@ private fun AdminSafetyReportsSection(
     }
 }
 
+@Composable
+private fun AdminAccountSection(
+    currentUserEmail: String?,
+    isPrimaryAdmin: Boolean,
+    config: AdminSecurityConfig,
+    onSavePassword: (String, (Boolean, String) -> Unit) -> Unit,
+    onClearPassword: ((Boolean, String) -> Unit) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(smile.blueSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isPrimaryAdmin) Icons.Rounded.VerifiedUser else Icons.Rounded.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isPrimaryAdmin) "Primary Administrator" else "Unlocked Secondary Admin",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = currentUserEmail ?: "Signed in",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (config.hasPassword) smile.successSoft else smile.mutedPill,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (config.hasPassword) {
+                                "Cross-account unlock password is ENABLED."
+                            } else {
+                                "No unlock password set yet. Only ${GoogleAuthHelper.PRIMARY_ADMIN_EMAIL} can access Admin Studio."
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (config.hasPassword) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+            }
+        }
 
+        if (isPrimaryAdmin) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Admin Access Password",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Stored securely as a salted SHA-256 hash in Firestore (never hardcoded in the app). Any signed-in Google account can unlock Admin Studio by entering this password.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it; feedback = null },
+                            label = { Text(if (config.hasPassword) "New Access Password (min 6 chars)" else "Set Access Password (min 6 chars)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("admin_account_new_password"),
+                        )
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it; feedback = null },
+                            label = { Text("Confirm Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("admin_account_confirm_password"),
+                        )
+                        feedback?.let { (ok, msg) ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (ok) smile.successIcon else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    when {
+                                        newPassword.length < 6 -> feedback = false to "Password must be at least 6 characters."
+                                        newPassword != confirmPassword -> feedback = false to "Passwords do not match."
+                                        else -> {
+                                            isSaving = true
+                                            onSavePassword(newPassword) { ok, msg ->
+                                                isSaving = false
+                                                feedback = ok to msg
+                                                if (ok) {
+                                                    newPassword = ""
+                                                    confirmPassword = ""
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isSaving && newPassword.isNotBlank(),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("admin_account_save_password_btn"),
+                            ) {
+                                if (isSaving) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Text("Save Password", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            if (config.hasPassword) {
+                                OutlinedButton(
+                                    onClick = {
+                                        isSaving = true
+                                        onClearPassword { ok, msg ->
+                                            isSaving = false
+                                            feedback = ok to msg
+                                        }
+                                    },
+                                    enabled = !isSaving,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Text("Disable", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
+@Composable
+private fun AdminWallpapersSection(
+    wallpapers: List<ArenaCloudWallpaper>,
+    onPublish: (title: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
+    onTogglePro: (ArenaCloudWallpaper, Boolean, (Boolean, String) -> Unit) -> Unit,
+    onDelete: (ArenaCloudWallpaper, (Boolean, String) -> Unit) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    var title by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("") }
+    var isProOnly by remember { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Publish Chat Wallpaper",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedTextField(
+                        value = imageUrl,
+                        onValueChange = { imageUrl = it; feedback = null },
+                        label = { Text("Portrait Image URL (https://...)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_wallpaper_url_input"),
+                    )
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it.take(60) },
+                        label = { Text("Title (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pro Exclusive",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (isProOnly) "Only Smilesleep Pro members can apply" else "Free for all users",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = isProOnly, onCheckedChange = { isProOnly = it })
+                    }
+                    if (imageUrl.trim().startsWith("https://")) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, smile.divider),
+                            modifier = Modifier
+                                .width(140.dp)
+                                .height(220.dp)
+                                .align(Alignment.CenterHorizontally),
+                        ) {
+                            SubcomposeAsyncImage(
+                                model = imageUrl.trim(),
+                                contentDescription = "Wallpaper preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                                loading = {
+                                    ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(16.dp))
+                                },
+                            )
+                        }
+                    }
+                    feedback?.let { (ok, msg) ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (ok) smile.successIcon else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            publishing = true
+                            onPublish(title.trim(), imageUrl.trim(), isProOnly) { ok, msg ->
+                                publishing = false
+                                feedback = ok to msg
+                                if (ok) {
+                                    title = ""
+                                    imageUrl = ""
+                                    isProOnly = false
+                                }
+                            }
+                        },
+                        enabled = !publishing && imageUrl.trim().startsWith("https://"),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_wallpaper_publish_btn"),
+                    ) {
+                        if (publishing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Publish Wallpaper", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
 
+        item {
+            Text(
+                text = "Published Wallpapers (${wallpapers.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        if (wallpapers.isEmpty()) {
+            item {
+                Text(
+                    text = "No cloud wallpapers published yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        } else {
+            items(wallpapers, key = { it.id }) { item ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SubcomposeAsyncImage(
+                            model = item.imageUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(54.dp)
+                                .height(82.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            loading = {
+                                ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(12.dp))
+                            },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title.ifBlank { "Untitled Wallpaper" },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (item.isProOnly) "Pro Exclusive" else "Free",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (item.isProOnly) MaterialTheme.colorScheme.primary else smile.successIcon,
+                            )
+                        }
+                        Switch(
+                            checked = item.isProOnly,
+                            onCheckedChange = { checked -> onTogglePro(item, checked) { _, msg -> feedback = true to msg } },
+                        )
+                        IconButton(onClick = { onDelete(item) { ok, msg -> feedback = ok to msg } }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete wallpaper",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMessagesSearchSection(
+    results: List<AdminMessageSearchHit>,
+    loading: Boolean,
+    onSearch: (String) -> Unit,
+    onDeleteMessage: (AdminMessageSearchHit) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    var query by remember { mutableStateOf("") }
+    var targetToDelete by remember { mutableStateOf<AdminMessageSearchHit?>(null) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Global Message Search & Delete",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Search across regional lounges, event rooms, and private chats (scans top 40 recent rooms × last 50 messages).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = { Text("Search text, sender, or room") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).testTag("admin_messages_search_input"),
+                        )
+                        Button(
+                            onClick = { feedback = null; onSearch(query) },
+                            enabled = !loading,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(52.dp).testTag("admin_messages_search_btn"),
+                        ) {
+                            if (loading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.Search, contentDescription = "Search messages")
+                            }
+                        }
+                    }
+                    feedback?.let { (ok, msg) ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (ok) smile.successIcon else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (results.isEmpty() && !loading) {
+            item {
+                Text(
+                    text = "Tap search to scan recent messages across all rooms.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        } else {
+            items(results, key = { "${it.chatId}_${it.message.id}" }) { hit ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(shape = RoundedCornerShape(50), color = smile.blueSoft) {
+                                Text(
+                                    text = hit.roomTitle.ifBlank { hit.chatId },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = "${hit.message.senderName.ifBlank { "Member" }} • ${hit.message.messageType}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = hit.message.text.ifBlank { "(media / attachment)" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { targetToDelete = hit }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete message",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    targetToDelete?.let { hit ->
+        AlertDialog(
+            onDismissRequest = { targetToDelete = null },
+            title = { Text("Delete Message?") },
+            text = { Text("Permanently remove this message from \"${hit.roomTitle}\" by ${hit.message.senderName}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val del = hit
+                        targetToDelete = null
+                        onDeleteMessage(del)
+                        feedback = true to "Removing message from ${del.roomTitle}..."
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { targetToDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+}

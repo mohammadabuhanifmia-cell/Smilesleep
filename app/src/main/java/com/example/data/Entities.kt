@@ -1134,3 +1134,30 @@ data class ArenaOutboxEntity(
     )
 }
 
+const val CUSTOM_GALLERY_WALLPAPER_ID = "custom_gallery"
+const val CLOUD_WALLPAPER_PREFIX = "cloud_"
+
+data class ArenaCloudWallpaper(
+    val id: String,
+    val title: String = "",
+    val imageUrl: String = "",
+    val isProOnly: Boolean = false,
+    val createdBy: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class AdminSecurityConfig(
+    val hasPassword: Boolean = false,
+    val updatedBy: String = "",
+    val updatedAt: Long = 0L,
+)
+
+data class AdminMessageSearchHit(
+    val chatId: String,
+    val roomTitle: String,
+    val isGlobal: Boolean,
+    val isEvent: Boolean,
+    val message: ArenaMessage,
+)
+
+

@@ -30,8 +30,11 @@ import com.example.data.AlarmEntity
 import com.example.data.AmbientTemplates
 import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
+import com.example.data.AdminMessageSearchHit
+import com.example.data.AdminSecurityConfig
 import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
+import com.example.data.ArenaCloudWallpaper
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaDirectoryMember
@@ -45,6 +48,8 @@ import com.example.data.ArenaStickerItem
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.BugReport
+import com.example.data.CLOUD_WALLPAPER_PREFIX
+import com.example.data.CUSTOM_GALLERY_WALLPAPER_ID
 import com.example.data.CloudExploreTrack
 import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
@@ -239,6 +244,27 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _isAdminUser = MutableStateFlow(false)
     val isAdminUser: StateFlow<Boolean> = _isAdminUser.asStateFlow()
 
+    private val _isPrimaryAdmin = MutableStateFlow(false)
+    val isPrimaryAdmin: StateFlow<Boolean> = _isPrimaryAdmin.asStateFlow()
+
+    private val _adminSecurityConfig = MutableStateFlow(AdminSecurityConfig())
+    val adminSecurityConfig: StateFlow<AdminSecurityConfig> = _adminSecurityConfig.asStateFlow()
+
+    private val _adminUnlockLoading = MutableStateFlow(false)
+    val adminUnlockLoading: StateFlow<Boolean> = _adminUnlockLoading.asStateFlow()
+
+    private val _adminUnlockError = MutableStateFlow<String?>(null)
+    val adminUnlockError: StateFlow<String?> = _adminUnlockError.asStateFlow()
+
+    private val _arenaWallpapers = MutableStateFlow<List<ArenaCloudWallpaper>>(emptyList())
+    val arenaWallpapers: StateFlow<List<ArenaCloudWallpaper>> = _arenaWallpapers.asStateFlow()
+
+    private val _adminMessageSearchResults = MutableStateFlow<List<AdminMessageSearchHit>>(emptyList())
+    val adminMessageSearchResults: StateFlow<List<AdminMessageSearchHit>> = _adminMessageSearchResults.asStateFlow()
+
+    private val _adminMessageSearchLoading = MutableStateFlow(false)
+    val adminMessageSearchLoading: StateFlow<Boolean> = _adminMessageSearchLoading.asStateFlow()
+
     private val _adminUploadState = MutableStateFlow(AdminUploadUiState())
     val adminUploadState: StateFlow<AdminUploadUiState> = _adminUploadState.asStateFlow()
 
@@ -383,6 +409,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaAnnouncementsListenerJob: Job? = null
     private var arenaBlockedListenerJob: Job? = null
     private var arenaReportsListenerJob: Job? = null
+    private var arenaWallpapersListenerJob: Job? = null
+    private var adminSecurityListenerJob: Job? = null
     private var arenaTypingClearJob: Job? = null
     private var activePeerProfileJob: Job? = null
     private var followingListenerJob: Job? = null
@@ -1585,37 +1613,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             repo.ensureCloudUserProfile(user)
-            val adminFlag = repo.checkIsCloudAdmin(user) || GoogleAuthHelper.isPrimaryAdmin(user)
+            val isPrimary = GoogleAuthHelper.isPrimaryAdmin(user)
+            _isPrimaryAdmin.value = isPrimary
+            val adminFlag = isPrimary || repo.checkIsCloudAdmin(user)
             _isAdminUser.value = adminFlag
             if (adminFlag) {
-                val active = _activeAppUpdate.value
-                if (active?.mode == UPDATE_MODE_AUTO && !autoUpdateCheckedThisSession) {
-                    maybeAutoPublishFromGitHub(active)
-                }
-                allRecsListenerJob?.cancel()
-                allRecsListenerJob = viewModelScope.launch {
-                    repo.observeAllRecommendations().collect { res ->
-                        res.onSuccess { _allRecommendations.value = it }
-                    }
-                }
-                allBugsListenerJob?.cancel()
-                allBugsListenerJob = viewModelScope.launch {
-                    repo.observeAllBugReports().collect { res ->
-                        res.onSuccess { _allBugReports.value = it }
-                    }
-                }
-                allCreditOrdersListenerJob?.cancel()
-                allCreditOrdersListenerJob = viewModelScope.launch {
-                    repo.observeAllCreditOrders().collect { res ->
-                        res.onSuccess { _allCreditOrders.value = it }
-                    }
-                }
-                arenaReportsListenerJob?.cancel()
-                arenaReportsListenerJob = viewModelScope.launch {
-                    repo.observeArenaSafetyReports().collect { res ->
-                        res.onSuccess { _arenaSafetyReports.value = it }
-                    }
-                }
+                attachAdminListeners()
+            }
+        }
+
+        adminSecurityListenerJob?.cancel()
+        adminSecurityListenerJob = viewModelScope.launch {
+            repo.observeAdminSecurityConfig().collect { res ->
+                res.onSuccess { _adminSecurityConfig.value = it }
+            }
+        }
+
+        arenaWallpapersListenerJob?.cancel()
+        arenaWallpapersListenerJob = viewModelScope.launch {
+            repo.observeArenaWallpapers().collect { res ->
+                res.onSuccess { _arenaWallpapers.value = it }
             }
         }
 
@@ -2115,6 +2132,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaAnnouncementsListenerJob?.cancel()
         arenaBlockedListenerJob?.cancel()
         arenaReportsListenerJob?.cancel()
+        arenaWallpapersListenerJob?.cancel()
+        adminSecurityListenerJob?.cancel()
         arenaTypingClearJob?.cancel()
         activePeerProfileJob?.cancel()
         followingListenerJob?.cancel()
@@ -2160,11 +2179,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaAnnouncementsListenerJob = null
         arenaBlockedListenerJob = null
         arenaReportsListenerJob = null
+        arenaWallpapersListenerJob = null
+        adminSecurityListenerJob = null
         arenaTypingClearJob = null
         activeCloudUid = null
         _isAuthSignedIn.value = false
         _entitlementLoading.value = false
         _isAdminUser.value = false
+        _isPrimaryAdmin.value = false
+        _adminSecurityConfig.value = AdminSecurityConfig()
+        _adminUnlockError.value = null
+        _adminMessageSearchResults.value = emptyList()
+        _arenaWallpapers.value = emptyList()
         _cloudStories.value = emptyList()
         _allStories.value = emptyList()
         _myRecommendations.value = emptyList()
@@ -3896,9 +3922,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val cc = normalizeLoungeCountryCode(countryCode).uppercase()
         val match = SubscriptionPricingHelper.SUPPORTED_COUNTRIES.firstOrNull { it.countryCode == cc }
         return if (match != null) {
-            "${match.flagEmoji} ${match.countryName} Lounge"
+            "${match.countryName} Lounge"
         } else {
-            "🌍 $cc Lounge"
+            "$cc Lounge"
         }
     }
 
@@ -5233,8 +5259,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("Official Robo messages cannot be edited.")
             return
         }
+        val clean = newText.trim()
+        if ((isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) && RoboModerator.detectUnsafeLanguage(clean)) {
+            showMessage("Edit blocked by Robo: unsafe or explicit language is not allowed in Global & Event chats.")
+            return
+        }
         viewModelScope.launch {
-            repo.cloudArena.editOwnMessage(chatId, messageId, newText)
+            repo.cloudArena.editOwnMessage(chatId, messageId, clean)
                 .onFailure { err -> showMessage(err.message ?: "Could not edit message") }
         }
     }
@@ -5315,14 +5346,226 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setArenaWallpaperId(wallpaperId: String) {
-        val style = ArenaWallpaperStyle.byId(wallpaperId)
-        if (style.isProOnly && !entitlement.value.isProActive()) {
-            triggerSubscriptionPrompt("${style.label} wallpaper is a Smilesleep Pro benefit. Watch 5 ads to unlock 1 Month Pro!")
-            return
+        when {
+            wallpaperId == CUSTOM_GALLERY_WALLPAPER_ID -> {
+                if (preferences.value.customArenaWallpaperPath.isBlank()) {
+                    showMessage("Upload a photo from your gallery first.")
+                    return
+                }
+                viewModelScope.launch {
+                    repo.setArenaWallpaperId(CUSTOM_GALLERY_WALLPAPER_ID)
+                    showMessage("Custom gallery wallpaper applied!")
+                }
+            }
+            wallpaperId.startsWith(CLOUD_WALLPAPER_PREFIX) -> {
+                val cloudId = wallpaperId.removePrefix(CLOUD_WALLPAPER_PREFIX)
+                val cloud = _arenaWallpapers.value.firstOrNull { it.id == cloudId }
+                if (cloud == null) {
+                    showMessage("Wallpaper is no longer available.")
+                    return
+                }
+                if (cloud.isProOnly && !entitlement.value.isProActive()) {
+                    triggerSubscriptionPrompt("${cloud.title.ifBlank { "This" }} wallpaper is a Smilesleep Pro benefit. Watch 5 ads to unlock 1 Month Pro!")
+                    return
+                }
+                viewModelScope.launch {
+                    repo.setArenaWallpaperId(wallpaperId)
+                    showMessage("Wallpaper applied${if (cloud.title.isNotBlank()) ": ${cloud.title}" else "!"}")
+                }
+            }
+            else -> {
+                val style = ArenaWallpaperStyle.byId(wallpaperId)
+                if (style.isProOnly && !entitlement.value.isProActive()) {
+                    triggerSubscriptionPrompt("${style.label} wallpaper is a Smilesleep Pro benefit. Watch 5 ads to unlock 1 Month Pro!")
+                    return
+                }
+                viewModelScope.launch {
+                    repo.setArenaWallpaperId(style.id)
+                    showMessage("Chat wallpaper set to ${style.label}")
+                }
+            }
         }
+    }
+
+    fun setCustomArenaWallpaperFromUri(uri: Uri) {
         viewModelScope.launch {
-            repo.setArenaWallpaperId(style.id)
-            showMessage("Chat wallpaper set to ${style.label}")
+            val savedPath = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val outFile = java.io.File(app.filesDir, "arena_custom_wallpaper_${System.currentTimeMillis()}.jpg")
+                    // Remove older custom wallpapers to keep app storage tiny
+                    app.filesDir.listFiles()?.filter {
+                        it.name.startsWith("arena_custom_wallpaper_") && it.name != outFile.name
+                    }?.forEach { it.delete() }
+
+                    val rawBytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@runCatching null
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                    val maxDim = 1440
+                    var sample = 1
+                    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                        sample *= 2
+                    }
+                    val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                        ?: return@runCatching null
+                    outFile.outputStream().use { os ->
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, os)
+                    }
+                    bmp.recycle()
+                    outFile.absolutePath
+                }.getOrNull()
+            }
+            if (savedPath.isNullOrBlank()) {
+                showMessage("Could not load selected image. Please try another photo.")
+                return@launch
+            }
+            repo.setCustomArenaWallpaperPath(savedPath)
+            repo.setArenaWallpaperId(CUSTOM_GALLERY_WALLPAPER_ID)
+            showMessage("Custom photo wallpaper applied!")
+        }
+    }
+
+    private fun attachAdminListeners() {
+        val active = _activeAppUpdate.value
+        if (active?.mode == UPDATE_MODE_AUTO && !autoUpdateCheckedThisSession) {
+            maybeAutoPublishFromGitHub(active)
+        }
+        allRecsListenerJob?.cancel()
+        allRecsListenerJob = viewModelScope.launch {
+            repo.observeAllRecommendations().collect { res ->
+                res.onSuccess { _allRecommendations.value = it }
+            }
+        }
+        allBugsListenerJob?.cancel()
+        allBugsListenerJob = viewModelScope.launch {
+            repo.observeAllBugReports().collect { res ->
+                res.onSuccess { _allBugReports.value = it }
+            }
+        }
+        allCreditOrdersListenerJob?.cancel()
+        allCreditOrdersListenerJob = viewModelScope.launch {
+            repo.observeAllCreditOrders().collect { res ->
+                res.onSuccess { _allCreditOrders.value = it }
+            }
+        }
+        arenaReportsListenerJob?.cancel()
+        arenaReportsListenerJob = viewModelScope.launch {
+            repo.observeArenaSafetyReports().collect { res ->
+                res.onSuccess { _arenaSafetyReports.value = it }
+            }
+        }
+    }
+
+    fun clearAdminUnlockError() {
+        _adminUnlockError.value = null
+    }
+
+    fun unlockAdminWithPassword(rawPassword: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            _adminUnlockLoading.value = true
+            _adminUnlockError.value = null
+            val res = repo.unlockAdminWithPassword(rawPassword)
+            _adminUnlockLoading.value = false
+            res.onSuccess {
+                _isAdminUser.value = true
+                attachAdminListeners()
+                showMessage("Admin Studio unlocked for this account!")
+                onDone(true)
+            }.onFailure { err ->
+                _adminUnlockError.value = err.message ?: "Incorrect Admin password."
+                onDone(false)
+            }
+        }
+    }
+
+    fun adminSaveUnlockPassword(rawPassword: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.saveAdminAccessPassword(rawPassword)
+            res.onSuccess {
+                showMessage("Admin access password saved securely.")
+                onDone(true, "Password saved (salted SHA-256 hash).")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not save Admin password.")
+            }
+        }
+    }
+
+    fun adminClearUnlockPassword(onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.clearAdminAccessPassword()
+            res.onSuccess {
+                showMessage("Admin unlock password cleared.")
+                onDone(true, "Access password cleared.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not clear Admin password.")
+            }
+        }
+    }
+
+    fun adminPublishWallpaper(
+        title: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repo.publishArenaWallpaper(title, imageUrl, isProOnly)
+                .onSuccess {
+                    showMessage("Wallpaper published to store!")
+                    onDone(true, "Published to Wallpaper Store!")
+                }
+                .onFailure { err ->
+                    onDone(false, err.message ?: "Failed to publish wallpaper.")
+                }
+        }
+    }
+
+    fun adminToggleWallpaperPro(wallpaper: ArenaCloudWallpaper) {
+        viewModelScope.launch {
+            repo.updateArenaWallpaper(wallpaper.id, wallpaper.title, wallpaper.imageUrl, !wallpaper.isProOnly)
+                .onSuccess {
+                    showMessage(if (!wallpaper.isProOnly) "Marked as Pro wallpaper" else "Marked as Free wallpaper")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Could not update wallpaper tier.")
+                }
+        }
+    }
+
+    fun adminDeleteWallpaper(wallpaper: ArenaCloudWallpaper) {
+        viewModelScope.launch {
+            repo.deleteArenaWallpaper(wallpaper.id)
+                .onSuccess { showMessage("Wallpaper deleted") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun adminSearchMessages(query: String) {
+        viewModelScope.launch {
+            _adminMessageSearchLoading.value = true
+            val res = repo.adminSearchAllMessages(query)
+            _adminMessageSearchLoading.value = false
+            res.onSuccess { list ->
+                _adminMessageSearchResults.value = list
+            }.onFailure { err ->
+                showMessage(err.message ?: "Message search failed.")
+            }
+        }
+    }
+
+    fun adminDeleteAnyMessage(hit: AdminMessageSearchHit) {
+        viewModelScope.launch {
+            repo.adminDeleteAnyMessage(hit.chatId, hit.message.id)
+                .onSuccess {
+                    _adminMessageSearchResults.value = _adminMessageSearchResults.value.filterNot {
+                        it.chatId == hit.chatId && it.message.id == hit.message.id
+                    }
+                    showMessage("Message removed from ${hit.roomTitle}")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Could not remove message.")
+                }
         }
     }
 

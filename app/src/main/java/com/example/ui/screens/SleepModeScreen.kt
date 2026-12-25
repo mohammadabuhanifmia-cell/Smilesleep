@@ -89,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.alarm.AlarmChallengeConfig
 import com.example.audio.PlaybackSnapshot
 import com.example.data.AlarmEntity
@@ -101,6 +102,8 @@ import com.example.data.UserPreferences
 import com.example.ui.RingtoneOption
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.OneShotGifPlayer
+import com.example.ui.components.ShimmerSkeletonBox
+import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -150,8 +153,14 @@ fun SleepModeScreen(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val accent = Color(0xFF60A5FA)
-    val emerald = Color(0xFF22C55E)
+    val smile = SmileTheme.colors
+    val isNight = smile.isNight
+    val accent = if (isNight) Color(0xFF60A5FA) else MaterialTheme.colorScheme.primary
+    val emerald = if (isNight) Color(0xFF22C55E) else Color(0xFF15803D)
+    val inkPrimary = if (isNight) Color.White else Color(0xFF0F172A)
+    val inkMuted = if (isNight) Color.White.copy(alpha = 0.72f) else Color(0xFF475569)
+    val chipBg = if (isNight) Color.White.copy(alpha = 0.08f) else Color(0xFFE2E8F0).copy(alpha = 0.72f)
+    val chipSelectedFg = if (isNight) Color(0xFF071022) else Color.White
 
     // Prefetch both transition GIFs immediately so stage 1 & 2 never stall
     LaunchedEffect(Unit) {
@@ -184,27 +193,32 @@ fun SleepModeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF060B18))
+            .background(if (isNight) Color(0xFF060B18) else MaterialTheme.colorScheme.background)
             .testTag("sleep_mode_setup_screen"),
     ) {
-        // Atmospheric portrait backdrop image + calm deep scrim for crisp legibility
-        AsyncImage(
+        // Atmospheric portrait backdrop image with theme-aware frosted veil
+        SubcomposeAsyncImage(
             model = URL_SLEEP_BACKDROP,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
+            loading = {
+                ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp))
+            },
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xBB050A17),
-                            Color(0xD6070E20),
-                            Color(0xEA050812),
-                        ),
-                    ),
+                    if (isNight) {
+                        Brush.verticalGradient(
+                            listOf(Color(0xBB050A17), Color(0xD6070E20), Color(0xEA050812)),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(Color(0xE8F8FAFC), Color(0xF0EFF6FF), Color(0xF5F8FAFC)),
+                        )
+                    },
                 ),
         )
 
@@ -227,19 +241,19 @@ fun SleepModeScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = inkPrimary,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Sleep Mode",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
+                        color = inkPrimary,
                     )
                     Text(
                         text = "Bedtime preparation & quiet sanctuary",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = inkMuted,
                     )
                 }
             }
@@ -260,7 +274,7 @@ fun SleepModeScreen(
                             fontWeight = FontWeight.ExtraBold,
                             lineHeight = 30.sp,
                         ),
-                        color = Color.White,
+                        color = inkPrimary,
                     )
                 }
 
@@ -321,7 +335,7 @@ fun SleepModeScreen(
                                 Text(
                                     text = "You haven't added any custom pre-sleep routine steps yet.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    color = inkMuted,
                                 )
                                 OutlinedButton(
                                     onClick = onOpenSettingsRoutine,
@@ -395,9 +409,9 @@ fun SleepModeScreen(
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = accent,
-                                            selectedLabelColor = Color(0xFF071022),
-                                            containerColor = Color.White.copy(alpha = 0.08f),
-                                            labelColor = Color.White,
+                                            selectedLabelColor = chipSelectedFg,
+                                            containerColor = chipBg,
+                                            labelColor = inkPrimary,
                                         ),
                                     )
                                 }
@@ -414,20 +428,20 @@ fun SleepModeScreen(
                                     },
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f)),
+                                        .background(chipBg),
                                 ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease target time", tint = Color.White)
+                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease target time", tint = inkPrimary)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = FormatUtils.formatMinutesReadable(targetMinutes),
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color.White,
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = "Recommended calm window",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f),
+                                        color = inkMuted,
                                     )
                                 }
                                 IconButton(
@@ -437,9 +451,9 @@ fun SleepModeScreen(
                                     },
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f)),
+                                        .background(chipBg),
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Increase target time", tint = Color.White)
+                                    Icon(Icons.Rounded.Add, contentDescription = "Increase target time", tint = inkPrimary)
                                 }
                             }
                         }
@@ -475,7 +489,7 @@ fun SleepModeScreen(
                                         Text(
                                             text = "Alarm Active • $activeAlarmTimeLabel",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = Color.White,
+                                            color = inkPrimary,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -485,8 +499,8 @@ fun SleepModeScreen(
                                 onClick = { showAlarmEditor = true },
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (activeAlarmTimeLabel != null) Color.White.copy(alpha = 0.16f) else accent,
-                                    contentColor = if (activeAlarmTimeLabel != null) Color.White else Color(0xFF061024),
+                                    containerColor = if (activeAlarmTimeLabel != null) chipBg else accent,
+                                    contentColor = if (activeAlarmTimeLabel != null) inkPrimary else chipSelectedFg,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -522,7 +536,7 @@ fun SleepModeScreen(
                                     val selected = audioTab == idx
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = if (selected) accent else Color.White.copy(alpha = 0.10f),
+                                        color = if (selected) accent else chipBg,
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(40.dp)
@@ -533,7 +547,7 @@ fun SleepModeScreen(
                                             Text(
                                                 text = tabTitle,
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = if (selected) Color(0xFF061024) else Color.White,
+                                                color = if (selected) chipSelectedFg else inkPrimary,
                                             )
                                         }
                                     }
@@ -543,7 +557,7 @@ fun SleepModeScreen(
                             if (selectedTrack != null) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = accent.copy(alpha = 0.18f),
+                                    color = accent.copy(alpha = if (isNight) 0.18f else 0.12f),
                                     border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -556,13 +570,13 @@ fun SleepModeScreen(
                                         Text(
                                             text = "Selected: ${selectedTrack?.title}",
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White,
+                                            color = inkPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         IconButton(onClick = { selectedTrack = null }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Clear selected track", tint = Color.White)
+                                            Icon(Icons.Rounded.Close, contentDescription = "Clear selected track", tint = inkPrimary)
                                         }
                                     }
                                 }
@@ -576,7 +590,7 @@ fun SleepModeScreen(
                                     Text(
                                         text = "No cloud sleep tracks loaded yet — you can mix ambient nature sounds below.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = inkMuted,
                                     )
                                 } else {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -584,8 +598,8 @@ fun SleepModeScreen(
                                             val isSelected = selectedTrack?.uri == item.audioUrl || selectedTrack?.title == item.title
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
-                                                color = if (isSelected) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.09f),
-                                                border = BorderStroke(1.dp, if (isSelected) accent else Color.White.copy(alpha = 0.16f)),
+                                                color = if (isSelected) accent.copy(alpha = if (isNight) 0.28f else 0.16f) else chipBg,
+                                                border = BorderStroke(1.dp, if (isSelected) accent else if (isNight) Color.White.copy(alpha = 0.16f) else Color(0xFFCBD5E1)),
                                                 modifier = Modifier
                                                     .width(150.dp)
                                                     .clip(RoundedCornerShape(14.dp))
@@ -600,14 +614,14 @@ fun SleepModeScreen(
                                                     Text(
                                                         text = item.title,
                                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                        color = Color.White,
+                                                        color = inkPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
                                                         text = item.artist.ifBlank { item.category },
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = Color.White.copy(alpha = 0.72f),
+                                                        color = inkMuted,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -624,7 +638,7 @@ fun SleepModeScreen(
                                     Text(
                                         text = "Your local library has no imported tracks yet.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = inkMuted,
                                     )
                                 } else {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -632,8 +646,8 @@ fun SleepModeScreen(
                                             val isSelected = selectedTrack?.id == tr.id
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
-                                                color = if (isSelected) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.09f),
-                                                border = BorderStroke(1.dp, if (isSelected) accent else Color.White.copy(alpha = 0.16f)),
+                                                color = if (isSelected) accent.copy(alpha = if (isNight) 0.28f else 0.16f) else chipBg,
+                                                border = BorderStroke(1.dp, if (isSelected) accent else if (isNight) Color.White.copy(alpha = 0.16f) else Color(0xFFCBD5E1)),
                                                 modifier = Modifier
                                                     .width(150.dp)
                                                     .clip(RoundedCornerShape(14.dp))
@@ -648,14 +662,14 @@ fun SleepModeScreen(
                                                     Text(
                                                         text = tr.title,
                                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                        color = Color.White,
+                                                        color = inkPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
                                                         text = tr.artist.ifBlank { "My Library" },
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = Color.White.copy(alpha = 0.72f),
+                                                        color = inkMuted,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -669,7 +683,7 @@ fun SleepModeScreen(
                             Text(
                                 text = "Optional calm ambient sounds:",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White.copy(alpha = 0.75f),
+                                color = inkMuted,
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,9 +700,9 @@ fun SleepModeScreen(
                                         label = { Text(sound.title, fontWeight = FontWeight.SemiBold) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = emerald.copy(alpha = 0.9f),
-                                            selectedLabelColor = Color(0xFF061024),
-                                            containerColor = Color.White.copy(alpha = 0.08f),
-                                            labelColor = Color.White,
+                                            selectedLabelColor = if (isNight) Color(0xFF061024) else Color.White,
+                                            containerColor = chipBg,
+                                            labelColor = inkPrimary,
                                         ),
                                     )
                                 }
@@ -710,16 +724,16 @@ fun SleepModeScreen(
                             placeholder = {
                                 Text(
                                     text = "e.g., Drink water, pray Fajr, check morning notes…",
-                                    color = Color.White.copy(alpha = 0.5f),
+                                    color = inkMuted,
                                 )
                             },
                             maxLines = 3,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
+                                focusedTextColor = inkPrimary,
+                                unfocusedTextColor = inkPrimary,
                                 focusedBorderColor = accent,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                unfocusedBorderColor = if (isNight) Color.White.copy(alpha = 0.25f) else Color(0xFFCBD5E1),
                                 cursorColor = accent,
                             ),
                             modifier = Modifier.fillMaxWidth(),
@@ -727,7 +741,7 @@ fun SleepModeScreen(
                     }
                 }
 
-                // 7. Illustrated Start Sleep CTA button image
+                // 7. Redesigned Start Sleep CTA with crisp title, subtitle & illustrated emblem
                 item(key = "start_sleep_cta") {
                     Column(
                         modifier = Modifier
@@ -737,30 +751,92 @@ fun SleepModeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = Color.Transparent,
-                            shadowElevation = 10.dp,
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.28f)),
+                            shadowElevation = 8.dp,
+                            border = BorderStroke(
+                                1.5.dp,
+                                if (isNight) Color(0xFF60A5FA).copy(alpha = 0.55f) else Color(0xFF1D4ED8).copy(alpha = 0.35f),
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(86.dp)
-                                .clip(RoundedCornerShape(26.dp))
+                                .heightIn(min = 78.dp)
+                                .clip(RoundedCornerShape(24.dp))
                                 .clickable { transitionStage = 1 }
                                 .testTag("sleep_mode_start_btn"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                AsyncImage(
-                                    model = URL_START_SLEEP_BTN,
-                                    contentDescription = "Start Sleep",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            if (isNight) listOf(Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF38BDF8))
+                                            else listOf(Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF0EA5E9)),
+                                        ),
+                                    )
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    SubcomposeAsyncImage(
+                                        model = URL_START_SLEEP_BTN,
+                                        contentDescription = "Start Sleep",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(14.dp)),
+                                        loading = {
+                                            ShimmerSkeletonBox(
+                                                modifier = Modifier.fillMaxSize(),
+                                                shape = RoundedCornerShape(14.dp),
+                                            )
+                                        },
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Start Sleep",
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = if (sleepType == "NAP") {
+                                                "Begin your ${FormatUtils.formatMinutesReadable(targetMinutes)} calming nap"
+                                            } else {
+                                                "Dim screen & begin your peaceful night rest"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.90f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.22f),
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bedtime,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         Text(
                             text = "Tap Start Sleep to begin your peaceful rest ritual",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = inkMuted,
                         )
                     }
                 }
@@ -1090,10 +1166,17 @@ private fun SleepModeSectionCard(
     badgeText: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val isNight = SmileTheme.colors.isNight
+    val cardColor = if (isNight) Color(0x990D162B) else Color.White.copy(alpha = 0.90f)
+    val cardBorder = if (isNight) Color.White.copy(alpha = 0.14f) else Color(0xFFDBEAFE)
+    val accent = if (isNight) Color(0xFF93C5FD) else MaterialTheme.colorScheme.primary
+    val titleInk = if (isNight) Color.White else Color(0xFF0F172A)
+
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = Color(0x990D162B),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        color = cardColor,
+        border = BorderStroke(1.dp, cardBorder),
+        shadowElevation = if (isNight) 0.dp else 2.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1106,25 +1189,28 @@ private fun SleepModeSectionCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!leadingIconUrl.isNullOrBlank()) {
-                    AsyncImage(
+                    SubcomposeAsyncImage(
                         model = leadingIconUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp)),
+                        loading = {
+                            ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(10.dp))
+                        },
                     )
                 } else {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFF60A5FA).copy(alpha = 0.22f),
+                        color = accent.copy(alpha = if (isNight) 0.22f else 0.14f),
                         modifier = Modifier.size(30.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = number,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color(0xFF93C5FD),
+                                color = accent,
                             )
                         }
                     }
@@ -1133,13 +1219,13 @@ private fun SleepModeSectionCard(
                     Text(
                         text = "$number. $title",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
+                        color = titleInk,
                     )
                     if (!badgeText.isNullOrBlank()) {
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF93C5FD),
+                            color = accent,
                         )
                     }
                 }
@@ -1158,11 +1244,22 @@ private fun SleepKindOptionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = Color(0xFF60A5FA)
+    val isNight = SmileTheme.colors.isNight
+    val accent = if (isNight) Color(0xFF60A5FA) else MaterialTheme.colorScheme.primary
+    val bg = when {
+        selected && isNight -> accent.copy(alpha = 0.22f)
+        selected -> accent.copy(alpha = 0.12f)
+        isNight -> Color.White.copy(alpha = 0.08f)
+        else -> Color(0xFFF1F5F9)
+    }
+    val borderColor = if (selected) accent else if (isNight) Color.White.copy(alpha = 0.16f) else Color(0xFFCBD5E1)
+    val inkPrimary = if (isNight) Color.White else Color(0xFF0F172A)
+    val inkMuted = if (isNight) Color.White.copy(alpha = 0.72f) else Color(0xFF475569)
+
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-        border = BorderStroke(if (selected) 1.6.dp else 1.dp, if (selected) accent else Color.White.copy(alpha = 0.16f)),
+        color = bg,
+        border = BorderStroke(if (selected) 1.6.dp else 1.dp, borderColor),
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
@@ -1172,24 +1269,27 @@ private fun SleepKindOptionCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = iconUrl,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(14.dp)),
+                loading = {
+                    ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(14.dp))
+                },
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = inkPrimary,
                 maxLines = 1,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.72f),
+                color = inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -1204,6 +1304,11 @@ private fun SleepChecklistRow(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
+    val isNight = SmileTheme.colors.isNight
+    val emerald = if (isNight) Color(0xFF22C55E) else Color(0xFF15803D)
+    val inkPrimary = if (isNight) Color.White else Color(0xFF0F172A)
+    val inkMuted = if (isNight) Color.White.copy(alpha = 0.70f) else Color(0xFF475569)
+
     val decodedBmp = remember(task.coverImageSource) {
         if (task.coverImageSource.startsWith("data:image/")) {
             runCatching {
@@ -1215,10 +1320,14 @@ private fun SleepChecklistRow(
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (checked) Color(0xFF22C55E).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+        color = when {
+            checked -> emerald.copy(alpha = if (isNight) 0.16f else 0.11f)
+            isNight -> Color.White.copy(alpha = 0.08f)
+            else -> Color(0xFFF1F5F9)
+        },
         border = BorderStroke(
             0.8.dp,
-            if (checked) Color(0xFF22C55E).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.14f),
+            if (checked) emerald.copy(alpha = 0.5f) else if (isNight) Color.White.copy(alpha = 0.14f) else Color(0xFFCBD5E1),
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1234,7 +1343,7 @@ private fun SleepChecklistRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.10f)),
+                    .background(if (isNight) Color.White.copy(alpha = 0.10f) else Color(0xFFE2E8F0)),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -1244,16 +1353,19 @@ private fun SleepChecklistRow(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    task.coverImageSource.startsWith("https://") -> AsyncImage(
+                    task.coverImageSource.startsWith("https://") -> SubcomposeAsyncImage(
                         model = task.coverImageSource,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        loading = {
+                            ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(10.dp))
+                        },
                     )
                     else -> Icon(
                         imageVector = Icons.Rounded.SelfImprovement,
                         contentDescription = null,
-                        tint = Color(0xFF93C5FD),
+                        tint = if (isNight) Color(0xFF93C5FD) else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -1265,7 +1377,7 @@ private fun SleepChecklistRow(
                         fontWeight = FontWeight.Bold,
                         textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None,
                     ),
-                    color = Color.White,
+                    color = inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1278,7 +1390,7 @@ private fun SleepChecklistRow(
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.70f),
+                        color = inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1288,9 +1400,9 @@ private fun SleepChecklistRow(
                 checked = checked,
                 onCheckedChange = { onToggle() },
                 colors = CheckboxDefaults.colors(
-                    checkedColor = Color(0xFF22C55E),
-                    uncheckedColor = Color.White.copy(alpha = 0.65f),
-                    checkmarkColor = Color(0xFF061024),
+                    checkedColor = emerald,
+                    uncheckedColor = if (isNight) Color.White.copy(alpha = 0.65f) else Color(0xFF64748B),
+                    checkmarkColor = if (isNight) Color(0xFF061024) else Color.White,
                 ),
             )
         }

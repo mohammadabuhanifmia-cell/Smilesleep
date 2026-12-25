@@ -2,9 +2,38 @@
   "entities": {
     "AdminRecord": {
       "title": "Admin Record",
-      "description": "Presence of a document keyed by Firebase Auth UID grants Admin Studio write access to the Explore catalog.",
+      "description": "Presence of a document keyed by Firebase Auth UID grants Admin Studio write access after salted password verification.",
       "type": "object",
-      "properties": {}
+      "properties": {
+        "passwordHash": { "type": "string" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdminSecurityConfig": {
+      "title": "Admin Security Config",
+      "description": "Primary-admin-managed salted SHA-256 access password hash for unlocking Admin Studio across accounts.",
+      "type": "object",
+      "properties": {
+        "passwordSalt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["passwordSalt", "passwordHash", "updatedBy", "updatedAt"]
+    },
+    "ArenaWallpaper": {
+      "title": "Arena Wallpaper",
+      "description": "Admin-published portrait chat wallpaper with Free/Pro gating.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "isProOnly": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "imageUrl", "isProOnly", "createdBy", "createdAt", "updatedAt"]
     },
     "ExploreTrack": {
       "title": "Explore Track",
@@ -286,7 +315,12 @@
         "senderAvatarBase64": { "type": "string" },
         "senderIsPro": { "type": "boolean" },
         "text": { "type": "string" },
-        "messageType": { "type": "string", "enum": ["TEXT", "CHALLENGE"] },
+        "messageType": { "type": "string", "enum": ["TEXT", "CHALLENGE", "VOICE", "STICKER", "IMAGE", "FILE"] },
+        "mediaUrl": { "type": "string" },
+        "mediaBase64": { "type": "string" },
+        "mediaName": { "type": "string" },
+        "mediaMime": { "type": "string" },
+        "mediaSizeBytes": { "type": "number" },
         "replyToId": { "type": "string" },
         "replyToText": { "type": "string" },
         "replyToSenderName": { "type": "string" },
@@ -311,7 +345,15 @@
   "firestore": {
     "/admins/{adminUid}": {
       "schema": "AdminRecord",
-      "description": "Admin role membership lookup; read-only to the matching UID, managed server-side/console."
+      "description": "Admin role membership lookup; owner can self-create when presenting matching salted passwordHash from admin_config/security."
+    },
+    "/admin_config/{configId}": {
+      "schema": "AdminSecurityConfig",
+      "description": "Primary-admin-managed security doc storing salted passwordHash for unlocking Admin Studio."
+    },
+    "/arena_wallpapers/{wallpaperId}": {
+      "schema": "ArenaWallpaper",
+      "description": "Admin-managed custom chat wallpapers readable by all signed-in users."
     },
     "/explore_tracks/{trackId}": {
       "schema": "ExploreTrack",

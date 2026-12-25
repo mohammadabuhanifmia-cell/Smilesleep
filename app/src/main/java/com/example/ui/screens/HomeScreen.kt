@@ -90,12 +90,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.alarm.AlarmScheduler
 import com.example.audio.PlaybackSnapshot
@@ -109,7 +114,10 @@ import com.example.data.SleepStory
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
 import com.example.ui.components.AnimatedBundledOrRemoteGif
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.AnimatedResourceGif
+import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.OneShotGifPlayer
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
@@ -232,37 +240,83 @@ fun HomeScreen(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
-    val waterfallResId = remember(context) {
-        @Suppress("DiscouragedApi")
-        context.resources.getIdentifier("anim_waterfall", "drawable", context.packageName)
+    var currentHour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     }
-    val fireFlamesResId = remember(context) {
-        @Suppress("DiscouragedApi")
-        context.resources.getIdentifier("anim_fire_flames", "drawable", context.packageName)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        }
     }
+
+    val welcomeInfo = remember(currentHour, preferences.userDisplayName) {
+        val rawName = preferences.userDisplayName.trim().ifBlank { "Sleeper" }
+        val firstName = rawName.substringBefore(" ").take(20)
+        when (currentHour) {
+            in 0..3 -> Triple(
+                "Good night, $firstName",
+                "It's getting really late. Let's wind down and drift off peacefully.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq0o7GWydCnd5jorZ9esaYGluc4JEPVk8Btf0q",
+            )
+            in 4..5 -> Triple(
+                "Good early morning, $firstName",
+                "It's still very early — take a slow calm breath as dawn approaches.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq0o7GWydCnd5jorZ9esaYGluc4JEPVk8Btf0q",
+            )
+            in 6..11 -> Triple(
+                "Good morning, $firstName",
+                "Hope you woke up refreshed and smiling for a calm day ahead.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqWEeGpYNO6HV1q9eyCRfsWcgJpl0ZDu2QBoKN",
+            )
+            in 12..16 -> Triple(
+                "Good afternoon, $firstName",
+                "Take a peaceful pause whenever you need to recharge your mind.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqWEeGpYNO6HV1q9eyCRfsWcgJpl0ZDu2QBoKN",
+            )
+            in 17..19 -> Triple(
+                "Good evening, $firstName",
+                "The sun is setting — time to soften the noise and prepare for rest.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqHZdpzvqtvohC1dHYk3OMSRZzXDUPWric9gmV",
+            )
+            else -> Triple(
+                "Good night, $firstName",
+                "Quiet skies ahead. Put on soft sounds and sleep peacefully.",
+                "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq0o7GWydCnd5jorZ9esaYGluc4JEPVk8Btf0q",
+            )
+        }
+    }
+
     var easterEggTrigger by remember { mutableIntStateOf(0) }
-    var showEasterEgg by remember { mutableStateOf(false) }
+    var showEasterEggGif by remember { mutableStateOf(false) }
+    var showEasterEggQuote by remember { mutableStateOf(false) }
     val shakeX = remember { Animatable(0f) }
 
     LaunchedEffect(easterEggTrigger) {
         if (easterEggTrigger > 0) {
-            showEasterEgg = true
+            showEasterEggQuote = false
+            showEasterEggGif = true
             shakeX.snapTo(0f)
             shakeX.animateTo(
                 targetValue = 0f,
                 animationSpec = keyframes {
-                    durationMillis = 520
-                    -16f at 65
-                    16f at 130
-                    -12f at 200
-                    12f at 270
-                    -8f at 340
-                    8f at 410
-                    0f at 520
+                    durationMillis = 480
+                    -14f at 60
+                    14f at 120
+                    -10f at 180
+                    10f at 240
+                    -6f at 320
+                    6f at 400
+                    0f at 480
                 },
             )
-            delay(3100L)
-            showEasterEgg = false
+        }
+    }
+
+    LaunchedEffect(showEasterEggQuote) {
+        if (showEasterEggQuote) {
+            delay(2800L)
+            showEasterEggQuote = false
         }
     }
 
@@ -333,6 +387,78 @@ fun HomeScreen(
                     onOpenNavDrawer = onOpenNavDrawer,
                     onBrandLogoClick = { easterEggTrigger++ },
                 )
+            }
+
+            item {
+                val (greetingTitle, greetingSub, greetingGifUrl) = welcomeInfo
+                var gifLoading by remember(greetingGifUrl) { mutableStateOf(true) }
+                LaunchedEffect(greetingGifUrl) {
+                    gifLoading = true
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        CosmeticMediaSupport.fetchRawFile(context, greetingGifUrl)
+                    }
+                    gifLoading = false
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("home_welcome_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = greetingTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                            )
+                            Text(
+                                text = greetingSub,
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (gifLoading) {
+                                ShimmerSkeletonBox(
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = RoundedCornerShape(16.dp),
+                                )
+                            } else {
+                                AnimatedCosmeticImage(
+                                    source = greetingGifUrl,
+                                    contentDescription = greetingTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -1100,6 +1226,26 @@ fun HomeScreen(
             )
         }
 
+        // Transparent grass strip anchored cleanly along bottom up to the Sleep Mode button
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(end = 78.dp)
+                .height(62.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            SubcomposeAsyncImage(
+                model = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqE6nXMnzYukHbWZVflhsSUqc4Fv96GQPOt1M5",
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                alignment = Alignment.BottomStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(62.dp),
+            )
+        }
+
         // Bottom-right quick launcher for Sleep Mode ritual
         Surface(
             shape = CircleShape,
@@ -1108,53 +1254,88 @@ fun HomeScreen(
             border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp)
+                .padding(end = 16.dp, bottom = 14.dp)
                 .size(56.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSleepMode)
                 .testTag("home_sleep_mode_fab"),
         ) {
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq5X68WOTRAUYQn3NjteXk5DLO9f7v6Icpihlz",
                 contentDescription = "Open Sleep Mode",
                 contentScale = ContentScale.Crop,
+                loading = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = CircleShape) },
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        // Waterfall from top + fire flames from bottom Easter Egg overlay (native animated GIFs, non-blocking)
+        // Single centered Easter Egg GIF when tapping top-left app icon
         AnimatedVisibility(
-            visible = showEasterEgg && waterfallResId != 0,
-            enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { -it / 2 },
-            exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { -it / 2 },
-            modifier = Modifier.align(Alignment.TopCenter),
+            visible = showEasterEggGif,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(280)),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            AnimatedResourceGif(
-                resId = waterfallResId,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.88f,
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(250.dp),
-            )
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .clickable {
+                        showEasterEggGif = false
+                        showEasterEggQuote = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                OneShotGifPlayer(
+                    url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqU0Vd2N8nQN0Wyb3qMXmkhlREw7iS4IH8FsZd",
+                    onFinished = {
+                        showEasterEggGif = false
+                        showEasterEggQuote = true
+                    },
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(300.dp),
+                )
+            }
         }
 
+        // Rainbow Pacifico reveal text after the GIF completes
         AnimatedVisibility(
-            visible = showEasterEgg && fireFlamesResId != 0,
-            enter = fadeIn(tween(240)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(420)) + slideOutVertically(tween(420)) { it / 2 },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            visible = showEasterEggQuote,
+            enter = fadeIn(tween(380)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { 28 },
+            exit = fadeOut(tween(420)),
+            modifier = Modifier.align(Alignment.Center),
         ) {
-            AnimatedResourceGif(
-                resId = fireFlamesResId,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.90f,
+            val pacifico = remember { FontFamily(Font(R.font.pacifico, FontWeight.Normal)) }
+            val rainbowBrush = remember {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFFF6B6B),
+                        Color(0xFFFFD93D),
+                        Color(0xFF6BCB77),
+                        Color(0xFF4D96FF),
+                        Color(0xFFC77DFF),
+                    ),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color.Black.copy(alpha = 0.62f),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp),
-            )
+                    .padding(horizontal = 24.dp)
+                    .clickable { showEasterEggQuote = false },
+            ) {
+                Text(
+                    text = "Your right place to sleep peacefully",
+                    style = TextStyle(
+                        fontFamily = pacifico,
+                        fontSize = 26.sp,
+                        lineHeight = 36.sp,
+                        brush = rainbowBrush,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                )
+            }
         }
     }
 }

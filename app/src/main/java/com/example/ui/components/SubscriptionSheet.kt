@@ -240,11 +240,11 @@ fun SubscriptionSheet(
                             .testTag("sub_country_picker"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(text = pricing.flagEmoji, fontSize = 15.sp)
+                            CountryIllustrationBadge(countryCode = pricing.countryCode, size = 20.dp)
                             Text(
                                 text = pricing.countryCode,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -261,7 +261,10 @@ fun SubscriptionSheet(
                     ) {
                         SubscriptionPricingHelper.SUPPORTED_COUNTRIES.forEach { cp ->
                             DropdownMenuItem(
-                                text = { Text("${cp.flagEmoji} ${cp.countryName} (${cp.creditPackShort} / 100 cr)") },
+                                leadingIcon = {
+                                    CountryIllustrationBadge(countryCode = cp.countryCode, size = 22.dp)
+                                },
+                                text = { Text("${cp.countryName} (${cp.creditPackShort} / 100 cr)") },
                                 onClick = {
                                     countryDropdownOpen = false
                                     countryCode = cp.countryCode

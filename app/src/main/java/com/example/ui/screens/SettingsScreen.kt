@@ -27,6 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
@@ -35,12 +41,14 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -175,6 +183,7 @@ fun SettingsScreen(
     var versionTapCount by remember { mutableIntStateOf(0) }
     var editingPreSleepTask by remember { mutableStateOf<PreSleepTask?>(null) }
     var showPreSleepEditor by remember { mutableStateOf(false) }
+    var expandedGroup by remember { mutableStateOf<String?>(null) }
     val nextFajr = remember { PrayerTimeCalculator.computeNextFajr() }
     val preSleepTasks = remember(preferences.preSleepTasksJson) {
         PreSleepTaskCodec.parse(preferences.preSleepTasksJson)
@@ -219,9 +228,31 @@ fun SettingsScreen(
                 }
             }
 
-            // Google Account & Cloud Sync Card
+            // 1. Account & Personal Routine Accordion
             item {
-                SettingsSectionCard(title = "Account") {
+                val accountSummary = when {
+                    isSignedIn && !userDisplayName.isNullOrBlank() -> "$userDisplayName • ${preSleepTasks.size} routine step${if (preSleepTasks.size == 1) "" else "s"}"
+                    isSignedIn -> "Signed in • ${preSleepTasks.size} routine step${if (preSleepTasks.size == 1) "" else "s"}"
+                    else -> "Sign in & manage your pre-sleep routine"
+                }
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.AccountCircle,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBg = smile.blueSoft,
+                    title = "Account & Personal Routine",
+                    subtitle = accountSummary,
+                    expanded = expandedGroup == "account",
+                    onToggle = { expandedGroup = if (expandedGroup == "account") null else "account" },
+                    testTag = "settings_accordion_account",
+                )
+            }
+            item {
+                AnimatedVisibility(
+                    visible = expandedGroup == "account",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Account") {
                     if (!isSignedIn) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,12 +418,18 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
             // Personal Details & Pre-Sleep Routine Checklist
             item {
-                SettingsSectionCard(title = "Personal Details & Pre-Sleep Routine") {
+                AnimatedVisibility(
+                    visible = expandedGroup == "account",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Personal Details & Pre-Sleep Routine") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Add custom wind-down steps to check off inside Sleep Mode (starts blank until you add your routine).",
@@ -450,15 +487,34 @@ fun SettingsScreen(
                             Text("Add Pre-Sleep Task", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
+                    }
                 }
             }
 
-            // Smilesleep Pro Plan & AI Credits Card
+            // 2. Subscription & Credits Accordion
             item {
                 val isPro = isSignedIn && entitlement.isProActive()
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (isPro) smile.blueSoft else smile.cardSurface,
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.WorkspacePremium,
+                    iconTint = if (isPro) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                    iconBg = if (isPro) smile.blueSoft else smile.amberSoft,
+                    title = "Subscription & Credits",
+                    subtitle = if (isPro) "Pro Active • ${entitlement.aiCredits} AI credits" else "Free Plan • ${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits",
+                    expanded = expandedGroup == "subscription",
+                    onToggle = { expandedGroup = if (expandedGroup == "subscription") null else "subscription" },
+                    testTag = "settings_accordion_subscription",
+                )
+            }
+            item {
+                val isPro = isSignedIn && entitlement.isProActive()
+                AnimatedVisibility(
+                    visible = expandedGroup == "subscription",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isPro) smile.blueSoft else smile.cardSurface,
                     border = BorderStroke(
                         width = 1.dp,
                         color = if (isPro) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else smile.divider,
@@ -587,15 +643,35 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
             }
 
-            // Appearance Card (Light vs Dim Night Mode + Pro Color Palettes)
+            // 3. Appearance & Home Screen Accordion
+            item {
+                val modeName = if (preferences.themeMode == ThemeMode.LIGHT) "Day Light" else "Dim Night"
+                val paletteName = AppColorPalette.byId(preferences.proPaletteId).title
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.Palette,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBg = smile.blueSoft,
+                    title = "Appearance & Home Screen",
+                    subtitle = "$modeName • $paletteName • Icon & Widgets",
+                    expanded = expandedGroup == "appearance",
+                    onToggle = { expandedGroup = if (expandedGroup == "appearance") null else "appearance" },
+                    testTag = "settings_accordion_appearance",
+                )
+            }
             item {
                 val isPro = entitlement.isProActive()
                 val activePalette = remember(preferences.proPaletteId) {
                     AppColorPalette.byId(preferences.proPaletteId)
                 }
-                SettingsSectionCard(title = "Appearance") {
+                AnimatedVisibility(
+                    visible = expandedGroup == "appearance",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Appearance") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -809,12 +885,18 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
             }
 
             // Pro Home Screen Widgets (Prayer & Adhan + Quick Sleep & Alarm)
             item {
                 val isPro = entitlement.isProActive()
-                SettingsSectionCard(title = "Home Screen Widgets") {
+                AnimatedVisibility(
+                    visible = expandedGroup == "appearance",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Home Screen Widgets") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -918,11 +1000,32 @@ fun SettingsScreen(
                         testTag = "pin_sleep_widget_button",
                     )
                 }
+                }
             }
 
-            // Daily Bedtime (10 PM) & Local Fajr Wake-Up Reminders
+            // 4. Daily Sleep, Fajr & Audio Defaults Accordion
             item {
-                SettingsSectionCard(title = "Daily Sleep & Fajr Reminders") {
+                val bedtimeStr = if (preferences.bedtimeReminderEnabled) {
+                    "Bedtime ${FormatUtils.formatAlarmTime(preferences.bedtimeHour, preferences.bedtimeMinute)}"
+                } else "Bedtime off"
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.Bedtime,
+                    iconTint = smile.infoBadge,
+                    iconBg = smile.infoBg,
+                    title = "Daily Sleep, Fajr & Audio Defaults",
+                    subtitle = "$bedtimeStr • Timer ${preferences.defaultTimerMinutes}m • Fade ${preferences.defaultFadeOutSeconds}s",
+                    expanded = expandedGroup == "reminders",
+                    onToggle = { expandedGroup = if (expandedGroup == "reminders") null else "reminders" },
+                    testTag = "settings_accordion_reminders",
+                )
+            }
+            item {
+                AnimatedVisibility(
+                    visible = expandedGroup == "reminders",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Daily Sleep & Fajr Reminders") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1016,11 +1119,35 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
             }
 
-            // Permissions & Background Reliability Hub
+            // 5. Permissions & Offline Storage Accordion
             item {
-                SettingsSectionCard(title = "Permissions & Background Reliability") {
+                val grantedCount = listOf(
+                    permissions.notificationsGranted,
+                    permissions.audioLibraryGranted,
+                    permissions.exactAlarmGranted,
+                    permissions.batteryUnrestricted,
+                ).count { it }
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.Notifications,
+                    iconTint = smile.amberIcon,
+                    iconBg = smile.amberSoft,
+                    title = "Permissions & Offline Storage",
+                    subtitle = "$grantedCount/4 granted • ${FormatUtils.formatBytes(downloadedBytes)} offline",
+                    expanded = expandedGroup == "permissions",
+                    onToggle = { expandedGroup = if (expandedGroup == "permissions") null else "permissions" },
+                    testTag = "settings_accordion_permissions",
+                )
+            }
+            item {
+                AnimatedVisibility(
+                    visible = expandedGroup == "permissions",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Permissions & Background Reliability") {
                     PermissionRow(
                         icon = Icons.Rounded.Notifications,
                         title = "Notifications & Controls",
@@ -1053,11 +1180,17 @@ fun SettingsScreen(
                         onEnable = onRequestBattery,
                     )
                 }
+                }
             }
 
             // Sleep Timer & Playback Defaults
             item {
-                SettingsSectionCard(title = "Sleep Timer & Audio Defaults") {
+                AnimatedVisibility(
+                    visible = expandedGroup == "reminders",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Sleep Timer & Audio Defaults") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -1107,11 +1240,17 @@ fun SettingsScreen(
                         Switch(checked = preferences.pauseOnCall, onCheckedChange = onSetPauseOnCall)
                     }
                 }
+                }
             }
 
             // Downloads Storage Manager
             item {
-                SettingsSectionCard(title = "Offline Downloads Storage") {
+                AnimatedVisibility(
+                    visible = expandedGroup == "permissions",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    SettingsSectionCard(title = "Offline Downloads Storage") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1137,6 +1276,7 @@ fun SettingsScreen(
                             Text("Clear")
                         }
                     }
+                }
                 }
             }
 
@@ -1423,6 +1563,82 @@ fun SettingsScreen(
                 editingPreSleepTask = null
             },
         )
+    }
+}
+
+@Composable
+private fun SettingsAccordionHeader(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    val smile = SmileTheme.colors
+    val rotation by animateFloatAsState(targetValue = if (expanded) 180f else 0f, label = "accordion_arrow")
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (expanded) smile.blueSoft.copy(alpha = 0.72f) else smile.cardSurface,
+        border = BorderStroke(
+            width = if (expanded) 1.4.dp else 1.dp,
+            color = if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f) else smile.divider,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onToggle)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(24.dp)
+                    .rotate(rotation),
+            )
+        }
     }
 }
 

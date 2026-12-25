@@ -98,21 +98,92 @@ object RoboModerator {
     // Curated safety & profanity patterns (English + explicit sexual terms + transliterated BN/HI/AR slurs)
     private val unsafePatterns = listOf(
         Regex(
-            """\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|motherfuck\w*|dick\w*|cock\w*|pussy|slut\w*|whore\w*|cunt\w*|retard\w*|kill\s+yourself|kys|go\s+die|rape\w*|nigger\w*|faggot\w*|blowjob\w*|handjob\w*|boobs?|tits?|nipple\w*|penis\w*|vagina\w*|anal|horny)\b""",
+            """\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|motherfuck\w*|dick\w*|cock\w*|pussy\w*|slut\w*|whore\w*|cunt\w*|retard\w*|kill\s+yourself|kys|go\s+die|rape\w*|nigger\w*|nigga\w*|faggot\w*|blowjob\w*|handjob\w*|boobs?|tits?|nipple\w*|penis\w*|vagina\w*|anal|horny|cum\w*|jizz\w*|orgasm\w*|dildo\w*|erotic\w*|fetish\w*)\b""",
             RegexOption.IGNORE_CASE,
         ),
-        Regex("""\b(sex|sexy|sext|sexting|nude|nudes|porn\w*|xxx|hentai|nsfw|onlyfans)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(sex|sexs|sexes|sexy|sext|sexting|sexual\w*|intercourse|nude|nudes|naked|porn\w*|xxx|hentai|nsfw|onlyfans|milf\w*|escort\w*)\b""", RegexOption.IGNORE_CASE),
         Regex(
-            """\b(madarchod|bhenchod|behenchod|chutiya|harami|bokachoda|khanki|magi|chod\w*|gandu|randi|sharmouta|kos\s*omak|ibn\s*el\s*kalb)\b""",
+            """\b(madarchod\w*|bhenchod\w*|behenchod\w*|chutiya\w*|harami\w*|bokachoda\w*|khanki\w*|magi\w*|chod\w*|chud\w*|gandu\w*|randi\w*|lauda\w*|lund\w*|bhosd\w*|sharmouta|kos\s*omak|ibn\s*el\s*kalb|kutta\w*)\b""",
             RegexOption.IGNORE_CASE,
         ),
         Regex("""\b(scam\w*|send\s+nudes|send\s+pic\w*\s+naked)\b""", RegexOption.IGNORE_CASE),
+        // Catch separated/punctuated evasions like "s.e.x", "s e x", "f u c k", "p o r n"
+        Regex("""(?<![a-z0-9])s[\W_]*e[\W_]*x(?![a-z0-9])""", RegexOption.IGNORE_CASE),
+        Regex("""(?<![a-z0-9])f[\W_]*u[\W_]*c[\W_]*k""", RegexOption.IGNORE_CASE),
+        Regex("""(?<![a-z0-9])p[\W_]*o[\W_]*r[\W_]*n""", RegexOption.IGNORE_CASE),
+        Regex("""(?<![a-z0-9])b[\W_]*i[\W_]*t[\W_]*c[\W_]*h""", RegexOption.IGNORE_CASE),
+        Regex("""(?<![a-z0-9])n[\W_]*u[\W_]*d[\W_]*e""", RegexOption.IGNORE_CASE),
     )
 
+    private val severeCollapsedStems = listOf(
+        "fuck", "motherfuck", "bitch", "asshole", "whore", "pussy",
+        "porn", "hentai", "onlyfans", "blowjob", "handjob", "dildo",
+        "madarchod", "bhenchod", "behenchod", "bokachoda", "chutiya", "sharmouta",
+    )
+
+    private fun normalizeForModeration(raw: String): String {
+        val decomposed = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKD)
+            .replace(Regex("\\p{M}+"), "")
+        val lower = decomposed.lowercase(java.util.Locale.US)
+        return buildString(lower.length) {
+            for (ch in lower) {
+                append(
+                    when (ch) {
+                        '@', '4' -> 'a'
+                        '0' -> 'o'
+                        '1', '!' -> 'i'
+                        '3' -> 'e'
+                        '$', '5' -> 's'
+                        '7' -> 't'
+                        else -> ch
+                    },
+                )
+            }
+        }
+    }
+
     fun detectUnsafeLanguage(text: String): Boolean {
-        val normalized = text.trim()
-        if (normalized.isEmpty()) return false
-        return unsafePatterns.any { it.containsMatchIn(normalized) }
+        val raw = text.trim()
+        if (raw.isEmpty()) return false
+        val leetNormalized = normalizeForModeration(raw)
+        val punctuationCleaned = leetNormalized.replace(Regex("[^a-z0-9\\s]+"), " ")
+        if (unsafePatterns.any {
+                it.containsMatchIn(raw) ||
+                    it.containsMatchIn(leetNormalized) ||
+                    it.containsMatchIn(punctuationCleaned)
+            }
+        ) {
+            return true
+        }
+        val collapsedAll = leetNormalized.replace(Regex("[^a-z0-9]+"), "")
+        if (severeCollapsedStems.any { collapsedAll.contains(it) }) {
+            return true
+        }
+        // Catch spaced single-letter tokens like "s e x" cleanly even inside a sentence
+        val collapsedTokens = leetNormalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (collapsedTokens.size >= 3) {
+            val singleCharRuns = mutableListOf<String>()
+            val buf = StringBuilder()
+            for (tok in collapsedTokens) {
+                val alpha = tok.replace(Regex("[^a-z]"), "")
+                if (alpha.length == 1) {
+                    buf.append(alpha)
+                } else {
+                    if (buf.length >= 3) singleCharRuns += buf.toString()
+                    buf.setLength(0)
+                }
+            }
+            if (buf.length >= 3) singleCharRuns += buf.toString()
+            if (singleCharRuns.any { run ->
+                    unsafePatterns.any { it.containsMatchIn(run) } ||
+                        severeCollapsedStems.any { run.contains(it) } ||
+                        run == "sex" || run == "xxx" || run == "cum" || run == "ass"
+                }
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun privateChannelWelcomeMessage(): String =

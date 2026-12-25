@@ -98,6 +98,13 @@ import com.example.data.ArenaMessage
 import com.example.data.ArenaOutboxEntity
 import com.example.data.ArenaProRingStyle
 import com.example.data.ArenaStickerItem
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import com.example.data.ArenaCloudWallpaper
 import com.example.data.ArenaUserProfile
 import com.example.data.ArenaWallpaperStyle
 import com.example.data.XpHistoryEntry
@@ -113,8 +120,10 @@ import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaProfileSetupDialog
 import com.example.ui.components.ArenaStatusEditorDialog
 import com.example.ui.components.ArenaStatusThoughtBubble
-import com.example.ui.components.ArenaWallpaperPickerDialog
+import com.example.ui.components.ArenaWallpaperStoreModal
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.MemberCountBadge
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
 import com.example.util.SubscriptionPricingHelper
@@ -239,6 +248,11 @@ fun ChatArenaScreen(
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     onClearRoboChat: () -> Unit = {},
     onNavigateToUpdate: () -> Unit = {},
+    customWallpaperPath: String = "",
+    cloudWallpapers: List<ArenaCloudWallpaper> = emptyList(),
+    loungeRecentMessages: List<ArenaMessage> = emptyList(),
+    onSelectWallpaperId: ((String) -> Unit)? = null,
+    onPickCustomGalleryUri: (Uri) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -327,6 +341,8 @@ fun ChatArenaScreen(
             myUid = myUid,
             messages = activeMessages,
             wallpaperId = wallpaperId,
+            customWallpaperPath = customWallpaperPath,
+            cloudWallpapers = cloudWallpapers,
             isProActive = isProActive,
             isOnline = isOnline,
             isChatLoading = isActiveChatLoading,
@@ -381,6 +397,8 @@ fun ChatArenaScreen(
             onAcceptChallenge = onAcceptChallenge,
             onCompleteChallenge = onCompleteChallenge,
             onSelectWallpaper = onSelectWallpaper,
+            onSelectWallpaperId = onSelectWallpaperId,
+            onPickCustomGalleryUri = onPickCustomGalleryUri,
             onCopyFeedback = onShowMessage,
             arenaModBlockUntilMs = arenaModBlockUntilMs,
             arenaModPermBlocked = arenaModPermBlocked,
@@ -714,14 +732,23 @@ fun ChatArenaScreen(
                                                     color = Color(0x990F172A),
                                                     border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f)),
                                                 ) {
-                                                    Text(
-                                                        text = "${currentCountry.flagEmoji} ${currentCountry.countryCode} • $memberCount member${if (memberCount == 1) "" else "s"}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = Color.White,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                                                    ) {
+                                                        CountryIllustrationBadge(
+                                                            countryCode = currentCountry.countryCode,
+                                                            size = 18.dp,
+                                                        )
+                                                        Text(
+                                                            text = "${currentCountry.countryCode} • $memberCount member${if (memberCount == 1) "" else "s"}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
                                                 }
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
@@ -752,9 +779,46 @@ fun ChatArenaScreen(
                                                 verticalAlignment = Alignment.Bottom,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
+                                                val cleanLoungeTitle = remember(activeLoungeTitle, currentCountry.countryName) {
+                                                    stripLeadingFlagEmoji(activeLoungeTitle).ifBlank { "${currentCountry.countryName} Lounge" }
+                                                }
+                                                val cycleLines = remember(loungeRecentMessages, globalRoom?.lastMessageText, globalRoom?.lastMessageSenderName, currentCountry.countryName) {
+                                                    val fromMsgs = loungeRecentMessages
+                                                        .filter { !it.deletedForEveryone && it.text.isNotBlank() }
+                                                        .takeLast(8)
+                                                        .reversed()
+                                                        .map { msg ->
+                                                            val who = msg.senderName.ifBlank { "Member" }
+                                                            "$who: ${msg.text.replace('\n', ' ').trim()}"
+                                                        }
+                                                    when {
+                                                        fromMsgs.size >= 2 -> fromMsgs
+                                                        fromMsgs.size == 1 -> fromMsgs + listOf(
+                                                            "Safe community space • Share sleep tips & du'a",
+                                                        )
+                                                        !globalRoom?.lastMessageText.isNullOrBlank() -> listOf(
+                                                            "${globalRoom?.lastMessageSenderName?.ifBlank { "Member" } ?: "Member"}: ${globalRoom?.lastMessageText.orEmpty().trim()}",
+                                                            "Peaceful community lounge in ${currentCountry.countryName}",
+                                                            "Say salam & support fellow sleepers tonight",
+                                                        )
+                                                        else -> listOf(
+                                                            "Peaceful community lounge in ${currentCountry.countryName}",
+                                                            "Share calm sleep routines, dhikr & encouragement",
+                                                        )
+                                                    }
+                                                }
+                                                var cycleIndex by remember(cycleLines) { mutableIntStateOf(0) }
+                                                LaunchedEffect(cycleLines) {
+                                                    if (cycleLines.size > 1) {
+                                                        while (true) {
+                                                            kotlinx.coroutines.delay(4500L)
+                                                            cycleIndex = (cycleIndex + 1) % cycleLines.size
+                                                        }
+                                                    }
+                                                }
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = activeLoungeTitle,
+                                                        text = cleanLoungeTitle,
                                                         style = MaterialTheme.typography.titleLarge.copy(
                                                             fontWeight = FontWeight.ExtraBold,
                                                             color = Color.White,
@@ -762,15 +826,21 @@ fun ChatArenaScreen(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
-                                                    Text(
-                                                        text = globalRoom?.lastMessageText?.takeIf { it.isNotBlank() }
-                                                            ?.let { "${globalRoom.lastMessageSenderName}: $it" }
-                                                            ?: "Peaceful community lounge in ${currentCountry.countryName}",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = Color.White.copy(alpha = 0.90f),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
+                                                    AnimatedContent(
+                                                        targetState = cycleLines.getOrElse(cycleIndex) { "" },
+                                                        transitionSpec = {
+                                                            fadeIn(tween(350)) togetherWith fadeOut(tween(280))
+                                                        },
+                                                        label = "lounge_message_cycle",
+                                                    ) { line ->
+                                                        Text(
+                                                            text = line,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color.White.copy(alpha = 0.90f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
                                                 val loungeUnread = unreadCountsByChat[activeLoungeChatId] ?: 0
                                                 Row(
@@ -1060,10 +1130,10 @@ fun ChatArenaScreen(
                                                         }
                                                     }
                                                 } else {
-                                                    Text(
-                                                        text = "${room.memberUids.size}👥",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    MemberCountBadge(
+                                                        count = room.memberUids.size,
+                                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        iconSize = 15.dp,
                                                     )
                                                 }
                                             }
@@ -1874,10 +1944,19 @@ fun ChatArenaScreen(
     }
 
     if (showWallpaperDialog) {
-        ArenaWallpaperPickerDialog(
+        ArenaWallpaperStoreModal(
             selectedWallpaperId = wallpaperId,
+            customWallpaperPath = customWallpaperPath,
+            cloudWallpapers = cloudWallpapers,
             isProActive = isProActive,
-            onSelectWallpaper = onSelectWallpaper,
+            onSelectWallpaperId = { pickedId ->
+                if (onSelectWallpaperId != null) {
+                    onSelectWallpaperId(pickedId)
+                } else {
+                    onSelectWallpaper(ArenaWallpaperStyle.byId(pickedId))
+                }
+            },
+            onPickCustomGalleryUri = onPickCustomGalleryUri,
             onDismiss = { showWallpaperDialog = false },
         )
     }
@@ -1928,7 +2007,10 @@ fun ChatArenaScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text(country.flagEmoji, fontSize = 19.sp)
+                                    CountryIllustrationBadge(
+                                        countryCode = country.countryCode,
+                                        size = 28.dp,
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "${country.countryName} Lounge",
@@ -2438,14 +2520,23 @@ private fun ArenaPeerProfileDialog(
                                         .align(Alignment.TopStart)
                                         .padding(14.dp),
                                 ) {
-                                    Text(
-                                        text = "${countryInfo.flagEmoji} ${countryInfo.countryName}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                                    ) {
+                                        CountryIllustrationBadge(
+                                            countryCode = countryInfo.countryCode,
+                                            size = 18.dp,
+                                        )
+                                        Text(
+                                            text = countryInfo.countryName,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2881,3 +2972,18 @@ private fun ProfileInfoLine(icon: androidx.compose.ui.graphics.vector.ImageVecto
         Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }
+
+internal fun stripLeadingFlagEmoji(raw: String): String {
+    var s = raw.trim()
+    while (s.length >= 2) {
+        val cp = s.codePointAt(0)
+        // Regional indicator symbols U+1F1E6..U+1F1FF or globe emoji U+1F30D..U+1F310
+        if (cp in 0x1F1E6..0x1F1FF || cp in 0x1F30D..0x1F310 || cp == 0xFE0F) {
+            s = s.substring(Character.charCount(cp)).trimStart()
+        } else {
+            break
+        }
+    }
+    return s
+}
+

@@ -337,6 +337,13 @@ private fun SmilesleepMainApp(
     val allStories by vm.allStories.collectAsStateWithLifecycle()
     val cloudStories by vm.cloudStories.collectAsStateWithLifecycle()
     val isAdminUser by vm.isAdminUser.collectAsStateWithLifecycle()
+    val isPrimaryAdmin by vm.isPrimaryAdmin.collectAsStateWithLifecycle()
+    val adminSecurityConfig by vm.adminSecurityConfig.collectAsStateWithLifecycle()
+    val adminUnlockLoading by vm.adminUnlockLoading.collectAsStateWithLifecycle()
+    val adminUnlockError by vm.adminUnlockError.collectAsStateWithLifecycle()
+    val arenaWallpapers by vm.arenaWallpapers.collectAsStateWithLifecycle()
+    val adminMessageSearchResults by vm.adminMessageSearchResults.collectAsStateWithLifecycle()
+    val adminMessageSearchLoading by vm.adminMessageSearchLoading.collectAsStateWithLifecycle()
     val adminUploadState by vm.adminUploadState.collectAsStateWithLifecycle()
     val adminStoryState by vm.adminStoryState.collectAsStateWithLifecycle()
     val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
@@ -1072,6 +1079,10 @@ private fun SmilesleepMainApp(
                                     activeArenaChatId?.let { cid -> vm.completeArenaChallenge(cid, msg) }
                                 },
                                 onSelectWallpaper = { style -> vm.setArenaWallpaperId(style.id) },
+                                customWallpaperPath = prefs.customArenaWallpaperPath,
+                                cloudWallpapers = arenaWallpapers,
+                                onSelectWallpaperId = { pickedId -> vm.setArenaWallpaperId(pickedId) },
+                                onPickCustomGalleryUri = { uri -> vm.setCustomArenaWallpaperFromUri(uri) },
                                 onShowMessage = vm::showMessage,
                                 arenaModBlockUntilMs = prefs.arenaModBlockUntilMs,
                                 arenaModPermBlocked = prefs.arenaModPermBlocked,
@@ -1776,6 +1787,32 @@ private fun SmilesleepMainApp(
                     onPublishAppUpdate = vm::adminPublishAppUpdate,
                     onClearActiveAppUpdate = vm::adminClearActiveAppUpdate,
                     onDeleteAppUpdateHistoryItem = vm::adminDeleteAppUpdateHistoryItem,
+                    isPrimaryAdmin = isPrimaryAdmin,
+                    adminSecurityConfig = adminSecurityConfig,
+                    adminUnlockLoading = adminUnlockLoading,
+                    adminUnlockError = adminUnlockError,
+                    onUnlockAdminWithPassword = { pw, cb ->
+                        vm.unlockAdminWithPassword(pw) { ok ->
+                            cb(ok, if (ok) "Unlocked!" else (adminUnlockError ?: "Incorrect password."))
+                        }
+                    },
+                    onClearAdminUnlockError = vm::clearAdminUnlockError,
+                    onSaveAdminUnlockPassword = vm::adminSaveUnlockPassword,
+                    onClearAdminUnlockPassword = vm::adminClearUnlockPassword,
+                    arenaWallpapers = arenaWallpapers,
+                    onPublishWallpaper = vm::adminPublishWallpaper,
+                    onToggleWallpaperPro = { wp, _, cb ->
+                        vm.adminToggleWallpaperPro(wp)
+                        cb(true, "Updated wallpaper tier.")
+                    },
+                    onDeleteWallpaper = { wp, cb ->
+                        vm.adminDeleteWallpaper(wp)
+                        cb(true, "Deleting wallpaper...")
+                    },
+                    adminMessageSearchResults = adminMessageSearchResults,
+                    adminMessageSearchLoading = adminMessageSearchLoading,
+                    onSearchAdminMessages = vm::adminSearchMessages,
+                    onDeleteAnyAdminMessage = vm::adminDeleteAnyMessage,
                     onDismiss = { showAdmin = false },
                 )
             }

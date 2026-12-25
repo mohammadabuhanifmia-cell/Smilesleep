@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.ARENA_EVENT_CATEGORIES
+import com.example.data.AdminMessageSearchHit
+import com.example.data.AdminSecurityConfig
 import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
+import com.example.data.ArenaCloudWallpaper
 import com.example.data.ArenaContact
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
@@ -46,6 +49,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 
 @Keep
@@ -345,6 +350,10 @@ class FirestoreArenaRepository(context: Context) {
         const val COLLECTION_REPORTS = "arena_reports"
         const val COLLECTION_DREAM_QUIZ_SETS = "dream_quiz_sets"
         const val COLLECTION_FRIEND_DUELS = "friend_duels"
+        const val COLLECTION_ADMINS = "admins"
+        const val COLLECTION_ADMIN_CONFIG = "admin_config"
+        const val DOC_SECURITY = "security"
+        const val COLLECTION_WALLPAPERS = "arena_wallpapers"
     }
 
     private fun DocumentSnapshot.boolAny(vararg keys: String): Boolean {
@@ -2640,5 +2649,280 @@ class FirestoreArenaRepository(context: Context) {
             updatedAtMs = getLong("updatedAtMs") ?: 0L,
             createdAtMs = getLong("createdAtMs") ?: 0L,
         )
+    }
+
+    // --- Cloud Arena Wallpapers (Admin Studio + Wallpaper Store) ---
+
+    private fun DocumentSnapshot.toArenaWallpaperOrNull(): ArenaCloudWallpaper? {
+        if (!exists()) return null
+        val url = getString("imageUrl")?.trim().orEmpty()
+        if (url.isEmpty()) return null
+        return ArenaCloudWallpaper(
+            id = id,
+            title = getString("title").orEmpty().trim(),
+            imageUrl = url,
+            isProOnly = getBoolean("isProOnly") ?: false,
+            createdBy = getString("createdBy").orEmpty(),
+            createdAt = tsMillis("createdAt"),
+        )
+    }
+
+    fun observeArenaWallpapers(): Flow<Result<List<ArenaCloudWallpaper>>> =
+        db.collection(COLLECTION_WALLPAPERS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                Result.success(snap.documents.mapNotNull { it.toArenaWallpaperOrNull() })
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load cloud wallpapers.")))
+            }
+
+    suspend fun publishArenaWallpaper(
+        title: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+    ): Result<ArenaCloudWallpaper> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim().take(80)
+        val cleanUrl = imageUrl.trim()
+        require(com.example.ui.components.CosmeticMediaSupport.isValidCosmeticSource(cleanUrl)) {
+            "Enter a valid https:// portrait image URL."
+        }
+        val docId = "wp_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val payload = mapOf(
+            "title" to cleanTitle,
+            "imageUrl" to cleanUrl,
+            "isProOnly" to isProOnly,
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_WALLPAPERS).document(docId).set(payload).await()
+        Result.success(
+            ArenaCloudWallpaper(
+                id = docId,
+                title = cleanTitle,
+                imageUrl = cleanUrl,
+                isProOnly = isProOnly,
+                createdBy = uid,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to publish wallpaper."))
+    }
+
+    suspend fun updateArenaWallpaper(
+        wallpaperId: String,
+        title: String,
+        imageUrl: String,
+        isProOnly: Boolean,
+    ): Result<Unit> = try {
+        requireUid()
+        val cleanTitle = title.trim().take(80)
+        val cleanUrl = imageUrl.trim()
+        require(com.example.ui.components.CosmeticMediaSupport.isValidCosmeticSource(cleanUrl)) {
+            "Enter a valid https:// portrait image URL."
+        }
+        db.collection(COLLECTION_WALLPAPERS).document(wallpaperId).update(
+            mapOf(
+                "title" to cleanTitle,
+                "imageUrl" to cleanUrl,
+                "isProOnly" to isProOnly,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to update wallpaper."))
+    }
+
+    suspend fun deleteArenaWallpaper(wallpaperId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_WALLPAPERS).document(wallpaperId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete wallpaper."))
+    }
+
+    // --- Salted Cross-Account Admin Access Password ---
+
+    private fun generateHexSalt(byteLen: Int = 16): String {
+        val bytes = ByteArray(byteLen)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256Salted(salt: String, rawPassword: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$salt:$rawPassword".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun observeAdminSecurityConfig(): Flow<Result<AdminSecurityConfig>> =
+        db.collection(COLLECTION_ADMIN_CONFIG)
+            .document(DOC_SECURITY)
+            .snapshots()
+            .map { snap ->
+                val hasHash = snap.exists() &&
+                    !snap.getString("passwordSalt").isNullOrBlank() &&
+                    (snap.getString("passwordHash")?.length == 64)
+                Result.success(
+                    AdminSecurityConfig(
+                        hasPassword = hasHash,
+                        updatedBy = snap.getString("updatedBy").orEmpty(),
+                        updatedAt = snap.tsMillis("updatedAt", 0L),
+                    ),
+                )
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to read Admin security status.")))
+            }
+
+    suspend fun saveAdminAccessPassword(rawPassword: String): Result<Unit> = try {
+        val uid = requireUid()
+        val clean = rawPassword.trim()
+        require(clean.length >= 6) { "Admin password must be at least 6 characters." }
+        require(clean.length <= 128) { "Admin password is too long." }
+        val salt = generateHexSalt(16)
+        val hash = sha256Salted(salt, clean)
+        db.collection(COLLECTION_ADMIN_CONFIG).document(DOC_SECURITY).set(
+            mapOf(
+                "passwordSalt" to salt,
+                "passwordHash" to hash,
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to save Admin access password."))
+    }
+
+    suspend fun clearAdminAccessPassword(): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_ADMIN_CONFIG).document(DOC_SECURITY).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to clear Admin access password."))
+    }
+
+    suspend fun unlockAdminWithPassword(rawPassword: String): Result<Unit> = try {
+        val uid = requireUid()
+        val clean = rawPassword.trim()
+        require(clean.isNotEmpty()) { "Enter the Admin access password." }
+        val secSnap = db.collection(COLLECTION_ADMIN_CONFIG).document(DOC_SECURITY).get().await()
+        if (!secSnap.exists()) {
+            return Result.failure(
+                IllegalStateException("No Admin access password has been configured by the primary admin yet."),
+            )
+        }
+        val salt = secSnap.getString("passwordSalt").orEmpty()
+        val storedHash = secSnap.getString("passwordHash").orEmpty()
+        if (salt.length < 8 || storedHash.length != 64) {
+            return Result.failure(IllegalStateException("Admin password configuration is invalid."))
+        }
+        val computedHash = sha256Salted(salt, clean)
+        if (!MessageDigest.isEqual(computedHash.toByteArray(Charsets.UTF_8), storedHash.toByteArray(Charsets.UTF_8))) {
+            return Result.failure(IllegalStateException("Incorrect Admin password."))
+        }
+        db.collection(COLLECTION_ADMINS).document(uid).set(
+            mapOf(
+                "passwordHash" to computedHash,
+                "unlockedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not unlock Admin Studio."))
+    }
+
+    // --- Admin Global Message Search & Hard Delete ---
+
+    suspend fun adminSearchAllMessages(query: String): Result<List<AdminMessageSearchHit>> = try {
+        requireUid()
+        val cleanQuery = query.trim().lowercase()
+        val roomsSnap = db.collection(COLLECTION_CHATS)
+            .orderBy("lastMessageAtMs", Query.Direction.DESCENDING)
+            .limit(40)
+            .get()
+            .await()
+        val hits = mutableListOf<AdminMessageSearchHit>()
+        for (roomDoc in roomsSnap.documents) {
+            val room = roomDoc.toArenaChatRoomOrNull() ?: continue
+            val msgsSnap = runCatching {
+                roomDoc.reference.collection(SUBCOLLECTION_MESSAGES)
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(50)
+                    .get()
+                    .await()
+            }.getOrNull() ?: continue
+            for (msgDoc in msgsSnap.documents) {
+                val msg = msgDoc.toArenaMessageOrNull() ?: continue
+                if (msg.deletedForEveryone) continue
+                val matches = if (cleanQuery.isEmpty()) {
+                    true
+                } else {
+                    msg.text.lowercase().contains(cleanQuery) ||
+                        msg.senderName.lowercase().contains(cleanQuery) ||
+                        msg.senderHandle.lowercase().contains(cleanQuery) ||
+                        room.title.lowercase().contains(cleanQuery) ||
+                        room.id.lowercase().contains(cleanQuery)
+                }
+                if (matches) {
+                    hits += AdminMessageSearchHit(
+                        chatId = room.id,
+                        roomTitle = room.title.ifBlank { room.id },
+                        isGlobal = room.isGlobal,
+                        isEvent = room.isEvent,
+                        message = msg,
+                    )
+                }
+            }
+        }
+        Result.success(hits.sortedByDescending { it.message.createdAt }.take(120))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not search messages."))
+    }
+
+    suspend fun adminDeleteAnyMessage(chatId: String, messageId: String): Result<Unit> = try {
+        requireUid()
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val msgRef = roomRef.collection(SUBCOLLECTION_MESSAGES).document(messageId)
+        msgRef.delete().await()
+        // Clear stale preview if the deleted message was the room's lastMessageId
+        runCatching {
+            val roomSnap = roomRef.get().await()
+            if (roomSnap.exists() && roomSnap.getString("lastMessageId") == messageId) {
+                roomRef.update(
+                    mapOf(
+                        "lastMessageText" to "Message removed by Admin",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not delete message."))
     }
 }

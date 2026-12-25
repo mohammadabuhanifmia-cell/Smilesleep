@@ -42,9 +42,15 @@ service cloud.firestore {
       ];
     }
 
+    function isPrimaryAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'fatimabegumhanif@gmail.com';
+    }
+
     function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email_verified == true && request.auth.token.email == 'fatimabegumhanif@gmail.com') ||
+      return isPrimaryAdmin() || (
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -229,10 +235,36 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
-    // Admin role marker docs: users may only check their own UID; client writes forbidden.
+    // Admin role marker docs: owner may inspect or unlock using salted SHA-256 hash matching admin_config/security.
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid);
-      allow list, create, update, delete: if false;
+      allow list: if false;
+      allow create: if isOwner(adminUid)
+        && isValidId(adminUid)
+        && incoming().keys().hasAll(['passwordHash', 'unlockedAt'])
+        && incoming().keys().hasOnly(['passwordHash', 'unlockedAt'])
+        && incoming().passwordHash is string
+        && incoming().passwordHash.size() == 64
+        && incoming().unlockedAt <= request.time
+        && exists(/databases/$(database)/documents/admin_config/security)
+        && incoming().passwordHash == get(/databases/$(database)/documents/admin_config/security).data.passwordHash;
+      allow update: if false;
+      allow delete: if isOwner(adminUid) || isPrimaryAdmin();
+    }
+
+    // Salted Admin Access Password configuration (managed exclusively by primary admin).
+    match /admin_config/{configId} {
+      allow get: if isSignedIn() && configId == 'security';
+      allow list: if false;
+      allow create, update: if isPrimaryAdmin()
+        && configId == 'security'
+        && incoming().keys().hasAll(['passwordSalt', 'passwordHash', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['passwordSalt', 'passwordHash', 'updatedBy', 'updatedAt'])
+        && incoming().passwordSalt is string && incoming().passwordSalt.size() >= 8 && incoming().passwordSalt.size() <= 64
+        && incoming().passwordHash is string && incoming().passwordHash.size() == 64
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt <= request.time;
+      allow delete: if isPrimaryAdmin() && configId == 'security';
     }
 
     // Shared Explore catalog: all signed-in users can browse/listen; only verified admins write.
@@ -625,6 +657,7 @@ service cloud.firestore {
           'text', 'messageType', 'replyToId', 'replyToText', 'replyToSenderName',
           'challengeTitle', 'challengeReward', 'challengeStatus',
           'voiceBase64', 'voiceDurationSec', 'stickerUrl',
+          'mediaUrl', 'mediaBase64', 'mediaName', 'mediaMime', 'mediaSizeBytes',
           'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'createdAt', 'updatedAt'
         ])
         && d.chatId is string && isValidId(d.chatId)
@@ -639,7 +672,7 @@ service cloud.firestore {
         && (!('senderAvatarDecorationUrl' in d) || isHttpsUrl(d.senderAvatarDecorationUrl))
         && (!('senderNameplateUrl' in d) || isHttpsUrl(d.senderNameplateUrl))
         && d.text is string && d.text.size() <= 2000
-        && d.messageType in ['TEXT', 'CHALLENGE', 'VOICE', 'STICKER']
+        && d.messageType in ['TEXT', 'CHALLENGE', 'VOICE', 'STICKER', 'IMAGE', 'FILE']
         && (!('replyToId' in d) || (d.replyToId is string && d.replyToId.size() <= 128))
         && (!('replyToText' in d) || (d.replyToText is string && d.replyToText.size() <= 300))
         && (!('replyToSenderName' in d) || (d.replyToSenderName is string && d.replyToSenderName.size() <= 80))
@@ -649,6 +682,11 @@ service cloud.firestore {
         && (!('voiceBase64' in d) || (d.voiceBase64 is string && d.voiceBase64.size() <= 280000))
         && (!('voiceDurationSec' in d) || (d.voiceDurationSec is number && d.voiceDurationSec >= 0 && d.voiceDurationSec <= 35))
         && (!('stickerUrl' in d) || isHttpsUrl(d.stickerUrl))
+        && (!('mediaUrl' in d) || isHttpsUrl(d.mediaUrl))
+        && (!('mediaBase64' in d) || (d.mediaBase64 is string && d.mediaBase64.size() <= 750000))
+        && (!('mediaName' in d) || (d.mediaName is string && d.mediaName.size() <= 120))
+        && (!('mediaMime' in d) || (d.mediaMime is string && d.mediaMime.size() <= 80))
+        && (!('mediaSizeBytes' in d) || (d.mediaSizeBytes is number && d.mediaSizeBytes >= 0 && d.mediaSizeBytes <= 50000000))
         && d.isEdited is bool
         && d.deletedForEveryone is bool
         && d.deletedForUids is list && d.deletedForUids.size() <= 500
@@ -843,17 +881,45 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function isValidArenaWallpaper(d) {
+      return d.keys().hasAll(['title', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() <= 80
+        && isValidCosmeticImage(d.imageUrl)
+        && d.isProOnly is bool
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /arena_wallpapers/{wallpaperId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(wallpaperId)
+        && isValidArenaWallpaper(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(wallpaperId)
+        && isValidArenaWallpaper(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin();
+    }
+
     match /arena_chats/{chatId} {
-      allow get: if isSignedIn() && (
+      allow get: if isAdmin() || (isSignedIn() && (
         isLoungeChat(chatId) ||
         isEventChat(chatId) ||
         resource == null ||
         request.auth.uid in resource.data.memberUids
-      );
-      allow list: if isSignedIn() && (
+      ));
+      allow list: if isAdmin() || (isSignedIn() && (
         resource.data.isGlobal == true ||
         request.auth.uid in resource.data.memberUids
-      );
+      ));
       allow create, update: if isSignedIn()
         && isValidId(chatId)
         && isValidArenaChatRoom(incoming())
@@ -870,11 +936,11 @@ service cloud.firestore {
       );
 
       match /messages/{messageId} {
-        allow get, list: if isSignedIn() && (
+        allow get, list: if isAdmin() || (isSignedIn() && (
           isLoungeChat(chatId) ||
           isEventChat(chatId) ||
           request.auth.uid in resource.data.memberUids
-        );
+        ));
         allow create: if isSignedIn()
           && isValidId(messageId)
           && isValidArenaMessage(incoming())

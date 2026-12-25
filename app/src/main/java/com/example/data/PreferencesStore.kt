@@ -76,6 +76,7 @@ data class UserPreferences(
     val proPaletteId: String = AppColorPalette.OCEAN_BLUE.id,
     val notifiedApprovedCreditOrderIds: Set<String> = emptySet(),
     val arenaWallpaperId: String = ArenaWallpaperStyle.CALM_SKY.id,
+    val customArenaWallpaperPath: String = "",
     val notifiedArenaMsgIds: Set<String> = emptySet(),
     val selectedLoungeCountryCode: String = "",
     val xpHistoryJson: String = "[]",
@@ -198,6 +199,7 @@ class PreferencesStore(private val context: Context) {
         val PRO_PALETTE_ID = stringPreferencesKey("pro_palette_id")
         val NOTIFIED_CREDIT_ORDER_IDS = stringPreferencesKey("notified_credit_order_ids")
         val ARENA_WALLPAPER_ID = stringPreferencesKey("arena_wallpaper_id")
+        val CUSTOM_ARENA_WALLPAPER_PATH = stringPreferencesKey("custom_arena_wallpaper_path")
         val NOTIFIED_ARENA_MSG_IDS = stringPreferencesKey("notified_arena_msg_ids")
         val SELECTED_LOUNGE_COUNTRY_CODE = stringPreferencesKey("arena_lounge_country_code")
         val XP_HISTORY_JSON = stringPreferencesKey("xp_history_json")
@@ -351,6 +353,7 @@ class PreferencesStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet(),
             arenaWallpaperId = prefs[Keys.ARENA_WALLPAPER_ID] ?: ArenaWallpaperStyle.CALM_SKY.id,
+            customArenaWallpaperPath = prefs[Keys.CUSTOM_ARENA_WALLPAPER_PATH] ?: "",
             notifiedArenaMsgIds = prefs[Keys.NOTIFIED_ARENA_MSG_IDS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
@@ -764,7 +767,16 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setArenaWallpaperId(wallpaperId: String) {
-        context.dataStore.edit { it[Keys.ARENA_WALLPAPER_ID] = ArenaWallpaperStyle.byId(wallpaperId).id }
+        val cleanId = when {
+            wallpaperId == CUSTOM_GALLERY_WALLPAPER_ID -> CUSTOM_GALLERY_WALLPAPER_ID
+            wallpaperId.startsWith(CLOUD_WALLPAPER_PREFIX) && wallpaperId.length > CLOUD_WALLPAPER_PREFIX.length -> wallpaperId
+            else -> ArenaWallpaperStyle.byId(wallpaperId).id
+        }
+        context.dataStore.edit { it[Keys.ARENA_WALLPAPER_ID] = cleanId }
+    }
+
+    suspend fun setCustomArenaWallpaperPath(path: String) {
+        context.dataStore.edit { it[Keys.CUSTOM_ARENA_WALLPAPER_PATH] = path.trim() }
     }
 
     suspend fun markArenaMsgNotified(id: String) {

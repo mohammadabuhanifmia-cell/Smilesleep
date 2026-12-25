@@ -161,6 +161,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import com.example.arena.RoboModerator
+import com.example.data.ArenaCloudWallpaper
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.components.AnimatedCosmeticImage
@@ -172,8 +173,9 @@ import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaVoiceNoteBubble
-import com.example.ui.components.ArenaWallpaperPickerDialog
+import com.example.ui.components.ArenaWallpaperStoreModal
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.CountryIllustrationBadge
 import com.example.ui.components.FriendDuelInviteConfirmDialog
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.VoiceNoteRecorderBar
@@ -249,6 +251,10 @@ fun ArenaConversationScreen(
     onClearRoboChat: () -> Unit = {},
     onNavigateToUpdate: () -> Unit = {},
     onNavigateToArenaEvents: () -> Unit = {},
+    customWallpaperPath: String = "",
+    cloudWallpapers: List<ArenaCloudWallpaper> = emptyList(),
+    onSelectWallpaperId: ((String) -> Unit)? = null,
+    onPickCustomGalleryUri: (Uri) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -446,7 +452,12 @@ fun ArenaConversationScreen(
                     }
                 },
         ) {
-            ArenaDoodleWallpaperCanvas(wallpaper = wallpaper)
+            ArenaDoodleWallpaperCanvas(
+                wallpaper = wallpaper,
+                wallpaperId = wallpaperId,
+                customWallpaperPath = customWallpaperPath,
+                cloudWallpapers = cloudWallpapers,
+            )
         }
 
         Column(
@@ -491,15 +502,10 @@ fun ArenaConversationScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isGlobal) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(smile.blueSoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(text = loungeCountryInfo.flagEmoji, fontSize = 20.sp)
-                        }
+                        CountryIllustrationBadge(
+                            countryCode = loungeCountryInfo.countryCode,
+                            size = 42.dp,
+                        )
                     } else if (isEventChat) {
                         Box(
                             modifier = Modifier
@@ -603,7 +609,11 @@ fun ArenaConversationScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Text(
-                                    text = if (isRoboChat) RoboModerator.ROBO_NAME else roomTitle,
+                                    text = when {
+                                        isRoboChat -> RoboModerator.ROBO_NAME
+                                        isGlobal -> stripLeadingFlagEmoji(roomTitle).ifBlank { "${loungeCountryInfo.countryName} Lounge" }
+                                        else -> roomTitle
+                                    },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1958,10 +1968,19 @@ fun ArenaConversationScreen(
     }
 
     if (showWallpaperDialog) {
-        ArenaWallpaperPickerDialog(
+        ArenaWallpaperStoreModal(
             selectedWallpaperId = wallpaperId,
+            customWallpaperPath = customWallpaperPath,
+            cloudWallpapers = cloudWallpapers,
             isProActive = isProActive,
-            onSelectWallpaper = onSelectWallpaper,
+            onSelectWallpaperId = { pickedId ->
+                if (onSelectWallpaperId != null) {
+                    onSelectWallpaperId(pickedId)
+                } else {
+                    onSelectWallpaper(ArenaWallpaperStyle.byId(pickedId))
+                }
+            },
+            onPickCustomGalleryUri = onPickCustomGalleryUri,
             onDismiss = { showWallpaperDialog = false },
         )
     }
@@ -2071,15 +2090,10 @@ fun ArenaConversationScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(smile.blueSoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = loungeCountryInfo.flagEmoji, fontSize = 26.sp)
-                    }
+                    CountryIllustrationBadge(
+                        countryCode = loungeCountryInfo.countryCode,
+                        size = 54.dp,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${loungeCountryInfo.countryName} Lounge",

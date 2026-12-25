@@ -593,6 +593,7 @@ class SmilesleepRepository(
     suspend fun getAllArenaOutbox(): List<ArenaOutboxEntity> = db.arenaOutboxDao().getAllPendingOnce()
 
     suspend fun setArenaWallpaperId(wallpaperId: String) = preferencesStore.setArenaWallpaperId(wallpaperId)
+    suspend fun setCustomArenaWallpaperPath(path: String) = preferencesStore.setCustomArenaWallpaperPath(path)
     suspend fun markArenaMsgNotified(msgId: String) = preferencesStore.markArenaMsgNotified(msgId)
     suspend fun setSelectedLoungeCountryCode(countryCode: String) =
         preferencesStore.setSelectedLoungeCountryCode(countryCode)
@@ -800,5 +801,22 @@ class SmilesleepRepository(
     suspend fun cancelFriendMemoryDuel(duelId: String) = cloudArena.cancelFriendMemoryDuel(duelId)
     suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int) = cloudArena.flipFriendDuelCard(duel, index)
     suspend fun resolveFriendDuelPair(duel: FriendMemoryDuel) = cloudArena.resolveFriendDuelPair(duel)
+
+    // --- Cloud Wallpapers, Admin Access Password & Admin Global Message Moderation ---
+    fun observeArenaWallpapers() = cloudArena.observeArenaWallpapers()
+    suspend fun publishArenaWallpaper(title: String, imageUrl: String, isProOnly: Boolean) =
+        cloudArena.publishArenaWallpaper(title, imageUrl, isProOnly)
+    suspend fun updateArenaWallpaper(wallpaperId: String, title: String, imageUrl: String, isProOnly: Boolean) =
+        cloudArena.updateArenaWallpaper(wallpaperId, title, imageUrl, isProOnly)
+    suspend fun deleteArenaWallpaper(wallpaperId: String) = cloudArena.deleteArenaWallpaper(wallpaperId)
+
+    fun observeAdminSecurityConfig() = cloudArena.observeAdminSecurityConfig()
+    suspend fun saveAdminAccessPassword(rawPassword: String) = cloudArena.saveAdminAccessPassword(rawPassword)
+    suspend fun clearAdminAccessPassword() = cloudArena.clearAdminAccessPassword()
+    suspend fun unlockAdminWithPassword(rawPassword: String) = cloudArena.unlockAdminWithPassword(rawPassword)
+
+    suspend fun adminSearchAllMessages(query: String) = cloudArena.adminSearchAllMessages(query)
+    suspend fun adminDeleteAnyMessage(chatId: String, messageId: String) =
+        cloudArena.adminDeleteAnyMessage(chatId, messageId)
 }
 

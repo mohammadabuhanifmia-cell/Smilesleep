@@ -694,6 +694,158 @@ test("users/following and arena_follows enforce ownership and allow signed-in co
   );
 });
 
+test("admin_config/security salted password allows secondary account unlock into /admins/{uid}", async () => {
+  const crypto = require("node:crypto");
+  const primary = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+
+  const salt = "9f2a4c6e8b0d1234";
+  const hash = crypto.createHash("sha256").update(`${salt}:SuperSecretAdmin`).digest("hex");
+  const wrongHash = crypto.createHash("sha256").update(`${salt}:WrongPassword`).digest("hex");
+  const past = new Date(Date.now() - 2000);
+
+  // Non-primary user cannot write admin_config/security
+  await assertFails(
+    alice.collection("admin_config").doc("security").set({
+      passwordSalt: salt,
+      passwordHash: hash,
+      updatedBy: "alice-1",
+      updatedAt: past,
+    })
+  );
+
+  // Primary admin writes salted hash
+  await assertSucceeds(
+    primary.collection("admin_config").doc("security").set({
+      passwordSalt: salt,
+      passwordHash: hash,
+      updatedBy: "admin-1",
+      updatedAt: past,
+    })
+  );
+
+  // Wrong hash fails to unlock /admins/alice-1
+  await assertFails(
+    alice.collection("admins").doc("alice-1").set({
+      passwordHash: wrongHash,
+      unlockedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cannot unlock someone else's UID even with right hash
+  await assertFails(
+    alice.collection("admins").doc("bob-1").set({
+      passwordHash: hash,
+      unlockedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Valid salted hash unlocks /admins/alice-1
+  await assertSucceeds(
+    alice.collection("admins").doc("alice-1").set({
+      passwordHash: hash,
+      unlockedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Unlocked alice can now publish an arena wallpaper
+  await assertSucceeds(
+    alice.collection("arena_wallpapers").doc("wp_1").set({
+      title: "Midnight Aurora",
+      imageUrl: "https://cdn.example.com/aurora-portrait.jpg",
+      isProOnly: true,
+      createdBy: "alice-1",
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("arena_wallpapers, IMAGE messages, and admin global message search & delete", async () => {
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 4000);
+
+  // User cannot write arena_wallpapers; admin can publish and toggle Free/Pro; users can read
+  await assertFails(
+    alice.collection("arena_wallpapers").doc("wp_bad").set({
+      title: "User Wallpaper",
+      imageUrl: "https://cdn.example.com/wp.jpg",
+      isProOnly: false,
+      createdBy: "alice-1",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    admin.collection("arena_wallpapers").doc("wp_1").set({
+      title: "",
+      imageUrl: "https://cdn.example.com/wp.jpg",
+      isProOnly: false,
+      createdBy: "admin-1",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(alice.collection("arena_wallpapers").get());
+
+  // IMAGE message creation succeeds; admin can list DM rooms/messages and hard-delete any message
+  const dmId = "dm_alice-1_bob-1";
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).set({
+      isGlobal: false,
+      isEvent: false,
+      title: "Alice & Bob",
+      memberUids: ["alice-1", "bob-1"],
+      lastMessageText: "Photo",
+      lastMessageSenderUid: "alice-1",
+      lastMessageSenderName: "Alice",
+      lastMessageId: "img_1",
+      lastMessageAtMs: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    bob.collection("arena_chats").doc(dmId).collection("messages").doc("img_1").set({
+      chatId: dmId,
+      memberUids: ["alice-1", "bob-1"],
+      senderUid: "bob-1",
+      senderName: "Bob",
+      senderHandle: "bob_rest",
+      senderIsPro: false,
+      text: "Check out this calm sky",
+      messageType: "IMAGE",
+      mediaBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+      mediaMime: "image/jpeg",
+      mediaName: "sky.jpg",
+      isEdited: false,
+      deletedForEveryone: false,
+      deletedForUids: [],
+      reactions: {},
+      deliveredToUids: ["bob-1"],
+      readByUids: ["bob-1"],
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(admin.collection("arena_chats").get());
+  await assertSucceeds(admin.collection("arena_chats").doc(dmId).collection("messages").get());
+  await assertSucceeds(admin.collection("arena_chats").doc(dmId).collection("messages").doc("img_1").delete());
+});
+
+
 
 
 

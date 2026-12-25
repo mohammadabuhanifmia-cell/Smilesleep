@@ -937,6 +937,125 @@ test("directory contacts with empty phoneNumber, auto-responder/homeServer field
   await assertSucceeds(admin.collection("user_surveys").doc("srv_1").delete());
 });
 
+test("verified offline DM auto-reply and server switching quota fields", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 4000);
+  const nowMs = Date.now() - 3000;
+
+  // Bob enables TEXT-only auto-reply AND stores server switching quota fields
+  await assertSucceeds(
+    bob.collection("arena_profiles").doc("bob-1").set({
+      handle: "bob_calm",
+      displayName: "Bob",
+      phoneNumber: "+8801700000002",
+      phoneNormalized: "8801700000002",
+      birthDate: "1999-02-02",
+      isPro: true,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      bubbleTintId: "sky",
+      autoReplyEnabled: true,
+      autoReplyText: "Asleep right now, I will reply in the morning.",
+      homeServerCode: "BD",
+      homeServerJoinedAtMs: nowMs,
+      homeServerSwitchTimestamps: [nowMs - 86400000, nowMs],
+      homeServerSwitchAdsWatched: 2,
+      lastSeenMs: nowMs,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Too many ads watched fails
+  await assertFails(
+    bob.collection("arena_profiles").doc("bob-1").update({
+      homeServerSwitchAdsWatched: 15,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  const dmId = "dm_alice-1_bob-1";
+  const baseAutoMsg = {
+    chatId: dmId,
+    memberUids: ["alice-1", "bob-1"],
+    senderUid: "bob-1",
+    senderName: "Bob",
+    senderHandle: "bob_calm",
+    senderIsPro: true,
+    text: "Asleep right now, I will reply in the morning.",
+    messageType: "TEXT",
+    isAutoReply: true,
+    isEdited: false,
+    deletedForEveryone: false,
+    deletedForUids: [],
+    reactions: {},
+    deliveredToUids: ["bob-1", "alice-1"],
+    readByUids: ["bob-1", "alice-1"],
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  // Alice can post Bob's exact verified offline TEXT auto-reply (even when autoReplyImageUrl is omitted)
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("auto_ok_1").set(baseAutoMsg)
+  );
+
+  // Alice CANNOT spoof different text
+  await assertFails(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("auto_spoof").set({
+      ...baseAutoMsg,
+      text: "Spoofed message!",
+    })
+  );
+
+  // Alice CANNOT post auto-reply into a Lounge chat
+  await assertFails(
+    alice.collection("arena_chats").doc("lounge_bd").collection("messages").doc("auto_lounge").set({
+      ...baseAutoMsg,
+      chatId: "lounge_bd",
+    })
+  );
+
+  // Bob enables IMAGE auto-reply with blank text -> expects 'Auto-reply' fallback
+  await assertSucceeds(
+    bob.collection("arena_profiles").doc("bob-1").update({
+      autoReplyText: "",
+      autoReplyImageUrl: "https://cdn.example.com/sleeping.jpg",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("auto_img_ok").set({
+      ...baseAutoMsg,
+      messageType: "IMAGE",
+      text: "Auto-reply",
+      mediaUrl: "https://cdn.example.com/sleeping.jpg",
+      mediaName: "auto_reply.jpg",
+    })
+  );
+
+  // When Bob turns auto-reply off, Alice can no longer post it
+  await assertSucceeds(
+    bob.collection("arena_profiles").doc("bob-1").update({
+      autoReplyEnabled: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    alice.collection("arena_chats").doc(dmId).collection("messages").doc("auto_disabled").set({
+      ...baseAutoMsg,
+      messageType: "IMAGE",
+      text: "Auto-reply",
+      mediaUrl: "https://cdn.example.com/sleeping.jpg",
+    })
+  );
+});
+
 
 
 

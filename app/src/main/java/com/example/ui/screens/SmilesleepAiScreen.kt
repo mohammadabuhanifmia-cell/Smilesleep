@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import com.example.ui.components.CachedLogoImage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -299,11 +300,11 @@ fun SmilesleepAiScreen(
                                 border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
                                 modifier = Modifier.size(42.dp),
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_ai_logo),
+                                CachedLogoImage(
+                                    url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                                     contentDescription = "Smilesleep AI logo — tap to replay animation",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.clip(CircleShape),
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
                                 )
                             }
                             AnimatedCosmeticImage(
@@ -371,11 +372,11 @@ fun SmilesleepAiScreen(
                             border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_ai_logo),
+                            CachedLogoImage(
+                                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                                 contentDescription = "Smilesleep AI — tap to replay animation",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.clip(CircleShape),
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
                             )
                         }
                         AnimatedCosmeticImage(
@@ -542,11 +543,12 @@ fun SmilesleepAiScreen(
                                     shadowElevation = 6.dp,
                                     modifier = Modifier.size(84.dp),
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_ai_logo),
+                                    CachedLogoImage(
+                                        url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                                         contentDescription = "Smilesleep AI emblem",
-                                        contentScale = ContentScale.Crop,
+                                        shape = CircleShape,
                                         modifier = Modifier
+                                            .fillMaxSize()
                                             .padding(4.dp)
                                             .clip(CircleShape),
                                     )
@@ -751,11 +753,11 @@ private fun AssistantChatBubble(message: AiChatMessageEntity) {
             border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
             modifier = Modifier.size(34.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_ai_logo),
+            CachedLogoImage(
+                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                 contentDescription = "Smilesleep AI",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.clip(CircleShape),
+                shape = CircleShape,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -886,11 +888,11 @@ private fun ThinkingBubble() {
             border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
             modifier = Modifier.size(34.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_ai_logo),
+            CachedLogoImage(
+                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                 contentDescription = "Smilesleep AI thinking",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.clip(CircleShape),
+                shape = CircleShape,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
             )
         }
         Spacer(Modifier.width(8.dp))

@@ -358,9 +358,10 @@ fun SmilesleepTopBar(
                                     Image(
                                         painter = painterResource(id = R.drawable.smilesleep_logo),
                                         contentDescription = "Smilesleep logo",
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .padding(2.dp)
+                                            .fillMaxSize()
+                                            .padding(4.dp)
                                             .clip(CircleShape),
                                     )
                                 }
@@ -432,9 +433,10 @@ fun SmilesleepTopBar(
                     Image(
                         painter = painterResource(id = R.drawable.smilesleep_logo),
                         contentDescription = "Smilesleep logo",
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .padding(2.dp)
+                            .fillMaxSize()
+                            .padding(4.dp)
                             .clip(CircleShape),
                     )
                 }
@@ -610,13 +612,12 @@ fun SmilesleepTopBar(
                                 }
                             },
                             leadingIcon = {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_ai_logo),
+                                CachedLogoImage(
+                                    url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                                     contentDescription = "Smilesleep AI",
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape),
+                                    modifier = Modifier.size(30.dp),
+                                    shape = CircleShape,
                                 )
                             },
                             trailingIcon = {

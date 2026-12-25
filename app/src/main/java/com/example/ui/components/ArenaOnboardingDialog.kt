@@ -188,13 +188,13 @@ fun ArenaProfileSetupDialog(
     var expandedSection by remember(isMandatoryFirstSetup) {
         mutableStateOf(if (isMandatoryFirstSetup) "identity" else "")
     }
-    var arEnabled by remember(autoReplyEnabled, existingProfile) {
+    var arEnabled by remember(existingProfile?.userId) {
         mutableStateOf(autoReplyEnabled || existingProfile?.autoReplyEnabled == true)
     }
-    var arMessage by remember(autoReplyText, existingProfile) {
+    var arMessage by remember(existingProfile?.userId) {
         mutableStateOf(autoReplyText.ifBlank { existingProfile?.autoReplyText.orEmpty() })
     }
-    var arImageUrl by remember(autoReplyImageUrl, existingProfile) {
+    var arImageUrl by remember(existingProfile?.userId) {
         mutableStateOf(autoReplyImageUrl.ifBlank { existingProfile?.autoReplyImageUrl.orEmpty() })
     }
     var arFeedback by remember { mutableStateOf<String?>(null) }
@@ -274,6 +274,34 @@ fun ArenaProfileSetupDialog(
                         avatarSize = 78.dp,
                         badgeNote = "Live Profile Preview",
                     )
+
+                    val serverCode = existingProfile?.homeServerCode?.ifBlank { existingProfile.countryCode }.orEmpty()
+                    if (serverCode.isNotBlank()) {
+                        val serverInfo = remember(serverCode) {
+                            com.example.util.SubscriptionPricingHelper.pricingFor(serverCode)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = smile.blueSoft,
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
+                            modifier = Modifier.testTag("own_profile_server_badge"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                CountryIllustrationBadge(countryCode = serverInfo.countryCode, size = 20.dp)
+                                Text(
+                                    text = "Home Server: ${serverInfo.countryName}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
 
                     OutlinedButton(
                         onClick = {

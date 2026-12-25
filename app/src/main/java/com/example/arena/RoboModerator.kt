@@ -328,6 +328,14 @@ object RoboModerator {
                     val o = arr.optJSONObject(i) ?: continue
                     val rawText = o.optString("text")
                     val rawType = o.optString("type", "TEXT").ifBlank { "TEXT" }
+                    val rawAction = o.optString("actionRoute").ifBlank { null }
+                    // Hide app update version announcements from Robo chat per user instruction
+                    if (rawAction == "SETTINGS_UPDATE" ||
+                        rawText.contains("Settings → App Updates", ignoreCase = true) ||
+                        rawText.startsWith("🚀 **Smilesleep ")
+                    ) {
+                        continue
+                    }
                     // Upgrade legacy verbose intro message cleanly on load
                     val cleanText = if (rawText.contains("Active hours: 4:00 AM", ignoreCase = true) ||
                         rawText.contains("Ask me about alarms, prayer reminders", ignoreCase = true)
@@ -348,7 +356,7 @@ object RoboModerator {
                             text = cleanText,
                             messageType = rawType,
                             mediaUrl = o.optString("mediaUrl").takeIf { it.startsWith("https://") },
-                            actionRoute = o.optString("actionRoute").ifBlank { null },
+                            actionRoute = rawAction,
                             createdAt = o.optLong("createdAt", 0L),
                         ),
                     )

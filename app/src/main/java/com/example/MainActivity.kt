@@ -1978,14 +1978,30 @@ private fun SmilesleepMainApp(
             }
 
             // Mandatory Home Server Country Selection (non-skippable for new & existing users) + Switcher
-            val needsInitialHomeServer = !showSplash && prefs.homeServerCode.isBlank()
+            val effectiveHomeServer = prefs.homeServerCode.ifBlank { arenaProfile?.homeServerCode.orEmpty() }
+            val needsInitialHomeServer = !showSplash && effectiveHomeServer.isBlank()
             if (needsInitialHomeServer || showServerSwitcher) {
+                val weeklyUsed = remember(prefs.homeServerSwitchTimestampsJson, arenaProfile?.homeServerSwitchTimestamps) {
+                    vm.recentWeeklyServerSwitches().size
+                }
+                val adsCount = remember(prefs.homeServerSwitchAdsWatched, arenaProfile?.homeServerSwitchAdsWatched) {
+                    vm.serverSwitchAdsWatchedCount()
+                }
                 HomeServerOnboardingModal(
                     isMandatory = needsInitialHomeServer,
-                    currentHomeCode = prefs.homeServerCode,
+                    currentHomeCode = effectiveHomeServer,
                     preferredCountryCode = prefs.preferredCountryCode,
                     countryMemberCounts = countryMemberCounts,
                     isProActive = entitlement.isProActive(),
+                    adsWatchedCount = adsCount,
+                    weeklySwitchesUsed = weeklyUsed,
+                    onWatchAdForSwitch = { onUpdated ->
+                        vm.recordServerSwitchAdWatched(onUpdated)
+                    },
+                    onOpenProUpgrade = {
+                        showServerSwitcher = false
+                        vm.triggerSubscriptionPrompt("Upgrade to Pro for 5 server switches every week with no ads.")
+                    },
                     onConfirmServer = { countryCode, onResult ->
                         vm.selectHomeServer(
                             countryCode = countryCode,

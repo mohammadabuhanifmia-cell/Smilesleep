@@ -668,10 +668,10 @@ private fun AiReminderNoticeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_ai_logo),
+                        com.example.ui.components.CachedLogoImage(
+                            url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                             contentDescription = "Smilesleep AI",
-                            contentScale = ContentScale.Crop,
+                            shape = CircleShape,
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(CircleShape),

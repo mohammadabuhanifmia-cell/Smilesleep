@@ -1402,10 +1402,15 @@ fun HomeScreen(
             val code = preferences.homeServerCode.ifBlank { "BD" }
             val info = remember(code) { SubscriptionPricingHelper.pricingFor(code) }
             val members = countryMemberCounts[code.uppercase()] ?: 0
-            val elapsedMs = System.currentTimeMillis() - preferences.homeServerJoinedAtMs
-            val remainingMs = (com.example.data.HOME_SERVER_SWITCH_COOLDOWN_MS - elapsedMs).coerceAtLeast(0L)
-            val canSwitchNow = isProActive || preferences.homeServerJoinedAtMs <= 0L || remainingMs <= 0L
-            val remainingDays = ((remainingMs + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+            val adsWatched = preferences.homeServerSwitchAdsWatched.coerceIn(0, 3)
+            val weeklySwitchesUsed = remember(preferences.homeServerSwitchTimestampsJson) {
+                val weekAgo = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+                runCatching {
+                    val arr = org.json.JSONArray(preferences.homeServerSwitchTimestampsJson)
+                    (0 until arr.length()).count { arr.optLong(it, 0L) >= weekAgo }
+                }.getOrDefault(0)
+            }
+            val proRemaining = (5 - weeklySwitchesUsed).coerceAtLeast(0)
 
             ModalBottomSheet(
                 onDismissRequest = { showServerInfoSheet = false },
@@ -1436,20 +1441,31 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    MemberCountBadge(count = members)
+                    MemberCountBadge(count = members, iconSize = 18.dp)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (canSwitchNow) smile.successSoft else smile.amberSoft,
+                        color = when {
+                            isProActive && proRemaining > 0 -> smile.successSoft
+                            isProActive -> smile.coralSoft
+                            adsWatched >= 3 -> smile.successSoft
+                            else -> smile.amberSoft
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = when {
-                                isProActive -> "Pro benefit active: switch your home server instantly anytime."
-                                canSwitchNow -> "You can switch your home server now (free accounts have a 5-day cooldown between switches)."
-                                else -> "Next free server switch available in $remainingDays day${if (remainingDays == 1L) "" else "s"} (or upgrade to Pro for instant switching)."
+                                isProActive && proRemaining > 0 -> "Pro benefit: $proRemaining of 5 server switches left this week."
+                                isProActive -> "Pro limit reached: 5/5 switches used this week. Check back when a slot resets."
+                                adsWatched >= 3 -> "Switch unlocked! (3/3 ads watched) Tap Change Server below."
+                                else -> "Free accounts: watch 3 ads ($adsWatched/3 watched) or become Pro to switch servers."
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = if (canSwitchNow) smile.successIcon else smile.amberIcon,
+                            color = when {
+                                isProActive && proRemaining > 0 -> smile.successIcon
+                                isProActive -> smile.coralIcon
+                                adsWatched >= 3 -> smile.successIcon
+                                else -> smile.amberIcon
+                            },
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
@@ -1459,7 +1475,6 @@ fun HomeScreen(
                             showServerInfoSheet = false
                             onOpenChangeHomeServer()
                         },
-                        enabled = canSwitchNow,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1467,7 +1482,7 @@ fun HomeScreen(
                             .testTag("home_change_server_button"),
                     ) {
                         Text(
-                            text = if (canSwitchNow) "Change Server" else "Available in ${remainingDays}d",
+                            text = "Change Server",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,

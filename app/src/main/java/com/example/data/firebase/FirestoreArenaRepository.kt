@@ -83,6 +83,8 @@ data class ArenaProfileDoc(
     val autoReplyImageUrl: String = "",
     val homeServerCode: String = "",
     val homeServerJoinedAtMs: Long = 0L,
+    val homeServerSwitchTimestamps: List<Long> = emptyList(),
+    val homeServerSwitchAdsWatched: Int = 0,
     val pureSleepMinutes: Int = 0,
     val dreamCoins: Int = 0,
     val bestNightMinutes: Int = 0,
@@ -123,6 +125,8 @@ data class ArenaProfileDoc(
         autoReplyImageUrl = autoReplyImageUrl,
         homeServerCode = homeServerCode,
         homeServerJoinedAtMs = homeServerJoinedAtMs,
+        homeServerSwitchTimestamps = homeServerSwitchTimestamps,
+        homeServerSwitchAdsWatched = homeServerSwitchAdsWatched.coerceIn(0, 3),
         pureSleepMinutes = pureSleepMinutes.coerceAtLeast(0),
         dreamCoins = dreamCoins.coerceAtLeast(0),
         bestNightMinutes = bestNightMinutes.coerceAtLeast(0),
@@ -289,6 +293,7 @@ data class ArenaMessageDoc(
     val mediaName: String? = null,
     val mediaMime: String? = null,
     val mediaSizeBytes: Long = 0L,
+    val isAutoReply: Boolean = false,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
     val deletedForUids: List<String> = emptyList(),
@@ -327,6 +332,7 @@ data class ArenaMessageDoc(
         mediaName = mediaName,
         mediaMime = mediaMime,
         mediaSizeBytes = mediaSizeBytes.coerceAtLeast(0L),
+        isAutoReply = isAutoReply,
         isEdited = isEdited,
         deletedForEveryone = deletedForEveryone,
         deletedForUids = deletedForUids,
@@ -439,6 +445,11 @@ class FirestoreArenaRepository(context: Context) {
             autoReplyImageUrl = getString("autoReplyImageUrl")?.takeIf { it.startsWith("https://") }.orEmpty(),
             homeServerCode = getString("homeServerCode").orEmpty().uppercase(),
             homeServerJoinedAtMs = getLong("homeServerJoinedAtMs") ?: 0L,
+            homeServerSwitchTimestamps = (get("homeServerSwitchTimestamps") as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toLong() }
+                ?.takeLast(20)
+                ?: emptyList(),
+            homeServerSwitchAdsWatched = (getLong("homeServerSwitchAdsWatched") ?: 0L).toInt().coerceIn(0, 3),
             pureSleepMinutes = (getLong("pureSleepMinutes") ?: 0L).toInt().coerceAtLeast(0),
             dreamCoins = (getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0),
             bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
@@ -910,6 +921,11 @@ class FirestoreArenaRepository(context: Context) {
         val existingAutoReplyImageUrl = existingSnap.getString("autoReplyImageUrl")?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }.orEmpty()
         val existingHomeServerCode = existingSnap.getString("homeServerCode").orEmpty().uppercase().take(8)
         val existingHomeServerJoinedAtMs = (existingSnap.getLong("homeServerJoinedAtMs") ?: 0L).coerceAtLeast(0L)
+        val existingHomeServerSwitchTs = (existingSnap.get("homeServerSwitchTimestamps") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toLong() }
+            ?.takeLast(20)
+            ?: emptyList()
+        val existingHomeServerAds = (existingSnap.getLong("homeServerSwitchAdsWatched") ?: 0L).toInt().coerceIn(0, 3)
 
         val oldHandleRef = oldHandle?.takeIf { it.isNotBlank() && it != cleanHandle }?.let {
             val r = db.collection(COLLECTION_HANDLES).document(it)
@@ -973,6 +989,8 @@ class FirestoreArenaRepository(context: Context) {
             "autoReplyImageUrl" to existingAutoReplyImageUrl,
             "homeServerCode" to existingHomeServerCode,
             "homeServerJoinedAtMs" to existingHomeServerJoinedAtMs,
+            "homeServerSwitchTimestamps" to existingHomeServerSwitchTs,
+            "homeServerSwitchAdsWatched" to existingHomeServerAds,
             "lastSeenMs" to nowMs,
             "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -1062,6 +1080,8 @@ class FirestoreArenaRepository(context: Context) {
                 autoReplyImageUrl = existingAutoReplyImageUrl,
                 homeServerCode = existingHomeServerCode,
                 homeServerJoinedAtMs = existingHomeServerJoinedAtMs,
+                homeServerSwitchTimestamps = existingHomeServerSwitchTs,
+                homeServerSwitchAdsWatched = existingHomeServerAds,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,
@@ -3006,9 +3026,91 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Could not save auto-responder settings."))
     }
 
+    suspend fun sendPeerAutoReply(
+        chatId: String,
+        memberUids: List<String>,
+        roomTitle: String,
+        peerProfile: ArenaUserProfile,
+    ): Result<Unit> = try {
+        val myUid = requireUid()
+        val peerUid = peerProfile.userId
+        val finalMembers = memberUids.distinct().take(2)
+        require(myUid in finalMembers && peerUid in finalMembers && myUid != peerUid && finalMembers.size == 2) {
+            "Auto-reply requires a 2-member direct chat."
+        }
+        val cleanImg = peerProfile.autoReplyImageUrl.trim().takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }.orEmpty()
+        val hasImg = cleanImg.isNotEmpty()
+        val cleanText = peerProfile.autoReplyText.trim().take(500).let {
+            if (hasImg && it.isEmpty()) "Auto-reply" else it
+        }
+        require(cleanText.isNotEmpty() || hasImg) { "Auto-reply has no content." }
+
+        val safeHandle = peerProfile.handle.lowercase()
+            .replace(Regex("[^a-z0-9_]"), "_")
+            .trim('_')
+            .take(24)
+            .let { if (it.length < 3) (it + "___").take(3) else it }
+        val nowMs = System.currentTimeMillis()
+        val msgId = "auto_${nowMs}_${UUID.randomUUID().toString().take(6)}"
+
+        val msgPayload = mutableMapOf<String, Any>(
+            "chatId" to chatId,
+            "memberUids" to finalMembers,
+            "senderUid" to peerUid,
+            "senderName" to peerProfile.displayName.take(80).ifBlank { "@$safeHandle" },
+            "senderHandle" to safeHandle,
+            "senderIsPro" to peerProfile.isPro,
+            "senderProRingStyle" to ArenaProRingStyle.byId(peerProfile.proRingStyle).id,
+            "senderProAnimStyle" to (if (peerProfile.isPro) ArenaProAnimStyle.byId(peerProfile.proAnimStyle).id else ArenaProAnimStyle.NONE.id),
+            "text" to cleanText,
+            "messageType" to if (hasImg) "IMAGE" else "TEXT",
+            "isAutoReply" to true,
+            "isEdited" to false,
+            "deletedForEveryone" to false,
+            "deletedForUids" to emptyList<String>(),
+            "reactions" to emptyMap<String, String>(),
+            "deliveredToUids" to listOf(peerUid, myUid),
+            "readByUids" to listOf(peerUid, myUid),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (hasImg) {
+            msgPayload["mediaUrl"] = cleanImg
+            msgPayload["mediaName"] = "auto_reply.jpg"
+        }
+        val roomPreview = if (hasImg) "📷 $cleanText".take(400) else cleanText.take(400)
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val msgRef = roomRef.collection(SUBCOLLECTION_MESSAGES).document(msgId)
+        val batch = db.batch()
+        batch.set(msgRef, msgPayload)
+        batch.set(
+            roomRef,
+            mapOf(
+                "isGlobal" to false,
+                "title" to roomTitle.trim().take(100).ifBlank { "Sleep Arena" },
+                "memberUids" to finalMembers,
+                "lastMessageText" to roomPreview,
+                "lastMessageSenderUid" to peerUid,
+                "lastMessageSenderName" to peerProfile.displayName.take(80).ifBlank { "@$safeHandle" },
+                "lastMessageId" to msgId,
+                "lastMessageAtMs" to nowMs,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.merge(),
+        )
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not send offline auto-reply."))
+    }
+
     suspend fun updateMyHomeServer(
         countryCode: String,
         joinedAtMs: Long,
+        switchTimestamps: List<Long>? = null,
+        adsWatched: Int? = null,
     ): Result<Unit> = try {
         val uid = requireUid()
         val code = normalizeLoungeCountryCode(countryCode).uppercase().take(8)
@@ -3016,14 +3118,19 @@ class FirestoreArenaRepository(context: Context) {
         val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
         val profileSnap = profileRef.get().await()
         if (profileSnap.exists()) {
-            batch.update(
-                profileRef,
-                mapOf(
-                    "homeServerCode" to code,
-                    "homeServerJoinedAtMs" to joinedAtMs,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
+            val updates = mutableMapOf<String, Any>(
+                "homeServerCode" to code,
+                "countryCode" to code,
+                "homeServerJoinedAtMs" to joinedAtMs,
+                "updatedAt" to FieldValue.serverTimestamp(),
             )
+            if (switchTimestamps != null) {
+                updates["homeServerSwitchTimestamps"] = switchTimestamps.takeLast(20)
+            }
+            if (adsWatched != null) {
+                updates["homeServerSwitchAdsWatched"] = adsWatched.coerceIn(0, 10)
+            }
+            batch.update(profileRef, updates)
         }
         val dirRef = db.collection(COLLECTION_DIRECTORY).document(uid)
         val dirSnap = dirRef.get().await()
@@ -3032,6 +3139,7 @@ class FirestoreArenaRepository(context: Context) {
                 dirRef,
                 mapOf(
                     "homeServerCode" to code,
+                    "countryCode" to code,
                     "homeServerJoinedAtMs" to joinedAtMs,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
@@ -3043,6 +3151,24 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not update home server."))
+    }
+
+    suspend fun updateMyServerSwitchAdsWatched(adsWatched: Int): Result<Unit> = try {
+        val uid = requireUid()
+        val ref = db.collection(COLLECTION_PROFILES).document(uid)
+        if (ref.get().await().exists()) {
+            ref.update(
+                mapOf(
+                    "homeServerSwitchAdsWatched" to adsWatched.coerceIn(0, 10),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not save ad progress."))
     }
 
     suspend fun submitUserSurvey(

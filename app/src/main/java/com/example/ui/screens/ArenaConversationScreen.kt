@@ -29,8 +29,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -197,7 +203,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ArenaConversationScreen(
     chatId: String,
@@ -389,8 +395,11 @@ fun ArenaConversationScreen(
         SubscriptionPricingHelper.pricingFor(activeLoungeCountryCode)
     }
     val loungeMembers = remember(arenaDirectory, activeLoungeCountryCode) {
-        arenaDirectory.filter { it.countryCode.equals(activeLoungeCountryCode, ignoreCase = true) }
+        arenaDirectory.filter {
+            it.homeServerCode.ifBlank { it.countryCode }.equals(activeLoungeCountryCode, ignoreCase = true)
+        }
     }
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
 
     val visibleMessages = remember(messages, blockedUids, searchQuery) {
         val unblocked = if (blockedUids.isEmpty()) messages else messages.filter { it.senderUid !in blockedUids }
@@ -807,8 +816,12 @@ fun ArenaConversationScreen(
             }
         }
 
-        // Luxury Event Banner right inside Event Group Chat
-        if (isEventChat) {
+        // Luxury Event Banner right inside Event Group Chat (hides automatically when keyboard opens)
+        AnimatedVisibility(
+            visible = isEventChat && !imeVisible,
+            enter = fadeIn(tween(180)) + androidx.compose.animation.expandVertically(tween(200)),
+            exit = fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(tween(180)),
+        ) {
             val evtMemberCount = activeEventRoom?.memberUids?.size ?: 1
             val evtCoverUrl = activeEventRoom?.eventImageUrl
             Surface(

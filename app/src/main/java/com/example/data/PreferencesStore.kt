@@ -120,6 +120,8 @@ data class UserPreferences(
     val sleepTemplatesJson: String = "[]",
     val homeServerCode: String = "",
     val homeServerJoinedAtMs: Long = 0L,
+    val homeServerSwitchTimestampsJson: String = "[]",
+    val homeServerSwitchAdsWatched: Int = 0,
     val autoReplyEnabled: Boolean = false,
     val autoReplyText: String = "",
     val autoReplyImageUrl: String = "",
@@ -259,6 +261,8 @@ class PreferencesStore(private val context: Context) {
         fun sleepTemplatesKey(scope: String) = stringPreferencesKey("sleep_templates_json_${sanitizeScope(scope)}")
         fun homeServerCodeKey(scope: String) = stringPreferencesKey("home_server_code_${sanitizeScope(scope)}")
         fun homeServerJoinedAtKey(scope: String) = longPreferencesKey("home_server_joined_at_${sanitizeScope(scope)}")
+        fun homeServerSwitchTimestampsKey(scope: String) = stringPreferencesKey("home_server_switch_ts_${sanitizeScope(scope)}")
+        fun homeServerSwitchAdsKey(scope: String) = intPreferencesKey("home_server_switch_ads_${sanitizeScope(scope)}")
         fun autoReplyEnabledKey(scope: String) = booleanPreferencesKey("auto_reply_enabled_${sanitizeScope(scope)}")
         fun autoReplyTextKey(scope: String) = stringPreferencesKey("auto_reply_text_${sanitizeScope(scope)}")
         fun autoReplyImageUrlKey(scope: String) = stringPreferencesKey("auto_reply_image_url_${sanitizeScope(scope)}")
@@ -484,6 +488,14 @@ class PreferencesStore(private val context: Context) {
             homeServerJoinedAtMs = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.homeServerJoinedAtKey(scope)] ?: 0L
+            },
+            homeServerSwitchTimestampsJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.homeServerSwitchTimestampsKey(scope)] ?: "[]"
+            },
+            homeServerSwitchAdsWatched = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                (prefs[Keys.homeServerSwitchAdsKey(scope)] ?: 0).coerceIn(0, 3)
             },
             autoReplyEnabled = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
@@ -1135,6 +1147,22 @@ class PreferencesStore(private val context: Context) {
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             prefs[Keys.homeServerCodeKey(scope)] = countryCode.trim().uppercase().take(8)
             prefs[Keys.homeServerJoinedAtKey(scope)] = joinedAtMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setHomeServerSwitchTimestamps(timestamps: List<Long>) {
+        val arr = org.json.JSONArray()
+        timestamps.sorted().takeLast(20).forEach { arr.put(it) }
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.homeServerSwitchTimestampsKey(scope)] = arr.toString()
+        }
+    }
+
+    suspend fun setHomeServerSwitchAdsWatched(count: Int) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.homeServerSwitchAdsKey(scope)] = count.coerceIn(0, 3)
         }
     }
 

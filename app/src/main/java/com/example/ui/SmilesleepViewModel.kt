@@ -855,18 +855,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                 repo.preferencesStore.setUpdateLastNotifiedTag(tagKey)
                                 AppUpdateNotificationHelper.postNewUpdateNotification(app, release)
                             }
-                            if (tagKey !in prefs.roboNotifiedUpdateTags) {
-                                repo.preferencesStore.markRoboUpdateNotified(tagKey)
-                                appendRoboPrivateBroadcast(
-                                    text = RoboModerator.newUpdateAnnouncement(
-                                        version = release.displayVersion(),
-                                        title = release.effectiveTitle(),
-                                        summary = release.effectiveDescription(),
-                                    ),
-                                    mediaUrl = release.effectiveCoverImageUrl(),
-                                    actionRoute = "SETTINGS_UPDATE",
-                                )
-                            }
+                            // Per user instruction: do NOT send app update version announcements into Robo chat.
                             if (release.forceUpdate || prefs.updateDismissedTag != tagKey) {
                                 _showAppUpdateModal.value = true
                             }
@@ -5204,6 +5193,48 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 repo.enqueueArenaOutbox(outboxItem)
             }
 
+            // Offline-capable Auto-Responder: when messaging another user in a DM, check their
+            // Firestore profile and post their verified auto-reply (enforced by firestore.rules)
+            // with a 4-hour per-sender cooldown — works even when the recipient is completely offline.
+            if (!isGlobalLounge && !isEventRoom && !isChallenge && checkCurrentOnlineState()) {
+                val peerUid = members.firstOrNull { it != myUid }
+                if (!peerUid.isNullOrBlank() && !RoboModerator.isRoboUid(peerUid)) {
+                    runCatching {
+                        val peerProfile = repo.getArenaProfile(peerUid).getOrNull()
+                        val peerEnabled = peerProfile?.autoReplyEnabled == true
+                        val peerHasContent = peerProfile != null && (
+                            peerProfile.autoReplyText.isNotBlank() ||
+                                peerProfile.autoReplyImageUrl.startsWith("https://")
+                            )
+                        if (peerProfile != null && peerEnabled && peerHasContent) {
+                            val nowCheck = System.currentTimeMillis()
+                            val cooldownKey = "in_$peerUid"
+                            val prefsNow = repo.preferencesFlow.first()
+                            val cooldownMap = runCatching {
+                                val obj = org.json.JSONObject(prefsNow.autoReplyCooldownsJson)
+                                buildMap { obj.keys().forEach { k -> put(k, obj.optLong(k, 0L)) } }
+                            }.getOrDefault(emptyMap())
+                            val lastLocal = cooldownMap[cooldownKey] ?: 0L
+                            val lastInRoom = _cloudArenaMessages.value
+                                .filter { it.senderUid == peerUid && it.isAutoReply }
+                                .maxOfOrNull { it.createdAt } ?: 0L
+                            val lastAutoAt = maxOf(lastLocal, lastInRoom)
+                            if (nowCheck - lastAutoAt >= AUTO_REPLY_COOLDOWN_MS) {
+                                val arRes = repo.sendPeerAutoReply(
+                                    chatId = chatId,
+                                    memberUids = members,
+                                    roomTitle = roomTitle,
+                                    peerProfile = peerProfile,
+                                )
+                                if (arRes.isSuccess) {
+                                    repo.preferencesStore.recordAutoReplySent(cooldownKey, nowCheck)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Only respond to explicit @robo mentions in Global/Event rooms (unsafe messages were already deleted above)
             if ((isGlobalLounge || isEventRoom) && !isChallenge && RoboModerator.isRoboMentioned(finalText)) {
                 val replyText = RoboModerator.generateSeriousReply(
@@ -6425,7 +6456,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             repo.preferencesStore.setAutoReplyConfig(enabled, cleanMsg, cleanImg)
-            if (_arenaProfile.value != null) {
+            val currentProf = _arenaProfile.value
+            if (currentProf != null) {
+                // Optimistically update in-memory profile so UI switch never snaps back during cloud sync
+                _arenaProfile.value = currentProf.copy(
+                    autoReplyEnabled = enabled,
+                    autoReplyText = cleanMsg,
+                    autoReplyImageUrl = cleanImg,
+                )
                 repo.updateMyAutoResponder(enabled, cleanMsg, cleanImg)
                     .onSuccess {
                         showMessage(if (enabled) "Auto-responder enabled" else "Auto-responder turned off")
@@ -6482,6 +6520,46 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // --- Home Server Country Selection & Switcher ---
+    private fun parseSwitchTimestamps(json: String, profileList: List<Long>): List<Long> {
+        val local = runCatching {
+            val arr = org.json.JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optLong(i, 0L)
+                    if (v > 0L) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+        return (local + profileList).distinct().sorted().takeLast(20)
+    }
+
+    fun recentWeeklyServerSwitches(nowMs: Long = System.currentTimeMillis()): List<Long> {
+        val weekAgo = nowMs - 7L * 24L * 60L * 60L * 1000L
+        val all = parseSwitchTimestamps(
+            preferences.value.homeServerSwitchTimestampsJson,
+            _arenaProfile.value?.homeServerSwitchTimestamps.orEmpty(),
+        )
+        return all.filter { it >= weekAgo }
+    }
+
+    fun serverSwitchAdsWatchedCount(): Int =
+        maxOf(
+            preferences.value.homeServerSwitchAdsWatched,
+            _arenaProfile.value?.homeServerSwitchAdsWatched ?: 0,
+        ).coerceIn(0, 3)
+
+    fun recordServerSwitchAdWatched(onUpdated: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val next = (serverSwitchAdsWatchedCount() + 1).coerceIn(0, 3)
+            repo.preferencesStore.setHomeServerSwitchAdsWatched(next)
+            _arenaProfile.value = _arenaProfile.value?.copy(homeServerSwitchAdsWatched = next)
+            if (Firebase.auth.currentUser != null) {
+                repo.updateMyServerSwitchAdsWatched(next)
+            }
+            onUpdated(next)
+        }
+    }
+
     fun selectHomeServer(
         countryCode: String,
         isInitialSetup: Boolean,
@@ -6491,24 +6569,60 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val prefs = preferences.value
         val profile = _arenaProfile.value
         val existingCode = prefs.homeServerCode.ifBlank { profile?.homeServerCode.orEmpty() }
-        val joinedAtMs = if (prefs.homeServerJoinedAtMs > 0L) prefs.homeServerJoinedAtMs else (profile?.homeServerJoinedAtMs ?: 0L)
         val isPro = entitlement.value.isProActive()
-        if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && !isPro && joinedAtMs > 0L) {
-            val elapsed = System.currentTimeMillis() - joinedAtMs
-            if (elapsed < HOME_SERVER_SWITCH_COOLDOWN_MS) {
-                val hoursLeft = ((HOME_SERVER_SWITCH_COOLDOWN_MS - elapsed) / 3_600_000L).coerceAtLeast(1L)
-                val daysLeft = ((hoursLeft + 23L) / 24L)
-                onDone(false, "Free accounts can switch servers every 5 days ($daysLeft day${if (daysLeft == 1L) "" else "s"} left). Upgrade to Pro for instant switching!")
-                return
+        val now = System.currentTimeMillis()
+        val recentSwitches = recentWeeklyServerSwitches(now)
+        val adsWatched = serverSwitchAdsWatchedCount()
+
+        if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code) {
+            if (isPro) {
+                if (recentSwitches.size >= 5) {
+                    val oldest = recentSwitches.minOrNull() ?: now
+                    val msLeft = (7L * 24L * 60L * 60L * 1000L - (now - oldest)).coerceAtLeast(3_600_000L)
+                    val daysLeft = ((msLeft + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+                    onDone(false, "Pro limit reached: 5 server switches per week. Next switch unlocks in ${daysLeft}d.")
+                    return
+                }
+            } else {
+                if (adsWatched < 3) {
+                    val remaining = 3 - adsWatched
+                    onDone(false, "Watch $remaining more ad${if (remaining == 1) "" else "s"} ($adsWatched/3) or upgrade to Pro to switch servers.")
+                    return
+                }
             }
         }
-        val now = System.currentTimeMillis()
+
+        val updatedSwitches = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && isPro) {
+            (recentSwitches + now).takeLast(20)
+        } else {
+            recentSwitches
+        }
+        val resetAds = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && !isPro) 0 else adsWatched
+
         viewModelScope.launch {
             repo.preferencesStore.setHomeServerSelection(code, now)
+            repo.preferencesStore.setHomeServerSwitchTimestamps(updatedSwitches)
+            repo.preferencesStore.setHomeServerSwitchAdsWatched(resetAds)
+            // Immediately move Lounge global chat & in-memory profile to the newly chosen server
             repo.setSelectedLoungeCountryCode(code)
+            _activeLoungeCountryCode.value = code
+            _arenaProfile.value = _arenaProfile.value?.copy(
+                homeServerCode = code,
+                countryCode = code,
+                homeServerJoinedAtMs = now,
+                homeServerSwitchTimestamps = updatedSwitches,
+                homeServerSwitchAdsWatched = resetAds,
+            )
             if (Firebase.auth.currentUser != null) {
-                repo.updateMyHomeServer(code, now)
+                repo.updateMyHomeServer(
+                    countryCode = code,
+                    joinedAtMs = now,
+                    switchTimestamps = updatedSwitches,
+                    adsWatched = resetAds,
+                )
             }
+            // Immediately switch Lounge listener and active room to the newly selected server
+            switchLoungeCountry(code)
             onDone(true, code)
         }
     }

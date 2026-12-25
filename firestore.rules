@@ -548,6 +548,7 @@ service cloud.firestore {
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
           'autoReplyEnabled', 'autoReplyText', 'autoReplyImageUrl',
           'homeServerCode', 'homeServerJoinedAtMs',
+          'homeServerSwitchTimestamps', 'homeServerSwitchAdsWatched',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
           'todaySleepMinutes', 'avgSleepMinutes',
           'suspended', 'suspendReason',
@@ -558,39 +559,41 @@ service cloud.firestore {
         && d.phoneNumber is string && d.phoneNumber.size() >= 6 && d.phoneNumber.size() <= 24
         && isValidArenaPhoneKey(d.phoneNormalized)
         && d.birthDate is string && d.birthDate.size() >= 4 && d.birthDate.size() <= 30
-        && (!('bio' in d) || (d.bio is string && d.bio.size() <= 240))
-        && (!('avatarBase64' in d) || (d.avatarBase64 is string && d.avatarBase64.size() <= 240000))
-        && (!('countryCode' in d) || (d.countryCode is string && d.countryCode.size() <= 8))
+        && d.get('bio', '') is string && d.get('bio', '').size() <= 240
+        && d.get('avatarBase64', '') is string && d.get('avatarBase64', '').size() <= 240000
+        && d.get('countryCode', '') is string && d.get('countryCode', '').size() <= 8
         && d.isPro is bool
-        && d.proRingStyle is string && isValidArenaRing(d.proRingStyle)
-        && d.proAnimStyle is string && isValidArenaAnim(d.proAnimStyle)
+        && isValidArenaRing(d.proRingStyle)
+        && isValidArenaAnim(d.proAnimStyle)
         && d.bubbleTintId is string && d.bubbleTintId.size() <= 24
-        && (!('nameplateId' in d) || (d.nameplateId is string && d.nameplateId.size() <= 128))
+        && d.get('nameplateId', '') is string && d.get('nameplateId', '').size() <= 128
         && (!('nameplateUrl' in d) || isHttpsUrl(d.nameplateUrl))
-        && (!('profileDesignId' in d) || (d.profileDesignId is string && d.profileDesignId.size() <= 128))
+        && d.get('profileDesignId', '') is string && d.get('profileDesignId', '').size() <= 128
         && (!('profileDesignUrl' in d) || isHttpsUrl(d.profileDesignUrl))
-        && (!('avatarDecorationId' in d) || (d.avatarDecorationId is string && d.avatarDecorationId.size() <= 128))
+        && d.get('avatarDecorationId', '') is string && d.get('avatarDecorationId', '').size() <= 128
         && (!('avatarDecorationUrl' in d) || isHttpsUrl(d.avatarDecorationUrl))
-        && (!('profileEffectId' in d) || (d.profileEffectId is string && d.profileEffectId.size() <= 128))
+        && d.get('profileEffectId', '') is string && d.get('profileEffectId', '').size() <= 128
         && (!('profileEffectUrl' in d) || isHttpsUrl(d.profileEffectUrl))
-        && (!('statusText' in d) || (d.statusText is string && d.statusText.size() <= 120))
-        && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
-        && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
-        && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
-        && (!('autoReplyEnabled' in d) || d.autoReplyEnabled is bool)
-        && (!('autoReplyText' in d) || (d.autoReplyText is string && d.autoReplyText.size() <= 500))
-        && (!('autoReplyImageUrl' in d) || d.autoReplyImageUrl == '' || isHttpsUrl(d.autoReplyImageUrl))
-        && (!('homeServerCode' in d) || (d.homeServerCode is string && d.homeServerCode.size() <= 8))
-        && (!('homeServerJoinedAtMs' in d) || (d.homeServerJoinedAtMs is number && d.homeServerJoinedAtMs >= 0))
-        && (!('pureSleepMinutes' in d) || (d.pureSleepMinutes is number && d.pureSleepMinutes >= 0 && d.pureSleepMinutes <= 10000000))
-        && (!('dreamCoins' in d) || (d.dreamCoins is number && d.dreamCoins >= 0 && d.dreamCoins <= 100000000))
-        && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
-        && (!('guardianLevel' in d) || (d.guardianLevel is number && d.guardianLevel >= 1 && d.guardianLevel <= 100))
-        && (!('dreamGameUpgrades' in d) || (d.dreamGameUpgrades is map && d.dreamGameUpgrades.size() <= 20))
-        && (!('todaySleepMinutes' in d) || (d.todaySleepMinutes is number && d.todaySleepMinutes >= 0 && d.todaySleepMinutes <= 1440))
-        && (!('avgSleepMinutes' in d) || (d.avgSleepMinutes is number && d.avgSleepMinutes >= 0 && d.avgSleepMinutes <= 1440))
-        && (!('suspended' in d) || d.suspended is bool)
-        && (!('suspendReason' in d) || (d.suspendReason is string && d.suspendReason.size() <= 300))
+        && d.get('statusText', '') is string && d.get('statusText', '').size() <= 120
+        && d.get('statusEmoji', '') is string && d.get('statusEmoji', '').size() <= 16
+        && d.get('statusExpiresAtMs', 0) >= 0
+        && d.get('statusVisibility', 'everyone') in ['everyone', 'contacts']
+        && d.get('autoReplyEnabled', false) is bool
+        && d.get('autoReplyText', '') is string && d.get('autoReplyText', '').size() <= 500
+        && (d.get('autoReplyImageUrl', '') == '' || isHttpsUrl(d.get('autoReplyImageUrl', '')))
+        && d.get('homeServerCode', '') is string && d.get('homeServerCode', '').size() <= 8
+        && d.get('homeServerJoinedAtMs', 0) >= 0
+        && d.get('homeServerSwitchTimestamps', []).size() <= 20
+        && d.get('homeServerSwitchAdsWatched', 0) >= 0 && d.get('homeServerSwitchAdsWatched', 0) <= 10
+        && d.get('pureSleepMinutes', 0) >= 0
+        && d.get('dreamCoins', 0) >= 0
+        && d.get('bestNightMinutes', 0) >= 0
+        && d.get('guardianLevel', 1) >= 1 && d.get('guardianLevel', 1) <= 100
+        && d.get('dreamGameUpgrades', {}).size() <= 20
+        && d.get('todaySleepMinutes', 0) >= 0 && d.get('todaySleepMinutes', 0) <= 1440
+        && d.get('avgSleepMinutes', 0) >= 0 && d.get('avgSleepMinutes', 0) <= 1440
+        && d.get('suspended', false) is bool
+        && d.get('suspendReason', '') is string && d.get('suspendReason', '').size() <= 300
         && d.lastSeenMs is number && d.lastSeenMs >= 0
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -665,7 +668,7 @@ service cloud.firestore {
           'challengeTitle', 'challengeReward', 'challengeStatus',
           'voiceBase64', 'voiceDurationSec', 'stickerUrl',
           'mediaUrl', 'mediaBase64', 'mediaName', 'mediaMime', 'mediaSizeBytes',
-          'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'createdAt', 'updatedAt'
+          'isAutoReply', 'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'createdAt', 'updatedAt'
         ])
         && d.chatId is string && isValidId(d.chatId)
         && d.memberUids is list && d.memberUids.size() <= 200
@@ -694,6 +697,7 @@ service cloud.firestore {
         && (!('mediaName' in d) || (d.mediaName is string && d.mediaName.size() <= 120))
         && (!('mediaMime' in d) || (d.mediaMime is string && d.mediaMime.size() <= 80))
         && (!('mediaSizeBytes' in d) || (d.mediaSizeBytes is number && d.mediaSizeBytes >= 0 && d.mediaSizeBytes <= 50000000))
+        && (!('isAutoReply' in d) || d.isAutoReply is bool)
         && d.isEdited is bool
         && d.deletedForEveryone is bool
         && d.deletedForUids is list && d.deletedForUids.size() <= 500
@@ -955,16 +959,51 @@ service cloud.firestore {
           && isValidId(messageId)
           && isValidArenaMessage(incoming())
           && incoming().chatId == chatId
-          && incoming().senderUid == request.auth.uid
-          && (
-            isLoungeChat(chatId) ||
-            isEventChat(chatId) ||
-            (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2)
-          )
           && incoming().isEdited == false
           && incoming().deletedForEveryone == false
           && incoming().createdAt <= request.time
-          && incoming().updatedAt <= request.time;
+          && incoming().updatedAt <= request.time
+          && (
+            (
+              incoming().senderUid == request.auth.uid
+              && (
+                isLoungeChat(chatId) ||
+                isEventChat(chatId) ||
+                (request.auth.uid in incoming().memberUids && incoming().memberUids.size() == 2)
+              )
+            ) || (
+              !isLoungeChat(chatId)
+              && !isEventChat(chatId)
+              && request.auth.uid in incoming().memberUids
+              && incoming().memberUids.size() == 2
+              && incoming().senderUid != request.auth.uid
+              && incoming().senderUid in incoming().memberUids
+              && ('isAutoReply' in incoming() && incoming().isAutoReply == true)
+              && exists(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid))
+              && get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyEnabled == true
+              && (
+                (
+                  'autoReplyImageUrl' in get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data
+                  && get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyImageUrl != ''
+                  && incoming().messageType == 'IMAGE'
+                  && incoming().mediaUrl == get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyImageUrl
+                  && incoming().text == (
+                    ('autoReplyText' in get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data
+                      && get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyText != '')
+                      ? get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyText
+                      : 'Auto-reply'
+                  )
+                ) || (
+                  (!('autoReplyImageUrl' in get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data)
+                    || get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyImageUrl == '')
+                  && incoming().messageType == 'TEXT'
+                  && !('mediaUrl' in incoming())
+                  && 'autoReplyText' in get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data
+                  && incoming().text == get(/databases/$(database)/documents/arena_profiles/$(incoming().senderUid)).data.autoReplyText
+                )
+              )
+            )
+          );
         allow update: if isSignedIn()
           && isValidId(messageId)
           && isValidArenaMessage(incoming())

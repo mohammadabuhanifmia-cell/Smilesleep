@@ -823,8 +823,22 @@ class SmilesleepRepository(
     suspend fun updateMyAutoResponder(enabled: Boolean, message: String, imageUrl: String) =
         cloudArena.updateMyAutoResponder(enabled, message, imageUrl)
 
-    suspend fun updateMyHomeServer(countryCode: String, joinedAtMs: Long) =
-        cloudArena.updateMyHomeServer(countryCode, joinedAtMs)
+    suspend fun updateMyHomeServer(
+        countryCode: String,
+        joinedAtMs: Long,
+        switchTimestamps: List<Long>? = null,
+        adsWatched: Int? = null,
+    ) = cloudArena.updateMyHomeServer(countryCode, joinedAtMs, switchTimestamps, adsWatched)
+
+    suspend fun updateMyServerSwitchAdsWatched(adsWatched: Int) =
+        cloudArena.updateMyServerSwitchAdsWatched(adsWatched)
+
+    suspend fun sendPeerAutoReply(
+        chatId: String,
+        memberUids: List<String>,
+        roomTitle: String,
+        peerProfile: ArenaUserProfile,
+    ) = cloudArena.sendPeerAutoReply(chatId, memberUids, roomTitle, peerProfile)
 
     suspend fun submitUserSurvey(
         userName: String,

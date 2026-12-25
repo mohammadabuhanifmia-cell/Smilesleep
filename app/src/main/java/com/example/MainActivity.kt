@@ -1069,6 +1069,11 @@ private fun SmilesleepMainApp(
                                 },
                                 onSelectWallpaper = { style -> vm.setArenaWallpaperId(style.id) },
                                 onShowMessage = vm::showMessage,
+                                arenaModBlockUntilMs = prefs.arenaModBlockUntilMs,
+                                arenaModPermBlocked = prefs.arenaModPermBlocked,
+                                arenaModUnblockRequested = prefs.arenaModUnblockRequested,
+                                onRequestUnblock = { vm.requestArenaUnblock() },
+                                onOpenAiAssistant = { showAiAssistant = true },
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -1685,6 +1690,9 @@ private fun SmilesleepMainApp(
                     onDismissSafetyReport = { rpt -> vm.adminDeleteSafetyReport(rpt.id) },
                     onSuspendReportedUser = { uid, name, reason, rptId ->
                         vm.adminSuspendArenaUser(uid, name, reason, rptId)
+                    },
+                    onApproveUnblockRequest = { rpt ->
+                        vm.adminApproveUnblockRequest(rpt)
                     },
                     onApproveCreditOrder = { order -> vm.adminApproveCreditOrder(order) },
                     onDeclineCreditOrder = { order -> vm.adminDeclineCreditOrder(order) },

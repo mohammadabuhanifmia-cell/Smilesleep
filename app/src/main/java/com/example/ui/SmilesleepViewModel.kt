@@ -810,6 +810,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                 repo.preferencesStore.setUpdateLastNotifiedTag(tagKey)
                                 AppUpdateNotificationHelper.postNewUpdateNotification(app, release)
                             }
+                            if (tagKey !in prefs.roboNotifiedUpdateTags) {
+                                repo.preferencesStore.markRoboUpdateNotified(tagKey)
+                                appendRoboPrivateBroadcast(
+                                    RoboModerator.newUpdateAnnouncement(
+                                        version = release.displayVersion(),
+                                        title = release.effectiveTitle(),
+                                        summary = release.effectiveDescription(),
+                                    ),
+                                )
+                            }
                             if (release.forceUpdate || prefs.updateDismissedTag != tagKey) {
                                 _showAppUpdateModal.value = true
                             }
@@ -1933,6 +1943,22 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         refreshFollowCounts(profile.userId)
                         val prefsSnap = repo.preferencesFlow.first()
                         val scopeMatchesUser = prefsSnap.activeAccountScope == user.uid
+                        if (scopeMatchesUser &&
+                            profile.arenaUnblockApprovedAtMs > 0L &&
+                            profile.arenaUnblockApprovedAtMs > prefsSnap.arenaModLastBlockedAtMs &&
+                            (prefsSnap.arenaModPermBlocked || prefsSnap.arenaModBlockUntilMs > 0L || prefsSnap.arenaModUnblockRequested)
+                        ) {
+                            repo.preferencesStore.updateArenaModerationState(
+                                warnings = 0,
+                                strikes = 0,
+                                blockUntilMs = 0L,
+                                permBlocked = false,
+                                unblockRequested = false,
+                                lastBlockedAtMs = 0L,
+                            )
+                            appendRoboPrivateBroadcast("Your unblock request was approved by Admin. You can now join Global Lounges and Event chats again. Please continue following community guidelines.")
+                            showMessage("Your Arena chat access has been restored!")
+                        }
                         val localToday = if (scopeMatchesUser) prefsSnap.todaySleepMinutes() else 0
                         val localAvg = if (scopeMatchesUser) prefsSnap.averageSleepMinutes() else 0
                         val todaySleep = maxOf(profile.todaySleepMinutes, localToday)
@@ -1976,7 +2002,23 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
         arenaEventsListenerJob = viewModelScope.launch {
             repo.observeArenaEvents().collect { res ->
-                res.onSuccess { _arenaEvents.value = it }
+                res.onSuccess { list ->
+                    _arenaEvents.value = list
+                    val newest = list.maxByOrNull { it.createdAt }
+                    if (newest != null && newest.id.isNotBlank()) {
+                        val prefsSnap = repo.preferencesFlow.first()
+                        if (newest.id !in prefsSnap.roboNotifiedEventIds) {
+                            repo.preferencesStore.markRoboEventNotified(newest.id)
+                            appendRoboPrivateBroadcast(
+                                RoboModerator.newEventAnnouncement(
+                                    eventTitle = newest.title,
+                                    rewardLabel = newest.rewardLabel,
+                                    subtitle = newest.subtitle,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -2257,6 +2299,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         viewModelScope.launch {
+            val prefsSnap = repo.preferencesFlow.first()
+            val modNow = System.currentTimeMillis()
+            if (prefsSnap.arenaModPermBlocked) {
+                showMessage("You are permanently blocked from Event & Global chats. Request an unblock from Admin.")
+                return@launch
+            }
+            if (prefsSnap.arenaModBlockUntilMs > modNow) {
+                val left = RoboModerator.formatDurationRemaining(prefsSnap.arenaModBlockUntilMs - modNow)
+                showMessage("You are temporarily blocked from Event & Global chats for $left.")
+                return@launch
+            }
             val alreadyJoined = event.id in joinedEventIds.value
             repo.markEventJoined(event.id)
             if (!alreadyJoined) {
@@ -4105,10 +4158,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             viewModelScope.launch {
                 val saved = RoboModerator.parsePrivateMessages(repo.preferencesFlow.first().roboPrivateMessagesJson)
                 val initial = if (saved.isEmpty()) {
-                    val myHandle = _arenaProfile.value?.handle?.ifBlank { "member" } ?: "member"
                     val intro = RoboModerator.buildRoboMessage(
                         chatId = RoboModerator.ROBO_CHAT_ID,
-                        text = "Hello @$myHandle. I am Robo, Smilesleep's official safety and support assistant. Ask me about alarms, prayer reminders, sleep sounds, updates, notices, or community safety. Active hours: 4:00 AM – 9:00 PM.",
+                        text = RoboModerator.privateChannelWelcomeMessage(),
                     )
                     val list = listOf(intro)
                     repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(list))
@@ -4211,6 +4263,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 res.onSuccess { list ->
                     val existingLocalRobo = _cloudArenaMessages.value.filter {
                         RoboModerator.isRoboUid(it.senderUid) && list.none { real -> real.id == it.id }
+                    }.map { roboMsg ->
+                        // Always anchor Robo replies strictly AFTER the message they reply to
+                        val anchor = roboMsg.replyToId?.let { rid -> list.firstOrNull { it.id == rid } }
+                        if (anchor != null && roboMsg.createdAt <= anchor.createdAt) {
+                            roboMsg.copy(createdAt = anchor.createdAt + 250L)
+                        } else {
+                            roboMsg
+                        }
                     }
                     val merged = if (existingLocalRobo.isNotEmpty() && (isRegionalLoungeChatId(chatId) || isEventChatId(chatId))) {
                         (list + existingLocalRobo).sortedBy { it.createdAt }
@@ -4598,6 +4658,66 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun requestArenaUnblock(details: String = "") {
+        val profile = _arenaProfile.value
+        val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: profile?.userId ?: return
+        val name = profile?.displayName ?: Firebase.auth.currentUser?.displayName ?: "Member"
+        viewModelScope.launch {
+            repo.submitArenaSafetyReport(
+                reporterName = name,
+                targetUid = uid,
+                targetName = name,
+                chatId = GLOBAL_SLEEP_ARENA_CHAT_ID,
+                messageId = "",
+                messageExcerpt = "User requested unblock after permanent Global/Event chat block.",
+                reason = RoboModerator.UNBLOCK_REQUEST_REASON,
+                details = details.trim().ifBlank { "I agree to follow Smilesleep community rules respectfully." },
+            ).onSuccess {
+                repo.preferencesStore.setArenaModUnblockRequested(true)
+                showMessage("Unblock request sent to Admin.")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not send unblock request.")
+            }
+        }
+    }
+
+    fun adminApproveUnblockRequest(report: ArenaSafetyReport) {
+        if (report.targetUid.isBlank()) return
+        viewModelScope.launch {
+            repo.cloudArena.unsuspendAndUnblockArenaUser(report.targetUid)
+                .onSuccess {
+                    repo.deleteArenaSafetyReport(report.id)
+                    showMessage("Unblocked ${report.targetName} for Global & Event chats.")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Could not approve unblock request.")
+                }
+        }
+    }
+
+    private suspend fun appendRoboPrivateBroadcast(text: String) {
+        val prefs = repo.preferencesFlow.first()
+        val existing = RoboModerator.parsePrivateMessages(prefs.roboPrivateMessagesJson).toMutableList()
+        if (existing.isEmpty()) {
+            existing += RoboModerator.buildRoboMessage(
+                chatId = RoboModerator.ROBO_CHAT_ID,
+                text = RoboModerator.privateChannelWelcomeMessage(),
+                createdAt = System.currentTimeMillis() - 1000L,
+            )
+        }
+        val msg = RoboModerator.buildRoboMessage(
+            chatId = RoboModerator.ROBO_CHAT_ID,
+            text = text,
+            createdAt = maxOf(System.currentTimeMillis(), (existing.maxOfOrNull { it.createdAt } ?: 0L) + 200L),
+        )
+        val updated = (existing + msg).takeLast(80)
+        repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(updated))
+        _roomMessagesByChatId.value = _roomMessagesByChatId.value + (RoboModerator.ROBO_CHAT_ID to updated)
+        if (_activeArenaChatId.value == RoboModerator.ROBO_CHAT_ID) {
+            _cloudArenaMessages.value = updated
+        }
+    }
+
     fun deleteArenaConversation(chatId: String, onDone: (() -> Unit)? = null) {
         if (RoboModerator.isRoboChatId(chatId)) {
             viewModelScope.launch {
@@ -4658,11 +4778,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val cleanText = text.trim()
         if (cleanText.isEmpty() && !isChallenge) return
 
-        // Dedicated Robo Private Support Chat (persisted locally per account scope)
+        // Dedicated Robo Official Updates Channel (NOT for chatting — redirect to Smilesleep AI)
         if (RoboModerator.isRoboChatId(chatId)) {
             val nowMs = System.currentTimeMillis()
+            val maxExistingTs = _cloudArenaMessages.value.maxOfOrNull { it.createdAt } ?: 0L
+            val userTs = maxOf(nowMs, maxExistingTs + 100L)
             val userMsg = ArenaMessage(
-                id = "msg_${nowMs}_${UUID.randomUUID().toString().take(6)}",
+                id = "msg_${userTs}_${UUID.randomUUID().toString().take(6)}",
                 chatId = RoboModerator.ROBO_CHAT_ID,
                 senderUid = myProfile.userId,
                 senderName = myProfile.displayName,
@@ -4670,47 +4792,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 senderIsPro = myProfile.isPro || entitlement.value.isProActive(),
                 text = cleanText,
                 messageType = "TEXT",
-                createdAt = nowMs,
+                createdAt = userTs,
+            )
+            val redirectReply = RoboModerator.buildRoboMessage(
+                chatId = RoboModerator.ROBO_CHAT_ID,
+                text = RoboModerator.privateChannelRedirectMessage(),
+                messageType = RoboModerator.ROBO_AI_REDIRECT_TYPE,
+                createdAt = userTs + 250L,
             )
             viewModelScope.launch {
-                val baseList = _cloudArenaMessages.value + userMsg
-                _cloudArenaMessages.value = baseList
-                _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to baseList)
-                repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(baseList))
-
-                if (!RoboModerator.isRoboOnline()) {
-                    val sleepReply = RoboModerator.buildRoboMessage(
-                        chatId = RoboModerator.ROBO_CHAT_ID,
-                        text = RoboModerator.sleepNoticeMessage(),
-                    )
-                    val withSleep = _cloudArenaMessages.value + sleepReply
-                    _cloudArenaMessages.value = withSleep
-                    _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to withSleep)
-                    repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(withSleep))
-                    return@launch
-                }
-
-                // Show live "typing..." indicator in Robo header
-                val typingNow = System.currentTimeMillis()
-                _activeArenaRoom.value = (_activeArenaRoom.value ?: ArenaChatRoom(
-                    id = RoboModerator.ROBO_CHAT_ID,
-                    title = RoboModerator.ROBO_NAME,
-                    memberUids = listOf(myProfile.userId, RoboModerator.ROBO_UID),
-                )).copy(typingByUid = mapOf(RoboModerator.ROBO_UID to typingNow))
-
-                val replyText = RoboModerator.generateSeriousReply(
-                    groq = groqAgent,
-                    userMessage = cleanText,
-                    roomContext = "Private Robo support desk",
-                )
-                delay(450L)
-
-                _activeArenaRoom.value = _activeArenaRoom.value?.copy(typingByUid = emptyMap())
-                val roboReply = RoboModerator.buildRoboMessage(
-                    chatId = RoboModerator.ROBO_CHAT_ID,
-                    text = replyText,
-                )
-                val finalList = _cloudArenaMessages.value + roboReply
+                val finalList = _cloudArenaMessages.value + userMsg + redirectReply
                 _cloudArenaMessages.value = finalList
                 _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to finalList)
                 repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(finalList))
@@ -4752,6 +4843,72 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaTypingClearJob?.cancel()
         lastTypingPingMs = 0L
         viewModelScope.launch {
+            // Global/Event room Robo pre-send guard: enforce blocks & DELETE unsafe messages BEFORE they ever reach Firestore
+            if ((isGlobalLounge || isEventRoom) && !isChallenge) {
+                val prefsSnap = repo.preferencesFlow.first()
+                val modNow = System.currentTimeMillis()
+                if (prefsSnap.arenaModPermBlocked) {
+                    showMessage("You are permanently blocked from Global & Event chats. Request an unblock from Admin.")
+                    return@launch
+                }
+                if (prefsSnap.arenaModBlockUntilMs > modNow) {
+                    val left = RoboModerator.formatDurationRemaining(prefsSnap.arenaModBlockUntilMs - modNow)
+                    showMessage("You are temporarily blocked from Global & Event chats for $left.")
+                    return@launch
+                }
+                if (RoboModerator.detectUnsafeLanguage(finalText)) {
+                    val nextTs = maxOf(modNow, (_cloudArenaMessages.value.maxOfOrNull { it.createdAt } ?: 0L) + 300L)
+                    val nextWarnings = prefsSnap.arenaModWarnings + 1
+                    val roboText = when {
+                        nextWarnings <= RoboModerator.MAX_WARNINGS_BEFORE_BLOCK -> {
+                            repo.preferencesStore.updateArenaModerationState(
+                                warnings = nextWarnings,
+                                strikes = prefsSnap.arenaModStrikes,
+                                blockUntilMs = 0L,
+                                permBlocked = false,
+                                unblockRequested = false,
+                                lastBlockedAtMs = prefsSnap.arenaModLastBlockedAtMs,
+                            )
+                            RoboModerator.safetyWarningMessage(myProfile.handle, nextWarnings)
+                        }
+                        prefsSnap.arenaModStrikes == 0 -> {
+                            val until = modNow + RoboModerator.TEMP_BLOCK_DURATION_MS
+                            repo.preferencesStore.updateArenaModerationState(
+                                warnings = 0,
+                                strikes = 1,
+                                blockUntilMs = until,
+                                permBlocked = false,
+                                unblockRequested = false,
+                                lastBlockedAtMs = modNow,
+                            )
+                            RoboModerator.tempBlockMessage(myProfile.handle)
+                        }
+                        else -> {
+                            repo.preferencesStore.updateArenaModerationState(
+                                warnings = 0,
+                                strikes = 2,
+                                blockUntilMs = 0L,
+                                permBlocked = true,
+                                unblockRequested = false,
+                                lastBlockedAtMs = modNow,
+                            )
+                            RoboModerator.permBlockMessage(myProfile.handle)
+                        }
+                    }
+                    val warning = RoboModerator.buildRoboMessage(
+                        chatId = chatId,
+                        text = roboText,
+                        createdAt = nextTs,
+                    )
+                    if (_activeArenaChatId.value == chatId) {
+                        val updated = (_cloudArenaMessages.value + warning).sortedBy { it.createdAt }
+                        _cloudArenaMessages.value = updated
+                        _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to updated)
+                    }
+                    showMessage("Message removed by Robo for inappropriate language.")
+                    return@launch
+                }
+            }
             repo.markArenaChatRead(chatId, nowMs)
             if (checkCurrentOnlineState()) {
                 val res = repo.cloudArena.sendMessage(
@@ -4814,43 +4971,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 repo.enqueueArenaOutbox(outboxItem)
             }
 
-            // Global/Event room Robo moderation: ONLY react to unsafe language OR explicit @robo mention
-            if ((isGlobalLounge || isEventRoom) && !isChallenge) {
-                val unsafe = RoboModerator.detectUnsafeLanguage(finalText)
-                val mentioned = RoboModerator.isRoboMentioned(finalText)
-                if (unsafe) {
-                    val warning = RoboModerator.buildRoboMessage(
-                        chatId = chatId,
-                        text = RoboModerator.safetyWarningMessage(myProfile.handle),
-                        replyToId = msgId,
-                        replyToText = finalText.take(120),
-                        replyToSenderName = myProfile.displayName,
-                    )
-                    if (_activeArenaChatId.value == chatId) {
-                        _cloudArenaMessages.value = _cloudArenaMessages.value + warning
-                        _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to _cloudArenaMessages.value)
-                    }
-                } else if (mentioned) {
-                    val replyText = if (!RoboModerator.isRoboOnline()) {
-                        RoboModerator.sleepNoticeMessage()
-                    } else {
-                        RoboModerator.generateSeriousReply(
-                            groq = groqAgent,
-                            userMessage = finalText,
-                            roomContext = roomTitle,
-                        )
-                    }
-                    val roboMsg = RoboModerator.buildRoboMessage(
-                        chatId = chatId,
-                        text = replyText,
-                        replyToId = msgId,
-                        replyToText = finalText.take(120),
-                        replyToSenderName = myProfile.displayName,
-                    )
-                    if (_activeArenaChatId.value == chatId) {
-                        _cloudArenaMessages.value = _cloudArenaMessages.value + roboMsg
-                        _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to _cloudArenaMessages.value)
-                    }
+            // Only respond to explicit @robo mentions in Global/Event rooms (unsafe messages were already deleted above)
+            if ((isGlobalLounge || isEventRoom) && !isChallenge && RoboModerator.isRoboMentioned(finalText)) {
+                val replyText = RoboModerator.generateSeriousReply(
+                    groq = groqAgent,
+                    userMessage = finalText,
+                    roomContext = roomTitle,
+                )
+                val afterTs = maxOf(System.currentTimeMillis(), (_cloudArenaMessages.value.maxOfOrNull { it.createdAt } ?: 0L) + 300L)
+                val roboMsg = RoboModerator.buildRoboMessage(
+                    chatId = chatId,
+                    text = replyText,
+                    createdAt = afterTs,
+                    replyToId = msgId,
+                    replyToText = finalText.take(120),
+                    replyToSenderName = myProfile.displayName,
+                )
+                if (_activeArenaChatId.value == chatId) {
+                    val updated = (_cloudArenaMessages.value + roboMsg).sortedBy { it.createdAt }
+                    _cloudArenaMessages.value = updated
+                    _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to updated)
                 }
             }
         }
@@ -4901,6 +5041,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun editArenaMessage(chatId: String, messageId: String, newText: String) {
+        if (RoboModerator.isRoboChatId(chatId) || messageId.startsWith("robo_")) {
+            showMessage("Official Robo messages cannot be edited.")
+            return
+        }
         viewModelScope.launch {
             repo.cloudArena.editOwnMessage(chatId, messageId, newText)
                 .onFailure { err -> showMessage(err.message ?: "Could not edit message") }
@@ -4908,6 +5052,23 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleArenaReaction(chatId: String, message: ArenaMessage, emoji: String) {
+        val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: _arenaProfile.value?.userId ?: "me"
+        // Handle local Robo messages in-memory (avoids Firestore permission denied!)
+        if (RoboModerator.isRoboChatId(chatId) || RoboModerator.isRoboUid(message.senderUid) || message.id.startsWith("robo_")) {
+            val nextReactions = message.reactions.toMutableMap()
+            if (nextReactions[myUid] == emoji) nextReactions.remove(myUid) else nextReactions[myUid] = emoji
+            val updatedList = _cloudArenaMessages.value.map {
+                if (it.id == message.id) it.copy(reactions = nextReactions) else it
+            }
+            _cloudArenaMessages.value = updatedList
+            _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to updatedList)
+            if (RoboModerator.isRoboChatId(chatId)) {
+                viewModelScope.launch {
+                    repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(updatedList))
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             repo.cloudArena.toggleMessageReaction(chatId, message, emoji)
                 .onFailure { err -> showMessage(err.message ?: "Could not react") }
@@ -4915,6 +5076,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun deleteArenaMessageForMe(chatId: String, messageId: String) {
+        if (RoboModerator.isRoboChatId(chatId) || messageId.startsWith("robo_")) {
+            val updatedList = _cloudArenaMessages.value.filterNot { it.id == messageId }
+            _cloudArenaMessages.value = updatedList
+            _roomMessagesByChatId.value = _roomMessagesByChatId.value + (chatId to updatedList)
+            if (RoboModerator.isRoboChatId(chatId)) {
+                viewModelScope.launch {
+                    repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(updatedList))
+                }
+            }
+            showMessage("Removed")
+            return
+        }
         viewModelScope.launch {
             repo.cloudArena.deleteMessageForMe(chatId, messageId)
                 .onSuccess { showMessage("Deleted for you") }
@@ -4923,6 +5096,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun deleteArenaMessageForEveryone(chatId: String, messageId: String) {
+        if (RoboModerator.isRoboChatId(chatId) || messageId.startsWith("robo_")) {
+            deleteArenaMessageForMe(chatId, messageId)
+            return
+        }
         viewModelScope.launch {
             repo.cloudArena.deleteMessageForEveryone(chatId, messageId)
                 .onSuccess { showMessage("Deleted for everyone") }
@@ -5451,7 +5628,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _githubReleasesLoading.value = true
             _githubReleasesError.value = null
-            GitHubReleasesClient.fetchReleases(app)
+            GitHubReleasesClient.fetchReleases(app, forceRefresh = true)
                 .onSuccess { list ->
                     _githubReleases.value = list
                     val active = _activeAppUpdate.value

@@ -793,6 +793,7 @@ data class ArenaUserProfile(
     val avgSleepMinutes: Int = 0,
     val suspended: Boolean = false,
     val suspendReason: String = "",
+    val arenaUnblockApprovedAtMs: Long = 0L,
     val lastSeenMs: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

@@ -202,6 +202,11 @@ fun ArenaConversationScreen(
     onInviteFriendDuel: (peerUid: String, peerName: String) -> Unit = { _, _ -> },
     onOpenFriendDuel: (String) -> Unit = {},
     onCancelFriendDuel: (FriendMemoryDuel) -> Unit = {},
+    arenaModBlockUntilMs: Long = 0L,
+    arenaModPermBlocked: Boolean = false,
+    arenaModUnblockRequested: Boolean = false,
+    onRequestUnblock: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -232,6 +237,7 @@ fun ArenaConversationScreen(
     var showDeleteChatConfirm by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showDuelInviteConfirm by remember { mutableStateOf(false) }
+    var showRoboProfileDialog by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -399,6 +405,7 @@ fun ArenaConversationScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
                             when {
+                                isRoboChat -> showRoboProfileDialog = true
                                 isGlobal -> showLoungeSheet = true
                                 isEventChat -> showEventMembersSheet = true
                                 else -> peerProfile?.userId?.let(onOpenPeerProfile)
@@ -533,7 +540,7 @@ fun ArenaConversationScreen(
                                         color = smile.blueSoft,
                                     ) {
                                         Text(
-                                            text = "SAFETY",
+                                            text = RoboModerator.ROBO_BADGE,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.ExtraBold,
@@ -1086,7 +1093,14 @@ fun ArenaConversationScreen(
                                     senderNameplateUrl = resolvedPlate,
                                     senderIsOnline = resolvedOnline,
                                     onLongOrClick = { actionTargetMsg = msg },
-                                    onSenderClick = { onOpenPeerProfile(msg.senderUid) },
+                                    onSenderClick = {
+                                        if (RoboModerator.isRoboUid(msg.senderUid)) {
+                                            showRoboProfileDialog = true
+                                        } else {
+                                            onOpenPeerProfile(msg.senderUid)
+                                        }
+                                    },
+                                    onOpenAiAssistant = onOpenAiAssistant,
                                     onAcceptChallenge = { onAcceptChallenge(msg) },
                                     onCompleteChallenge = { onCompleteChallenge(msg) },
                                 )
@@ -1118,7 +1132,7 @@ fun ArenaConversationScreen(
                                         text = when {
                                             isGlobal -> "Smilesleep Safe Lounge — Kind sleep support, dhikr, & healthy nightly challenges."
                                             isEventChat -> "Event Group Chat — Safe Smilesleep event space for all joined members."
-                                            isRoboChat -> "Official Robo Help & Safety Desk — Active daily 4:00 AM – 9:00 PM. Ask about app features, updates, notices, or safety rules."
+                                            isRoboChat -> "Official Robo Updates Channel — App updates, new events, and notices. Not for chatting."
                                             else -> "Private Smilesleep Chat — Only you and $roomTitle can view these messages."
                                         },
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
@@ -1302,6 +1316,8 @@ fun ArenaConversationScreen(
         }
 
         // Composer Pill OR Live Voice Recorder Bar OR Locked Event Ended / Blocked Banner
+        val isTempBlockedHere = (isGlobal || isEventChat) && !arenaModPermBlocked && arenaModBlockUntilMs > presenceNowMs
+        val isPermBlockedHere = (isGlobal || isEventChat) && arenaModPermBlocked
         if (isEventEnded) {
             Surface(
                 color = Color(0xFFDC2626).copy(alpha = 0.1f),
@@ -1318,6 +1334,49 @@ fun ArenaConversationScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
+            }
+        } else if (isPermBlockedHere || isTempBlockedHere) {
+            Surface(
+                color = Color(0xFFDC2626).copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.30f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("arena_mod_block_banner"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = if (isPermBlockedHere) {
+                            "You are permanently blocked from Global & Event chats until an Admin approves your unblock request."
+                        } else {
+                            "Temporarily blocked from Global & Event chats (${RoboModerator.formatDurationRemaining(arenaModBlockUntilMs - presenceNowMs)} left)."
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFDC2626),
+                        textAlign = TextAlign.Center,
+                    )
+                    if (isPermBlockedHere) {
+                        Button(
+                            onClick = onRequestUnblock,
+                            enabled = !arenaModUnblockRequested,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = primary),
+                            modifier = Modifier.height(48.dp).testTag("arena_request_unblock_btn"),
+                        ) {
+                            Text(
+                                text = if (arenaModUnblockRequested) "Unblock Request Sent" else "Request Unblock from Admin",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
         } else if (isPeerBlocked && dmPeerUid != null) {
             Surface(
@@ -1525,6 +1584,82 @@ fun ArenaConversationScreen(
             }
         }
         }
+    }
+
+    if (showRoboProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showRoboProfileDialog = false },
+            containerColor = smile.cardSurface,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ArenaAvatar(
+                        displayName = RoboModerator.ROBO_NAME,
+                        avatarBase64 = null,
+                        avatarUrl = RoboModerator.ROBO_LOGO_URL,
+                        decorationUrl = RoboModerator.ROBO_DECORATION_URL,
+                        isPro = true,
+                        size = 54.dp,
+                    )
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = RoboModerator.ROBO_NAME,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                            Surface(shape = RoundedCornerShape(6.dp), color = primary.copy(alpha = 0.14f)) {
+                                Text(
+                                    text = RoboModerator.ROBO_BADGE,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "@${RoboModerator.ROBO_HANDLE} • Official App Bot",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "What Robo does:",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    RoboModerator.ROBO_DUTIES.forEach { duty ->
+                        Text(
+                            text = "• $duty",
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            showRoboProfileDialog = false
+                            onOpenAiAssistant()
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("Open Smilesleep AI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRoboProfileDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     if (showDuelInviteConfirm && peerProfile != null) {
@@ -1847,6 +1982,7 @@ private fun ArenaMessageBubble(
     senderIsOnline: Boolean = false,
     onLongOrClick: () -> Unit,
     onSenderClick: () -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
     onAcceptChallenge: () -> Unit,
     onCompleteChallenge: () -> Unit,
 ) {
@@ -1916,12 +2052,31 @@ private fun ArenaMessageBubble(
                                 )
                             }
                         }
+                        val isRoboSender = RoboModerator.isRoboUid(message.senderUid)
                         ArenaNameplateBanner(
                             displayName = senderDisplayName,
                             nameplateUrl = senderNameplateUrl,
-                            isPro = senderIsPro,
+                            isPro = senderIsPro && !isRoboSender,
                             compact = true,
                         )
+                        if (isRoboSender) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = primary.copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = RoboModerator.ROBO_BADGE,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -2072,6 +2227,36 @@ private fun ArenaMessageBubble(
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    val isAiRedirect = RoboModerator.isRoboUid(message.senderUid) &&
+                        (message.messageType == RoboModerator.ROBO_AI_REDIRECT_TYPE ||
+                            message.text.contains("Smilesleep AI", ignoreCase = true))
+                    if (isAiRedirect) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onOpenAiAssistant,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("robo_open_ai_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Open Smilesleep AI",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
 
                 // Footer row: Edited + Time + Ticks

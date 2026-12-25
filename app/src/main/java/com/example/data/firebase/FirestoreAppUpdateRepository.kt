@@ -3,6 +3,7 @@ package com.example.data.firebase
 import android.content.Context
 import com.example.R
 import com.example.update.AppUpdateRelease
+import com.example.update.DEFAULT_UPDATE_COVER_IMAGE_URL
 import com.example.update.ReleaseTextSanitizer
 import com.example.update.UPDATE_MODE_AUTO
 import com.example.update.UPDATE_MODE_MANUAL
@@ -118,7 +119,8 @@ class FirestoreAppUpdateRepository(context: Context) {
         val cleanTitle = ReleaseTextSanitizer.sanitize(title, 120)
         val cleanDesc = ReleaseTextSanitizer.sanitize(description, 2000)
         val cleanNotices = ReleaseTextSanitizer.sanitize(notices, 800)
-        val cleanCover = coverImageUrl.trim().takeIf { ReleaseTextSanitizer.isSafePublicHttpsUrl(it) }.orEmpty()
+        val cleanCover = coverImageUrl.trim().takeIf { ReleaseTextSanitizer.isSafePublicHttpsUrl(it) }
+            ?: DEFAULT_UPDATE_COVER_IMAGE_URL
         val nowMs = System.currentTimeMillis()
         val docId = "upd_${resolvedCode}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
 
@@ -223,7 +225,7 @@ class FirestoreAppUpdateRepository(context: Context) {
                 apkSizeBytes = getLong("apkSizeBytes") ?: 0L,
                 title = getString("title").orEmpty(),
                 description = getString("description").orEmpty(),
-                coverImageUrl = getString("coverImageUrl").orEmpty(),
+                coverImageUrl = getString("coverImageUrl").orEmpty().ifBlank { DEFAULT_UPDATE_COVER_IMAGE_URL },
                 notices = getString("notices").orEmpty(),
                 forceUpdate = getBoolean("forceUpdate") ?: false,
                 publishedAtMs = getLong("publishedAtMs") ?: 0L,

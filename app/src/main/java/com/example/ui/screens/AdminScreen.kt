@@ -169,6 +169,7 @@ fun AdminScreen(
     onDeleteBugReport: (BugReport) -> Unit = {},
     onDismissSafetyReport: (ArenaSafetyReport) -> Unit = {},
     onSuspendReportedUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit = { _, _, _, _ -> },
+    onApproveUnblockRequest: (ArenaSafetyReport) -> Unit = {},
     onApproveCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeclineCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
@@ -471,6 +472,7 @@ fun AdminScreen(
                         reports = allSafetyReports,
                         onDismissReport = onDismissSafetyReport,
                         onSuspendUser = onSuspendReportedUser,
+                        onApproveUnblockRequest = onApproveUnblockRequest,
                     )
 
                     8 -> AdminArenaEventsSection(
@@ -3707,6 +3709,7 @@ private fun AdminSafetyReportsSection(
     reports: List<ArenaSafetyReport>,
     onDismissReport: (ArenaSafetyReport) -> Unit,
     onSuspendUser: (targetUid: String, targetName: String, reason: String, reportId: String) -> Unit,
+    onApproveUnblockRequest: (ArenaSafetyReport) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -3762,10 +3765,12 @@ private fun AdminSafetyReportsSection(
             }
         } else {
             items(reports, key = { it.id }) { report ->
+                val isUnblockReq = report.reason == com.example.arena.RoboModerator.UNBLOCK_REQUEST_REASON
+                val accentColor = if (isUnblockReq) primary else Color(0xFFDC2626)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = smile.cardSurface,
-                    border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.28f)),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_safety_report_${report.id}"),
@@ -3781,12 +3786,12 @@ private fun AdminSafetyReportsSection(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = Color(0xFFDC2626).copy(alpha = 0.14f),
+                                color = accentColor.copy(alpha = 0.14f),
                             ) {
                                 Text(
-                                    text = report.reason,
+                                    text = if (isUnblockReq) "UNBLOCK REQUEST" else report.reason,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFDC2626),
+                                    color = accentColor,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
@@ -3798,14 +3803,16 @@ private fun AdminSafetyReportsSection(
                             )
                         }
                         Text(
-                            text = "Reported User: ${report.targetName}",
+                            text = if (isUnblockReq) "User: ${report.targetName}" else "Reported User: ${report.targetName}",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
-                        Text(
-                            text = "Reported by: ${report.reporterName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (!isUnblockReq) {
+                            Text(
+                                text = "Reported by: ${report.reporterName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (report.messageExcerpt.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -3813,7 +3820,7 @@ private fun AdminSafetyReportsSection(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "\"${report.messageExcerpt}\"",
+                                    text = if (isUnblockReq) report.messageExcerpt else "\"${report.messageExcerpt}\"",
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(10.dp),
                                 )
@@ -3821,7 +3828,7 @@ private fun AdminSafetyReportsSection(
                         }
                         if (report.details.isNotBlank()) {
                             Text(
-                                text = "Details: ${report.details}",
+                                text = if (isUnblockReq) "Note: ${report.details}" else "Details: ${report.details}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -3834,18 +3841,28 @@ private fun AdminSafetyReportsSection(
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
-                                Text("Dismiss", maxLines = 1, softWrap = false)
+                                Text(if (isUnblockReq) "Decline" else "Dismiss", maxLines = 1, softWrap = false)
                             }
                             Button(
                                 onClick = {
-                                    suspendReasonText = "${report.reason}: ${report.details}".trim().trimEnd(':')
-                                    reportToSuspend = report
+                                    if (isUnblockReq) {
+                                        onApproveUnblockRequest(report)
+                                    } else {
+                                        suspendReasonText = "${report.reason}: ${report.details}".trim().trimEnd(':')
+                                        reportToSuspend = report
+                                    }
                                 },
                                 shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isUnblockReq) smile.successIcon else Color(0xFFDC2626)),
                                 modifier = Modifier.weight(1.25f).height(48.dp),
                             ) {
-                                Text("Suspend User", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text(
+                                    text = if (isUnblockReq) "Approve & Unblock" else "Suspend User",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }

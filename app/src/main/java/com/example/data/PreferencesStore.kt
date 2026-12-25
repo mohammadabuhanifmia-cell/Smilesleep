@@ -100,6 +100,14 @@ data class UserPreferences(
     val alarmVolumePercent: Int = 90,
     val roboWelcomedRooms: Set<String> = emptySet(),
     val roboPrivateMessagesJson: String = "[]",
+    val arenaModWarnings: Int = 0,
+    val arenaModStrikes: Int = 0,
+    val arenaModBlockUntilMs: Long = 0L,
+    val arenaModPermBlocked: Boolean = false,
+    val arenaModUnblockRequested: Boolean = false,
+    val arenaModLastBlockedAtMs: Long = 0L,
+    val roboNotifiedEventIds: Set<String> = emptySet(),
+    val roboNotifiedUpdateTags: Set<String> = emptySet(),
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -212,6 +220,14 @@ class PreferencesStore(private val context: Context) {
         fun arenaLastReadKey(scope: String) = stringPreferencesKey("arena_last_read_json_${sanitizeScope(scope)}")
         fun roboWelcomedRoomsKey(scope: String) = stringPreferencesKey("robo_welcomed_rooms_${sanitizeScope(scope)}")
         fun roboPrivateMessagesKey(scope: String) = stringPreferencesKey("robo_private_msgs_${sanitizeScope(scope)}")
+        fun arenaModWarningsKey(scope: String) = intPreferencesKey("arena_mod_warnings_${sanitizeScope(scope)}")
+        fun arenaModStrikesKey(scope: String) = intPreferencesKey("arena_mod_strikes_${sanitizeScope(scope)}")
+        fun arenaModBlockUntilKey(scope: String) = longPreferencesKey("arena_mod_block_until_${sanitizeScope(scope)}")
+        fun arenaModPermBlockedKey(scope: String) = booleanPreferencesKey("arena_mod_perm_blocked_${sanitizeScope(scope)}")
+        fun arenaModUnblockReqKey(scope: String) = booleanPreferencesKey("arena_mod_unblock_req_${sanitizeScope(scope)}")
+        fun arenaModLastBlockedKey(scope: String) = longPreferencesKey("arena_mod_last_blocked_${sanitizeScope(scope)}")
+        fun roboNotifiedEventsKey(scope: String) = stringPreferencesKey("robo_notified_events_${sanitizeScope(scope)}")
+        fun roboNotifiedUpdatesKey(scope: String) = stringPreferencesKey("robo_notified_updates_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -374,6 +390,38 @@ class PreferencesStore(private val context: Context) {
             roboPrivateMessagesJson = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.roboPrivateMessagesKey(scope)] ?: "[]"
+            },
+            arenaModWarnings = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModWarningsKey(scope)] ?: 0
+            },
+            arenaModStrikes = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModStrikesKey(scope)] ?: 0
+            },
+            arenaModBlockUntilMs = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModBlockUntilKey(scope)] ?: 0L
+            },
+            arenaModPermBlocked = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModPermBlockedKey(scope)] ?: false
+            },
+            arenaModUnblockRequested = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModUnblockReqKey(scope)] ?: false
+            },
+            arenaModLastBlockedAtMs = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.arenaModLastBlockedKey(scope)] ?: 0L
+            },
+            roboNotifiedEventIds = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.roboNotifiedEventsKey(scope)]?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+            },
+            roboNotifiedUpdateTags = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.roboNotifiedUpdatesKey(scope)]?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
             },
         )
     }
@@ -892,6 +940,54 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             prefs[Keys.roboPrivateMessagesKey(scope)] = json.ifBlank { "[]" }
+        }
+    }
+
+    suspend fun updateArenaModerationState(
+        warnings: Int,
+        strikes: Int,
+        blockUntilMs: Long,
+        permBlocked: Boolean,
+        unblockRequested: Boolean,
+        lastBlockedAtMs: Long,
+    ) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.arenaModWarningsKey(scope)] = warnings.coerceAtLeast(0)
+            prefs[Keys.arenaModStrikesKey(scope)] = strikes.coerceAtLeast(0)
+            prefs[Keys.arenaModBlockUntilKey(scope)] = blockUntilMs.coerceAtLeast(0L)
+            prefs[Keys.arenaModPermBlockedKey(scope)] = permBlocked
+            prefs[Keys.arenaModUnblockReqKey(scope)] = unblockRequested
+            prefs[Keys.arenaModLastBlockedKey(scope)] = lastBlockedAtMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setArenaModUnblockRequested(requested: Boolean) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.arenaModUnblockReqKey(scope)] = requested
+        }
+    }
+
+    suspend fun markRoboEventNotified(eventId: String) {
+        if (eventId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.roboNotifiedEventsKey(scope)
+            val current = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            current.add(eventId)
+            prefs[key] = current.toList().takeLast(120).joinToString(",")
+        }
+    }
+
+    suspend fun markRoboUpdateNotified(tag: String) {
+        if (tag.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.roboNotifiedUpdatesKey(scope)
+            val current = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            current.add(tag)
+            prefs[key] = current.toList().takeLast(80).joinToString(",")
         }
     }
 }

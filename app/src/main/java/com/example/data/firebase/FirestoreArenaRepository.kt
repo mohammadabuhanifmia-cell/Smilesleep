@@ -412,6 +412,7 @@ class FirestoreArenaRepository(context: Context) {
             avgSleepMinutes = (getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
             suspended = getBoolean("suspended") == true,
             suspendReason = getString("suspendReason").orEmpty(),
+            arenaUnblockApprovedAtMs = getLong("arenaUnblockApprovedAtMs") ?: 0L,
             lastSeenMs = getLong("lastSeenMs") ?: now,
             createdAt = tsMillis("createdAt", now),
             updatedAt = tsMillis("updatedAt", now),
@@ -2168,6 +2169,24 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to suspend account."))
+    }
+
+    suspend fun unsuspendAndUnblockArenaUser(targetUid: String): Result<Unit> = try {
+        requireUid()
+        val nowMs = System.currentTimeMillis()
+        db.collection(COLLECTION_PROFILES).document(targetUid).update(
+            mapOf(
+                "suspended" to false,
+                "suspendReason" to "",
+                "arenaUnblockApprovedAtMs" to nowMs,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to unblock account."))
     }
 
     // --- Event Group Chats ---

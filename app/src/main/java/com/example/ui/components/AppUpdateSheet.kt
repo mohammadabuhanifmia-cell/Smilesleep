@@ -83,7 +83,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.example.ui.theme.SmileTheme
 import com.example.update.AppUpdateRelease
 import com.example.update.ReleaseTextSanitizer
@@ -376,11 +378,21 @@ fun AppUpdateFullScreenModal(
                 ) {
                     val coverUrl = release.effectiveCoverImageUrl()
                     val hasCover = ReleaseTextSanitizer.isSafePublicHttpsUrl(coverUrl)
+                    val ctx = LocalContext.current
                     if (hasCover) {
-                        AsyncImage(
-                            model = coverUrl,
+                        val imgReq = remember(coverUrl) {
+                            ImageRequest.Builder(ctx)
+                                .data(coverUrl)
+                                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+                                .crossfade(true)
+                                .build()
+                        }
+                        SubcomposeAsyncImage(
+                            model = imgReq,
                             contentDescription = "Update cover artwork",
                             contentScale = ContentScale.Crop,
+                            loading = { IllustratedUpdateHeroCanvas(modifier = Modifier.fillMaxSize()) },
+                            error = { IllustratedUpdateHeroCanvas(modifier = Modifier.fillMaxSize()) },
                             modifier = Modifier.fillMaxSize(),
                         )
                         Box(

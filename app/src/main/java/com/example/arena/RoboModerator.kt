@@ -9,25 +9,44 @@ import java.util.Calendar
 import java.util.UUID
 
 /**
- * Robo — Smilesleep's serious safety moderator and official in-app help assistant.
+ * Robo — Smilesleep's official APP update channel & community safety moderator.
  *
  * Schedule:
  * - Active / Online: 4:00 AM – 8:59 PM local time
  * - Resting / Offline: 9:00 PM – 3:59 AM local time ("last seen today/yesterday at 9:00 PM")
  *
+ * Private Robo Chat rules:
+ * - Official broadcast channel for new app updates, events, and important notices.
+ * - NOT for casual chatting; if a user sends any message, Robo replies with a redirect to Smilesleep AI.
+ *
  * Lounge & Event rules:
- * - Welcomes each user once per room by @handle (no AI call needed).
- * - Only intervenes when unsafe/profane language is detected OR when explicitly mentioned with @robo.
+ * - Welcomes each user once per room by @handle.
+ * - Deletes unsafe/profane messages immediately and issues warnings 1/3..3/3.
+ * - 4th offense (strike 1) temporarily blocks from Global & Event chats for 24 hours.
+ * - Repeating after temp block (strike 2) permanently blocks until Admin approves unblock.
  */
 object RoboModerator {
     const val ROBO_UID = "robo_safety_ai"
     const val ROBO_CHAT_ID = "dm_robo_safety_ai"
     const val ROBO_NAME = "Robo"
     const val ROBO_HANDLE = "robo"
+    const val ROBO_BADGE = "APP"
+    const val ROBO_AI_REDIRECT_TYPE = "ROBO_AI_REDIRECT"
     const val ROBO_LOGO_URL =
         "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqCIVWKdLgV2NK9pT0tZXOJ5WFos18zvBm74dR"
     const val ROBO_DECORATION_URL =
         "https://elwey.fr/assets/collectibles/avatar_decorations/a_d7634185acdee36579be8ac5fc6e2ba2.png"
+
+    const val TEMP_BLOCK_DURATION_MS = 24L * 60L * 60L * 1000L // 24 hours
+    const val MAX_WARNINGS_BEFORE_BLOCK = 3
+    const val UNBLOCK_REQUEST_REASON = "UNBLOCK_REQUEST"
+
+    val ROBO_DUTIES = listOf(
+        "Delivers official Smilesleep app updates, new features, and release announcements.",
+        "Shares new community events and important notices directly inside Robo's channel.",
+        "Keeps Global Lounges and Event chats safe by removing disrespectful or explicit messages.",
+        "Issues up to 3 warnings before applying temporary or permanent chat restrictions.",
+    )
 
     fun isRoboChatId(chatId: String?): Boolean = chatId == ROBO_CHAT_ID
 
@@ -40,9 +59,10 @@ object RoboModerator {
     }
 
     fun roboPresenceLabel(nowMs: Long = System.currentTimeMillis()): String {
-        if (isRoboOnline(nowMs)) return "Online"
+        if (isRoboOnline(nowMs)) return "Official channel • Active"
         val hour = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
-        return if (hour >= 21) "last seen today at 9:00 PM" else "last seen yesterday at 9:00 PM"
+        return if (hour >= 21) "Official channel • last seen today at 9:00 PM"
+        else "Official channel • last seen yesterday at 9:00 PM"
     }
 
     fun roboProfile(): ArenaUserProfile = ArenaUserProfile(
@@ -52,7 +72,7 @@ object RoboModerator {
         phoneNumber = "",
         phoneNormalized = "",
         birthDate = "",
-        bio = "Official Smilesleep safety moderator & help desk. Active daily 4:00 AM – 9:00 PM.",
+        bio = "Official Smilesleep update channel & community safety moderator. Not for casual chatting.",
         isPro = true,
         avatarDecorationUrl = ROBO_DECORATION_URL,
         lastSeenMs = if (isRoboOnline()) System.currentTimeMillis() else lastSleepTimestampMs(),
@@ -75,11 +95,18 @@ object RoboModerator {
 
     fun isRoboMentioned(text: String): Boolean = mentionRegex.containsMatchIn(text)
 
-    // Curated safety & profanity patterns (English + common transliterated Bengali/Hindi/Arabic slurs)
+    // Curated safety & profanity patterns (English + explicit sexual terms + transliterated BN/HI/AR slurs)
     private val unsafePatterns = listOf(
-        Regex("""\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|motherfuck\w*|dick\w*|pussy|slut\w*|whore\w*|cunt\w*|retard\w*|kill\s+yourself|kys|go\s+die|rape\w*|nigger\w*|faggot\w*)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(madarchod|bhenchod|behenchod|chutiya|harami|bokachoda|khanki|magi|chod\w*|gandu|randi|sharmouta|kos\s*omak|ibn\s*el\s*kalb)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(scam\w*|send\s+nudes|sexting|porn\w*|xxx)\b""", RegexOption.IGNORE_CASE),
+        Regex(
+            """\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|motherfuck\w*|dick\w*|cock\w*|pussy|slut\w*|whore\w*|cunt\w*|retard\w*|kill\s+yourself|kys|go\s+die|rape\w*|nigger\w*|faggot\w*|blowjob\w*|handjob\w*|boobs?|tits?|nipple\w*|penis\w*|vagina\w*|anal|horny)\b""",
+            RegexOption.IGNORE_CASE,
+        ),
+        Regex("""\b(sex|sexy|sext|sexting|nude|nudes|porn\w*|xxx|hentai|nsfw|onlyfans)\b""", RegexOption.IGNORE_CASE),
+        Regex(
+            """\b(madarchod|bhenchod|behenchod|chutiya|harami|bokachoda|khanki|magi|chod\w*|gandu|randi|sharmouta|kos\s*omak|ibn\s*el\s*kalb)\b""",
+            RegexOption.IGNORE_CASE,
+        ),
+        Regex("""\b(scam\w*|send\s+nudes|send\s+pic\w*\s+naked)\b""", RegexOption.IGNORE_CASE),
     )
 
     fun detectUnsafeLanguage(text: String): Boolean {
@@ -88,19 +115,59 @@ object RoboModerator {
         return unsafePatterns.any { it.containsMatchIn(normalized) }
     }
 
+    fun privateChannelWelcomeMessage(): String =
+        "Welcome! This is Robo, Smilesleep's official update channel. You'll receive new app updates, events, and important notices here. This channel is not for chatting."
+
+    fun privateChannelRedirectMessage(): String =
+        "This channel is only for official Smilesleep updates and notices. If you need help or want to chat, please talk to Smilesleep AI."
+
     fun welcomeMessageForRoom(handle: String, roomTitle: String): String {
         val cleanHandle = handle.trim().removePrefix("@").ifBlank { "member" }
         val cleanRoom = roomTitle.trim().ifBlank { "this lounge" }
-        return "Welcome @$cleanHandle to $cleanRoom. Please keep conversations respectful and supportive. Mention @robo anytime you need help with Smilesleep or safety guidelines."
+        return "Welcome @$cleanHandle to $cleanRoom. Please keep conversations respectful and safe."
     }
 
-    fun safetyWarningMessage(handle: String): String {
+    fun safetyWarningMessage(handle: String, warningNumber: Int): String {
         val cleanHandle = handle.trim().removePrefix("@").ifBlank { "member" }
-        return "@$cleanHandle Please refrain from using disrespectful or unsafe language. Smilesleep is a calm community space. Repeated violations may result in removal."
+        return "@$cleanHandle Your message was removed for using unsafe or inappropriate language. Warning $warningNumber/$MAX_WARNINGS_BEFORE_BLOCK. More than $MAX_WARNINGS_BEFORE_BLOCK warnings will block you from Global & Event chats."
+    }
+
+    fun tempBlockMessage(handle: String): String {
+        val cleanHandle = handle.trim().removePrefix("@").ifBlank { "member" }
+        return "@$cleanHandle You received more than $MAX_WARNINGS_BEFORE_BLOCK warnings. Your message was removed and you are temporarily blocked from Global & Event chats for 24 hours. Repeating violations after this block will result in a permanent block."
+    }
+
+    fun permBlockMessage(handle: String): String {
+        val cleanHandle = handle.trim().removePrefix("@").ifBlank { "member" }
+        return "@$cleanHandle Your message was removed. Because violations continued after your temporary block, you are now permanently blocked from all Global & Event chats until an Admin approves your unblock request."
+    }
+
+    fun newEventAnnouncement(eventTitle: String, rewardLabel: String, subtitle: String): String {
+        val reward = rewardLabel.trim().takeIf { it.isNotBlank() }?.let { " • Reward: $it" }.orEmpty()
+        val detail = subtitle.trim().take(180).takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+        return "New Event: ${eventTitle.trim()}$reward$detail\nOpen Events in Chat Arena to join."
+    }
+
+    fun newUpdateAnnouncement(version: String, title: String, summary: String): String {
+        val headline = title.trim().ifBlank { "A new version is ready" }
+        val cleanSummary = summary.trim().take(240).takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+        return "New Update ($version): $headline$cleanSummary\nGo to Settings → App Updates to install."
+    }
+
+    fun formatDurationRemaining(remainingMs: Long): String {
+        val safe = remainingMs.coerceAtLeast(0L)
+        val totalMinutes = (safe + 59_999L) / 60_000L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+            hours > 0 -> "${hours}h"
+            else -> "${minutes.coerceAtLeast(1)}m"
+        }
     }
 
     fun sleepNoticeMessage(): String =
-        "Robo is offline for scheduled rest (9:00 PM – 4:00 AM). Your message is noted and I will be available again at 4:00 AM. For urgent app issues, please use Report a Bug in Settings."
+        "This channel is only for official Smilesleep updates and notices. If you need help, please talk to Smilesleep AI."
 
     suspend fun generateSeriousReply(
         groq: GroqAiAgentService,
@@ -108,56 +175,31 @@ object RoboModerator {
         roomContext: String,
     ): String {
         if (detectUnsafeLanguage(userMessage)) {
-            return "Please keep your message respectful. I assist strictly with Smilesleep features, official notices, and community safety."
+            return "Please keep your message respectful. Unsafe or explicit language is not allowed in Smilesleep."
         }
         val cleanQuery = userMessage.replace(mentionRegex, " ").trim().ifBlank { userMessage.trim() }
         if (groq.isConfigured) {
             val sys = """
-                You are Robo, the official Smilesleep safety moderator and support assistant.
-                TONE & RULES:
-                - Be strictly serious, calm, clear, and respectful.
-                - NEVER tell jokes, use slang, tease, flirt, roleplay, or engage in playful banter.
-                - Focus only on helping with Smilesleep (alarms, prayer reminders, sleep sounds, updates, account/Pro support, community rules, safety, and official app notices).
-                - Keep replies concise (1 to 3 clear sentences).
-                - If asked to joke or chat casually, politely decline and offer assistance with Smilesleep or safety.
+                You are Robo, Smilesleep's official moderation and notice bot.
+                RULES:
+                - Reply in 1 to 2 strictly serious, calm sentences.
+                - NEVER tell jokes, flirt, roleplay, or engage in casual chat.
+                - Only answer about community safety rules, app updates, or direct the user to Smilesleep AI for full help.
             """.trimIndent()
-            val prompt = "Context: $roomContext\nUser message: ${cleanQuery.take(600)}"
+            val prompt = "Context: $roomContext\nUser message: ${cleanQuery.take(500)}"
             val res = groq.generatePlainSupportReply(systemPrompt = sys, userPrompt = prompt)
             if (res.isSuccess) {
                 val reply = res.getOrThrow().trim()
-                if (reply.isNotBlank()) return reply.take(600)
+                if (reply.isNotBlank()) return reply.take(400)
             }
         }
-        return deterministicFallbackReply(cleanQuery)
-    }
-
-    private fun deterministicFallbackReply(query: String): String {
-        val q = query.lowercase()
-        return when {
-            q.contains("alarm") || q.contains("ring") || q.contains("volume") ->
-                "You can adjust alarm loudness directly using the Alarm Volume slider at the top of the Alarms tab. Ensure exact alarms and notifications are enabled for on-time ringing."
-            q.contains("prayer") || q.contains("adhan") || q.contains("azan") ->
-                "Prayer reminders can be managed inside Prayer & Adhan settings, including pre-prayer voice alerts and the ongoing prayer status notification."
-            q.contains("update") || q.contains("version") || q.contains("news") ->
-                "To check for the latest Smilesleep release, open Settings and select App Updates. Official updates include clean summaries of new improvements."
-            q.contains("sound") || q.contains("rain") || q.contains("mix") ->
-                "Open the Sounds tab to layer offline ambient soundscapes. Once at least one layer is active, you can save your blend as a preset."
-            q.contains("report") || q.contains("abuse") || q.contains("block") || q.contains("safe") ->
-                "Tap any message to report or block a user immediately. Our safety team reviews submitted reports to keep Smilesleep calm and respectful."
-            q.contains("joke") || q.contains("funny") || q.contains("play") || q.contains("meme") ->
-                "I do not tell jokes or engage in playful chat. I am here solely for Smilesleep support, important notices, and community safety."
-            q.contains("pro") || q.contains("icon") || q.contains("plan") ->
-                "Smilesleep Pro unlocks extra alarms, unlimited call reminders, custom app icons, and cosmetic styles. Check Subscription inside Settings for current options."
-            q.contains("sleep") && (q.contains("hour") || q.contains("time") || q.contains("online")) ->
-                "Robo is active daily from 4:00 AM to 9:00 PM and rests overnight from 9:00 PM to 4:00 AM."
-            else ->
-                "I am Robo, Smilesleep's safety and support assistant. Please ask about alarms, prayer reminders, sleep sounds, app updates, notices, or safety rules."
-        }
+        return "For general help and questions, please open Smilesleep AI from the Home screen. Keep all community chats respectful."
     }
 
     fun buildRoboMessage(
         chatId: String,
         text: String,
+        messageType: String = "TEXT",
         createdAt: Long = System.currentTimeMillis(),
         replyToId: String? = null,
         replyToText: String? = null,
@@ -171,7 +213,7 @@ object RoboModerator {
         senderIsPro = true,
         senderAvatarDecorationUrl = ROBO_DECORATION_URL,
         text = text,
-        messageType = "TEXT",
+        messageType = messageType,
         replyToId = replyToId,
         replyToText = replyToText,
         replyToSenderName = replyToSenderName,
@@ -186,6 +228,16 @@ object RoboModerator {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val rawText = o.optString("text")
+                    val rawType = o.optString("type", "TEXT").ifBlank { "TEXT" }
+                    // Upgrade legacy verbose intro message cleanly on load
+                    val cleanText = if (rawText.contains("Active hours: 4:00 AM", ignoreCase = true) ||
+                        rawText.contains("Ask me about alarms, prayer reminders", ignoreCase = true)
+                    ) {
+                        privateChannelWelcomeMessage()
+                    } else {
+                        rawText
+                    }
                     add(
                         ArenaMessage(
                             id = o.optString("id"),
@@ -195,8 +247,8 @@ object RoboModerator {
                             senderHandle = o.optString("senderHandle"),
                             senderIsPro = o.optBoolean("senderIsPro", false),
                             senderAvatarDecorationUrl = o.optString("decor").ifBlank { null },
-                            text = o.optString("text"),
-                            messageType = "TEXT",
+                            text = cleanText,
+                            messageType = rawType,
                             createdAt = o.optLong("createdAt", 0L),
                         ),
                     )
@@ -218,6 +270,7 @@ object RoboModerator {
                     put("senderIsPro", m.senderIsPro)
                     put("decor", m.senderAvatarDecorationUrl.orEmpty())
                     put("text", m.text)
+                    put("type", m.messageType.ifBlank { "TEXT" })
                     put("createdAt", m.createdAt)
                 },
             )

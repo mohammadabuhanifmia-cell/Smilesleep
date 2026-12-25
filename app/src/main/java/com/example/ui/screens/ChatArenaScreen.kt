@@ -223,6 +223,11 @@ fun ChatArenaScreen(
     onInviteFriendDuel: (chatId: String, guestUid: String, guestName: String) -> Unit = { _, _, _ -> },
     onOpenFriendDuel: (String) -> Unit = {},
     onCancelFriendDuel: (com.example.data.FriendMemoryDuel) -> Unit = {},
+    arenaModBlockUntilMs: Long = 0L,
+    arenaModPermBlocked: Boolean = false,
+    arenaModUnblockRequested: Boolean = false,
+    onRequestUnblock: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -366,6 +371,11 @@ fun ChatArenaScreen(
             onCompleteChallenge = onCompleteChallenge,
             onSelectWallpaper = onSelectWallpaper,
             onCopyFeedback = onShowMessage,
+            arenaModBlockUntilMs = arenaModBlockUntilMs,
+            arenaModPermBlocked = arenaModPermBlocked,
+            arenaModUnblockRequested = arenaModUnblockRequested,
+            onRequestUnblock = onRequestUnblock,
+            onOpenAiAssistant = onOpenAiAssistant,
         )
     } else {
         // Main Uncrowded Chat Arena Hub
@@ -899,7 +909,7 @@ fun ChatArenaScreen(
                                                     color = primary.copy(alpha = 0.14f),
                                                 ) {
                                                     Text(
-                                                        text = "SAFETY",
+                                                        text = RoboModerator.ROBO_BADGE,
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontSize = 9.sp,
                                                             fontWeight = FontWeight.ExtraBold,
@@ -914,7 +924,7 @@ fun ChatArenaScreen(
                                             }
                                             Spacer(Modifier.height(2.dp))
                                             Text(
-                                                text = "Official help, updates & community safety",
+                                                text = "App updates, new events & official notices",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -923,9 +933,9 @@ fun ChatArenaScreen(
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (roboOnline) "Online" else "Sleeping",
+                                            text = "Official",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (roboOnline) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = primary,
                                             maxLines = 1,
                                             softWrap = false,
                                         )

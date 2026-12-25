@@ -64,12 +64,15 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,13 +119,17 @@ import com.example.data.UserPreferences
 import com.example.ui.components.AnimatedBundledOrRemoteGif
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.AnimatedResourceGif
+import com.example.ui.components.CachedLogoImage
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.MemberCountBadge
 import com.example.ui.components.OneShotGifPlayer
 import com.example.ui.components.PillSearchBar
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
 import com.example.ui.components.WeatherAtmosphereOverlay
 import com.example.ui.components.ambientIconFor
+import com.example.util.SubscriptionPricingHelper
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
@@ -139,6 +146,7 @@ private data class HeroSlide(
     val action: () -> Unit,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     playback: PlaybackSnapshot,
@@ -182,10 +190,14 @@ fun HomeScreen(
     weather: LocalWeatherSnapshot? = null,
     onOpenSkyLanterns: () -> Unit = {},
     onOpenSleepMode: () -> Unit = {},
+    countryMemberCounts: Map<String, Int> = emptyMap(),
+    onOpenChangeHomeServer: () -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
     val smile = SmileTheme.colors
+    var showServerLoadingGif by remember { mutableStateOf(false) }
+    var showServerInfoSheet by remember { mutableStateOf(false) }
 
     val slides = remember(homeBanners) {
         if (homeBanners.isNotEmpty()) {
@@ -386,18 +398,23 @@ fun HomeScreen(
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
                     onOpenNavDrawer = onOpenNavDrawer,
                     onBrandLogoClick = { easterEggTrigger++ },
+                    onServerHomeClick = { showServerLoadingGif = true },
                 )
             }
 
             item {
                 val (greetingTitle, greetingSub, greetingGifUrl) = welcomeInfo
-                var gifLoading by remember(greetingGifUrl) { mutableStateOf(true) }
+                val alreadyCached = remember(greetingGifUrl) {
+                    CosmeticMediaSupport.peekCachedFile(context, greetingGifUrl) != null
+                }
+                var gifLoading by remember(greetingGifUrl) { mutableStateOf(!alreadyCached) }
                 LaunchedEffect(greetingGifUrl) {
-                    gifLoading = true
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        CosmeticMediaSupport.fetchRawFile(context, greetingGifUrl)
+                    if (gifLoading) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            CosmeticMediaSupport.fetchRawFile(context, greetingGifUrl)
+                        }
+                        gifLoading = false
                     }
-                    gifLoading = false
                 }
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -592,10 +609,11 @@ fun HomeScreen(
                                     .clickable { slide.action() },
                             ) {
                                 if (!slide.imageUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = slide.imageUrl,
+                                    CachedLogoImage(
+                                        url = slide.imageUrl,
                                         contentDescription = slide.title,
                                         contentScale = ContentScale.Crop,
+                                        shape = RoundedCornerShape(0.dp),
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {
@@ -1335,6 +1353,128 @@ fun HomeScreen(
                     ),
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
                 )
+            }
+        }
+
+        // One-shot Server Home loading GIF before revealing the Server Info sheet
+        if (showServerLoadingGif) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable {
+                        showServerLoadingGif = false
+                        showServerInfoSheet = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = smile.cardSurface,
+                    shadowElevation = 10.dp,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OneShotGifPlayer(
+                            url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqS6dm5HcIQvHs6LVJ3fMpRx2ClSeFano5Twb4",
+                            onFinished = {
+                                showServerLoadingGif = false
+                                showServerInfoSheet = true
+                            },
+                            contentDescription = "Loading your home server",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(180.dp),
+                        )
+                        Text(
+                            text = "Connecting to your home server...",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showServerInfoSheet) {
+            val code = preferences.homeServerCode.ifBlank { "BD" }
+            val info = remember(code) { SubscriptionPricingHelper.pricingFor(code) }
+            val members = countryMemberCounts[code.uppercase()] ?: 0
+            val elapsedMs = System.currentTimeMillis() - preferences.homeServerJoinedAtMs
+            val remainingMs = (com.example.data.HOME_SERVER_SWITCH_COOLDOWN_MS - elapsedMs).coerceAtLeast(0L)
+            val canSwitchNow = isProActive || preferences.homeServerJoinedAtMs <= 0L || remainingMs <= 0L
+            val remainingDays = ((remainingMs + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+
+            ModalBottomSheet(
+                onDismissRequest = { showServerInfoSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = smile.cardSurface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 14.dp)
+                        .testTag("home_server_info_sheet"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    CountryIllustrationBadge(
+                        countryCode = info.countryCode,
+                        size = 64.dp,
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Your Home Server",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = info.countryName,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    MemberCountBadge(count = members)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (canSwitchNow) smile.successSoft else smile.amberSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = when {
+                                isProActive -> "Pro benefit active: switch your home server instantly anytime."
+                                canSwitchNow -> "You can switch your home server now (free accounts have a 5-day cooldown between switches)."
+                                else -> "Next free server switch available in $remainingDays day${if (remainingDays == 1L) "" else "s"} (or upgrade to Pro for instant switching)."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = if (canSwitchNow) smile.successIcon else smile.amberIcon,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            showServerInfoSheet = false
+                            onOpenChangeHomeServer()
+                        },
+                        enabled = canSwitchNow,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("home_change_server_button"),
+                    ) {
+                        Text(
+                            text = if (canSwitchNow) "Change Server" else "Available in ${remainingDays}d",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
             }
         }
     }

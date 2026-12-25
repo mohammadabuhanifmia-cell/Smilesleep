@@ -233,16 +233,20 @@ fun AdminScreen(
     adminMessageSearchLoading: Boolean = false,
     onSearchAdminMessages: (String) -> Unit = {},
     onDeleteAnyAdminMessage: (AdminMessageSearchHit) -> Unit = {},
+    userSurveys: List<com.example.data.UserSurveySubmission> = emptyList(),
+    onToggleSurveyReviewed: (surveyId: String, reviewed: Boolean) -> Unit = { _, _ -> },
+    onDeleteSurvey: (surveyId: String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0=Account, 1=Overview, 2=Home, ..., 11=Wallpapers, 12=Messages, 13=Updates, 14=Manage
+    var activeSection by remember { mutableIntStateOf(0) } // 0=Account, 1=Overview, 2=Home, ..., 11=Wallpapers, 12=Messages, 13=Updates, 14=Surveys, 15=Manage
     val pendingReqCount = remember(allRecommendations) { allRecommendations.count { it.status == "pending" } }
     val pendingBugCount = remember(allBugReports) { allBugReports.count { it.status == "pending" } }
     val pendingOrderCount = remember(allCreditOrders) { allCreditOrders.count { it.status == "pending" } }
     val safetyReportCount = allSafetyReports.size
+    val unreviewedSurveyCount = remember(userSurveys) { userSurveys.count { !it.reviewed } }
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -474,6 +478,7 @@ fun AdminScreen(
                     "Wallpapers",
                     "Messages",
                     "Updates",
+                    if (unreviewedSurveyCount > 0) "Surveys ($unreviewedSurveyCount)" else "Surveys",
                     "Manage",
                 )
                 LazyRow(
@@ -525,7 +530,7 @@ fun AdminScreen(
                         storyCount = cloudStories.size,
                         onGoAdd = { activeSection = 3 },
                         onGoNightly = { activeSection = 4 },
-                        onGoManage = { activeSection = 14 },
+                        onGoManage = { activeSection = 15 },
                     )
 
                     2 -> AdminHomeBannersSection(
@@ -622,7 +627,13 @@ fun AdminScreen(
                         onDeleteHistoryItem = onDeleteAppUpdateHistoryItem,
                     )
 
-                    14 -> AdminManageSection(
+                    14 -> AdminSurveysSection(
+                        surveys = userSurveys,
+                        onToggleReviewed = onToggleSurveyReviewed,
+                        onDelete = onDeleteSurvey,
+                    )
+
+                    15 -> AdminManageSection(
                         exploreState = exploreState,
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
@@ -4568,5 +4579,186 @@ private fun AdminMessagesSearchSection(
                 TextButton(onClick = { targetToDelete = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun AdminSurveysSection(
+    surveys: List<com.example.data.UserSurveySubmission>,
+    onToggleReviewed: (surveyId: String, reviewed: Boolean) -> Unit,
+    onDelete: (surveyId: String) -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val fmt = remember { java.text.SimpleDateFormat("dd MMM yyyy, h:mm a", java.util.Locale.getDefault()) }
+    val distribution = remember(surveys) {
+        com.example.data.APP_SURVEY_OPTIONS.associateWith { opt ->
+            surveys.count { it.rating == opt }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("admin_surveys_section"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "survey_summary_card") {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "User Feedback Surveys (${surveys.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = "${surveys.count { !it.reviewed }} new • ${surveys.count { it.reviewed }} reviewed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (surveys.isNotEmpty()) {
+                        HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 4.dp))
+                        distribution.forEach { (label, count) ->
+                            val ratio = if (surveys.isEmpty()) 0f else count.toFloat() / surveys.size.toFloat()
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(text = label, style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        text = "$count (${(ratio * 100).toInt()}%)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = primary,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(smile.mutedPill),
+                                ) {
+                                    if (ratio > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(ratio.coerceIn(0.02f, 1f))
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(primary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (surveys.isEmpty()) {
+            item(key = "surveys_empty") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.mutedPill.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "No survey responses submitted yet. Once users visit 4+ pages, their feedback will appear here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        } else {
+            items(surveys, key = { it.id }) { s ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.dp, if (s.reviewed) smile.divider else primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.userName.ifBlank { "Member" },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildList {
+                                        if (s.countryCode.isNotBlank()) add(s.countryCode)
+                                        if (s.createdAtMs > 0L) add(fmt.format(java.util.Date(s.createdAtMs)))
+                                    }.joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (s.reviewed) smile.successSoft else smile.blueSoft,
+                            ) {
+                                Text(
+                                    text = s.rating,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (s.reviewed) smile.successIcon else primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+
+                        if (s.note.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = smile.mutedPill.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = s.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = { onToggleReviewed(s.id, !s.reviewed) },
+                            ) {
+                                Text(if (s.reviewed) "Mark Unreviewed" else "Mark Reviewed", fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(
+                                onClick = { onDelete(s.id) },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) {
+                                Text("Delete", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

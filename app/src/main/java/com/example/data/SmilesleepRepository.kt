@@ -818,5 +818,27 @@ class SmilesleepRepository(
     suspend fun adminSearchAllMessages(query: String) = cloudArena.adminSearchAllMessages(query)
     suspend fun adminDeleteAnyMessage(chatId: String, messageId: String) =
         cloudArena.adminDeleteAnyMessage(chatId, messageId)
+
+    // --- Auto-Responder, Home Server & User Feedback Surveys ---
+    suspend fun updateMyAutoResponder(enabled: Boolean, message: String, imageUrl: String) =
+        cloudArena.updateMyAutoResponder(enabled, message, imageUrl)
+
+    suspend fun updateMyHomeServer(countryCode: String, joinedAtMs: Long) =
+        cloudArena.updateMyHomeServer(countryCode, joinedAtMs)
+
+    suspend fun submitUserSurvey(
+        userName: String,
+        userEmail: String,
+        countryCode: String,
+        rating: String,
+        note: String,
+        triggerContext: String,
+    ) = cloudArena.submitUserSurvey(userName, userEmail, countryCode, rating, note, triggerContext)
+
+    fun observeUserSurveys() = cloudArena.observeUserSurveys()
+    suspend fun markSurveyReviewed(surveyId: String, reviewed: Boolean) =
+        cloudArena.markSurveyReviewed(surveyId, reviewed)
+    suspend fun deleteUserSurvey(surveyId: String) =
+        cloudArena.deleteUserSurvey(surveyId)
 }
 

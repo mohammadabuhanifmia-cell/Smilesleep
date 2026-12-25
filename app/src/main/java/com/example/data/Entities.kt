@@ -525,6 +525,8 @@ data class ArenaDirectoryMember(
     val handle: String,
     val displayName: String,
     val countryCode: String = "",
+    val homeServerCode: String = "",
+    val homeServerJoinedAtMs: Long = 0L,
     val bio: String = "",
     val avatarBase64: String? = null,
     val isPro: Boolean = false,
@@ -784,6 +786,11 @@ data class ArenaUserProfile(
     val statusEmoji: String = "",
     val statusExpiresAtMs: Long = 0L,
     val statusVisibility: String = "everyone",
+    val autoReplyEnabled: Boolean = false,
+    val autoReplyText: String = "",
+    val autoReplyImageUrl: String = "",
+    val homeServerCode: String = "",
+    val homeServerJoinedAtMs: Long = 0L,
     val pureSleepMinutes: Int = 0,
     val dreamCoins: Int = 0,
     val bestNightMinutes: Int = 0,
@@ -1159,5 +1166,92 @@ data class AdminMessageSearchHit(
     val isEvent: Boolean,
     val message: ArenaMessage,
 )
+
+data class SleepTemplate(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val sleepType: String = "MAIN", // MAIN or NAP
+    val targetMinutes: Int = 480,
+    val alarmId: Long = 0L,
+    val alarmLabel: String = "",
+    val wakeNote: String = "",
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+object SleepTemplateCodec {
+    fun parse(json: String): List<SleepTemplate> {
+        if (json.isBlank() || json == "[]") return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name").trim()
+                    if (name.isBlank()) continue
+                    add(
+                        SleepTemplate(
+                            id = o.optString("id").ifBlank { "tpl_${i}_${name.hashCode()}" },
+                            name = name,
+                            description = o.optString("description").trim(),
+                            sleepType = if (o.optString("sleepType") == "NAP") "NAP" else "MAIN",
+                            targetMinutes = o.optInt("targetMinutes", 480).coerceIn(10, 960),
+                            alarmId = o.optLong("alarmId", 0L).coerceAtLeast(0L),
+                            alarmLabel = o.optString("alarmLabel").trim(),
+                            wakeNote = o.optString("wakeNote").trim(),
+                            createdAtMs = o.optLong("createdAtMs", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encode(items: List<SleepTemplate>): String {
+        val arr = org.json.JSONArray()
+        items.take(20).forEach { t ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("id", t.id)
+                    put("name", t.name.take(60))
+                    put("description", t.description.take(180))
+                    put("sleepType", if (t.sleepType == "NAP") "NAP" else "MAIN")
+                    put("targetMinutes", t.targetMinutes.coerceIn(10, 960))
+                    put("alarmId", t.alarmId)
+                    put("alarmLabel", t.alarmLabel.take(80))
+                    put("wakeNote", t.wakeNote.take(300))
+                    put("createdAtMs", t.createdAtMs)
+                },
+            )
+        }
+        return arr.toString()
+    }
+}
+
+val APP_SURVEY_OPTIONS: List<String> = listOf(
+    "Extremely well",
+    "Very well",
+    "Somewhat well",
+    "Slightly well",
+    "Not at all well",
+    "Haven't seen enough to say",
+)
+
+data class UserSurveySubmission(
+    val id: String,
+    val userId: String,
+    val userName: String,
+    val userEmail: String = "",
+    val countryCode: String = "",
+    val rating: String,
+    val note: String = "",
+    val triggerContext: String = "",
+    val reviewed: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+const val HOME_SERVER_SWITCH_COOLDOWN_MS = 5L * 24L * 60L * 60L * 1000L
+const val AUTO_REPLY_COOLDOWN_MS = 4L * 60L * 60L * 1000L
+
 
 

@@ -200,7 +200,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .widthIn(max = 600.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 Row(
@@ -245,13 +245,15 @@ fun SettingsScreen(
                     onToggle = { expandedGroup = if (expandedGroup == "account") null else "account" },
                     testTag = "settings_accordion_account",
                 )
-            }
-            item {
                 AnimatedVisibility(
                     visible = expandedGroup == "account",
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                     SettingsSectionCard(title = "Account") {
                     if (!isSignedIn) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -419,16 +421,7 @@ fun SettingsScreen(
                         }
                     }
                     }
-                }
-            }
-
-            // Personal Details & Pre-Sleep Routine Checklist
-            item {
-                AnimatedVisibility(
-                    visible = expandedGroup == "account",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
+                    // Personal Details & Pre-Sleep Routine Checklist
                     SettingsSectionCard(title = "Personal Details & Pre-Sleep Routine") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -488,6 +481,7 @@ fun SettingsScreen(
                         }
                     }
                     }
+                    }
                 }
             }
 
@@ -504,14 +498,12 @@ fun SettingsScreen(
                     onToggle = { expandedGroup = if (expandedGroup == "subscription") null else "subscription" },
                     testTag = "settings_accordion_subscription",
                 )
-            }
-            item {
-                val isPro = isSignedIn && entitlement.isProActive()
                 AnimatedVisibility(
                     visible = expandedGroup == "subscription",
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
+                    Box(modifier = Modifier.padding(top = 10.dp)) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isPro) smile.blueSoft else smile.cardSurface,
@@ -643,13 +635,18 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
                 }
             }
 
             // 3. Appearance & Home Screen Accordion
             item {
+                val isPro = entitlement.isProActive()
+                val activePalette = remember(preferences.proPaletteId) {
+                    AppColorPalette.byId(preferences.proPaletteId)
+                }
                 val modeName = if (preferences.themeMode == ThemeMode.LIGHT) "Day Light" else "Dim Night"
-                val paletteName = AppColorPalette.byId(preferences.proPaletteId).title
+                val paletteName = activePalette.title
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.Palette,
                     iconTint = MaterialTheme.colorScheme.primary,
@@ -660,17 +657,15 @@ fun SettingsScreen(
                     onToggle = { expandedGroup = if (expandedGroup == "appearance") null else "appearance" },
                     testTag = "settings_accordion_appearance",
                 )
-            }
-            item {
-                val isPro = entitlement.isProActive()
-                val activePalette = remember(preferences.proPaletteId) {
-                    AppColorPalette.byId(preferences.proPaletteId)
-                }
                 AnimatedVisibility(
                     visible = expandedGroup == "appearance",
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                     SettingsSectionCard(title = "Appearance") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -885,17 +880,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                }
-            }
-
-            // Pro Home Screen Widgets (Prayer & Adhan + Quick Sleep & Alarm)
-            item {
-                val isPro = entitlement.isProActive()
-                AnimatedVisibility(
-                    visible = expandedGroup == "appearance",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
+                    // Pro Home Screen Widgets (Prayer & Adhan + Quick Sleep & Alarm)
                     SettingsSectionCard(title = "Home Screen Widgets") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1000,6 +985,7 @@ fun SettingsScreen(
                         testTag = "pin_sleep_widget_button",
                     )
                 }
+                    }
                 }
             }
 
@@ -1018,13 +1004,15 @@ fun SettingsScreen(
                     onToggle = { expandedGroup = if (expandedGroup == "reminders") null else "reminders" },
                     testTag = "settings_accordion_reminders",
                 )
-            }
-            item {
                 AnimatedVisibility(
                     visible = expandedGroup == "reminders",
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                     SettingsSectionCard(title = "Daily Sleep & Fajr Reminders") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1118,7 +1106,59 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("settings_fajr_switch"),
                         )
                     }
-                }
+                    }
+                    // Sleep Timer & Playback Defaults
+                    SettingsSectionCard(title = "Sleep Timer & Audio Defaults") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Default timer length", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(15, 30, 45, 60, 90).forEach { min ->
+                                FilterChip(
+                                    selected = preferences.defaultTimerMinutes == min,
+                                    onClick = { onSetDefaultTimerMinutes(min) },
+                                    label = {
+                                        Text(
+                                            text = "${min}m",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Fade-out duration: ${preferences.defaultFadeOutSeconds}s",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Slider(
+                            value = preferences.defaultFadeOutSeconds.toFloat(),
+                            onValueChange = { onSetDefaultFadeOutSeconds(it.toInt()) },
+                            valueRange = 10f..180f,
+                        )
+                        HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Pause on calls", style = MaterialTheme.typography.titleSmall)
+                                Text("Automatically respect Android audio focus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = preferences.pauseOnCall, onCheckedChange = onSetPauseOnCall)
+                        }
+                    }
+                    }
                 }
             }
 
@@ -1140,13 +1180,15 @@ fun SettingsScreen(
                     onToggle = { expandedGroup = if (expandedGroup == "permissions") null else "permissions" },
                     testTag = "settings_accordion_permissions",
                 )
-            }
-            item {
                 AnimatedVisibility(
                     visible = expandedGroup == "permissions",
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                     SettingsSectionCard(title = "Permissions & Background Reliability") {
                     PermissionRow(
                         icon = Icons.Rounded.Notifications,
@@ -1180,76 +1222,7 @@ fun SettingsScreen(
                         onEnable = onRequestBattery,
                     )
                 }
-                }
-            }
-
-            // Sleep Timer & Playback Defaults
-            item {
-                AnimatedVisibility(
-                    visible = expandedGroup == "reminders",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    SettingsSectionCard(title = "Sleep Timer & Audio Defaults") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Default timer length", style = MaterialTheme.typography.titleSmall)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(15, 30, 45, 60, 90).forEach { min ->
-                            FilterChip(
-                                selected = preferences.defaultTimerMinutes == min,
-                                onClick = { onSetDefaultTimerMinutes(min) },
-                                label = {
-                                    Text(
-                                        text = "${min}m",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Fade-out duration: ${preferences.defaultFadeOutSeconds}s",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Slider(
-                        value = preferences.defaultFadeOutSeconds.toFloat(),
-                        onValueChange = { onSetDefaultFadeOutSeconds(it.toInt()) },
-                        valueRange = 10f..180f,
-                    )
-                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pause on calls", style = MaterialTheme.typography.titleSmall)
-                            Text("Automatically respect Android audio focus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = preferences.pauseOnCall, onCheckedChange = onSetPauseOnCall)
-                    }
-                }
-                }
-            }
-
-            // Downloads Storage Manager
-            item {
-                AnimatedVisibility(
-                    visible = expandedGroup == "permissions",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
+                    // Downloads Storage Manager
                     SettingsSectionCard(title = "Offline Downloads Storage") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1277,6 +1250,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+                    }
                 }
             }
 
@@ -1619,7 +1593,7 @@ private fun SettingsAccordionHeader(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(

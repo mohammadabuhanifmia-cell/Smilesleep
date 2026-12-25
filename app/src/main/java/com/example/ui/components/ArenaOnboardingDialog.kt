@@ -4,6 +4,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +35,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
@@ -43,6 +51,7 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,6 +112,15 @@ fun ArenaProfileSetupDialog(
     avgSleepMinutes: Int = 0,
     followersCount: Int = 0,
     followingCount: Int = 0,
+    autoReplyEnabled: Boolean = false,
+    autoReplyText: String = "",
+    autoReplyImageUrl: String = "",
+    onSaveAutoResponder: (
+        enabled: Boolean,
+        message: String,
+        imageUrl: String,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit = { _, _, _, done -> done(true, "Saved") },
     onOpenSubscription: () -> Unit,
     onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
     onSaveProfile: (
@@ -166,6 +184,21 @@ fun ArenaProfileSetupDialog(
     var showStudioFullscreen by remember { mutableStateOf(false) }
     var showStatusEditor by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+
+    var expandedSection by remember(isMandatoryFirstSetup) {
+        mutableStateOf(if (isMandatoryFirstSetup) "identity" else "")
+    }
+    var arEnabled by remember(autoReplyEnabled, existingProfile) {
+        mutableStateOf(autoReplyEnabled || existingProfile?.autoReplyEnabled == true)
+    }
+    var arMessage by remember(autoReplyText, existingProfile) {
+        mutableStateOf(autoReplyText.ifBlank { existingProfile?.autoReplyText.orEmpty() })
+    }
+    var arImageUrl by remember(autoReplyImageUrl, existingProfile) {
+        mutableStateOf(autoReplyImageUrl.ifBlank { existingProfile?.autoReplyImageUrl.orEmpty() })
+    }
+    var arFeedback by remember { mutableStateOf<String?>(null) }
+    var arFeedbackOk by remember { mutableStateOf(true) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
@@ -338,311 +371,387 @@ fun ArenaProfileSetupDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it.take(60) },
-                    label = { Text("Display Name *") },
-                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("arena_setup_name"),
-                )
+                // 1. Identity & Contact Accordion
+                ProfileAccordionCard(
+                    icon = Icons.Rounded.Person,
+                    title = "Identity & Contact",
+                    subtitle = "@${normalizeArenaHandle(handle).ifBlank { "username" }} • ${phoneNumber.ifBlank { "Add phone & birthday" }}",
+                    expanded = expandedSection == "identity",
+                    onToggle = { expandedSection = if (expandedSection == "identity") "" else "identity" },
+                    testTag = "arena_accordion_identity",
+                ) {
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it.take(60) },
+                        label = { Text("Display Name *") },
+                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_name"),
+                    )
 
-                OutlinedTextField(
-                    value = handle,
-                    onValueChange = { handle = normalizeArenaHandle(it) },
-                    label = { Text("@Username *") },
-                    placeholder = { Text("e.g. hanif_sleep") },
-                    leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
-                    trailingIcon = {
-                        if (handle.isNotBlank()) {
-                            val ctx = LocalContext.current
-                            IconButton(
-                                onClick = {
-                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Username", "@$handle"))
-                                    android.widget.Toast.makeText(ctx, "Copied @$handle", android.widget.Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.testTag("arena_copy_my_handle_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy username",
-                                    tint = primary,
-                                    modifier = Modifier.size(18.dp),
+                    OutlinedTextField(
+                        value = handle,
+                        onValueChange = { handle = normalizeArenaHandle(it) },
+                        label = { Text("@Username *") },
+                        placeholder = { Text("e.g. hanif_sleep") },
+                        leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
+                        trailingIcon = {
+                            if (handle.isNotBlank()) {
+                                val ctx = LocalContext.current
+                                IconButton(
+                                    onClick = {
+                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Username", "@$handle"))
+                                        android.widget.Toast.makeText(ctx, "Copied @$handle", android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("arena_copy_my_handle_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy username",
+                                        tint = primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        },
+                        supportingText = { Text("Unique 3–24 lowercase letters, numbers, or _") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_handle"),
+                    )
+
+                    OutlinedTextField(
+                        value = phoneNumber,
+                        onValueChange = { phoneNumber = it.take(22) },
+                        label = { Text("Phone Number *") },
+                        placeholder = { Text("+880 1338-602917") },
+                        leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                        supportingText = { Text("Friends can add you privately by this number") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_phone"),
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.mutedPill,
+                        border = BorderStroke(1.dp, smile.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showDatePicker = true }
+                            .testTag("arena_setup_date_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = "Select date",
+                                tint = primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Date / Birthday *",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = birthDate.ifBlank { "Tap to pick date" },
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (birthDate.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                                    ),
+                                    color = if (birthDate.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
-                    },
-                    supportingText = { Text("Unique 3–24 lowercase letters, numbers, or _") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("arena_setup_handle"),
-                )
-
-                OutlinedTextField(
-                    value = phoneNumber,
-                    onValueChange = { phoneNumber = it.take(22) },
-                    label = { Text("Phone Number *") },
-                    placeholder = { Text("+880 1338-602917") },
-                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
-                    supportingText = { Text("Friends can add you privately by this number") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("arena_setup_phone"),
-                )
-
-                // Date Picker Row
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = smile.mutedPill,
-                    border = BorderStroke(1.dp, smile.divider),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { showDatePicker = true }
-                        .testTag("arena_setup_date_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CalendarMonth,
-                            contentDescription = "Select date",
-                            tint = primary,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Date / Birthday 📅 *",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = birthDate.ifBlank { "Tap to pick date" },
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (birthDate.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
-                                ),
-                                color = if (birthDate.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
                     }
+
+                    OutlinedTextField(
+                        value = bio,
+                        onValueChange = { bio = it.take(180) },
+                        label = { Text("Calm Status / Bio (optional)") },
+                        placeholder = { Text("Peaceful sleeper • Ready for challenges") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
-                OutlinedTextField(
-                    value = bio,
-                    onValueChange = { bio = it.take(180) },
-                    label = { Text("Calm Status / Bio (optional)") },
-                    placeholder = { Text("Peaceful sleeper • Ready for challenges") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                // Full-screen Marketplace Profile Studio Launcher
+                // 2. Profile Studio & Cosmetics Accordion
                 val equippedCount = listOfNotNull(
                     nameplateId?.takeIf { it.isNotBlank() },
                     profileDesignId?.takeIf { it.isNotBlank() },
                     avatarDecorationId?.takeIf { it.isNotBlank() },
                     profileEffectId?.takeIf { it.isNotBlank() },
                 ).size
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = smile.blueSoft.copy(alpha = 0.65f),
-                    border = BorderStroke(1.2.dp, primary.copy(alpha = 0.30f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { showStudioFullscreen = true }
-                        .testTag("arena_open_studio_card"),
+                ProfileAccordionCard(
+                    icon = Icons.Rounded.Storefront,
+                    title = "Profile Studio & Cosmetics",
+                    subtitle = if (equippedCount > 0) "$equippedCount cosmetic${if (equippedCount == 1) "" else "s"} equipped" else "Decorations, nameplates & effects",
+                    expanded = expandedSection == "studio",
+                    onToggle = { expandedSection = if (expandedSection == "studio") "" else "studio" },
+                    testTag = "arena_accordion_studio",
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = smile.blueSoft.copy(alpha = 0.65f),
+                        border = BorderStroke(1.2.dp, primary.copy(alpha = 0.30f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showStudioFullscreen = true }
+                            .testTag("arena_open_studio_card"),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(primary),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Storefront,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(primary),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = "Profile Studio",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                Icon(
+                                    imageVector = Icons.Rounded.Storefront,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                if (isProActive) ArenaProBadgePill(compact = true)
                             }
-                            Text(
-                                text = if (equippedCount > 0) {
-                                    "$equippedCount cosmetic${if (equippedCount == 1) "" else "s"} equipped • Tap to browse shop"
-                                } else {
-                                    "Browse animated decorations, nameplates & effects"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "Open Profile Studio",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    )
+                                    if (isProActive) ArenaProBadgePill(compact = true)
+                                }
+                                Text(
+                                    text = "Browse animated decorations, nameplates & effects",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Open Profile Studio",
+                                tint = primary,
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open Profile Studio",
-                            tint = primary,
-                        )
                     }
                 }
 
-                // XP, Level, Streak & Recent XP Activity History
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = smile.mutedPill.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, smile.divider),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                // 3. Auto-Responder Accordion (4-hour per-sender cooldown)
+                if (existingProfile != null) {
+                    ProfileAccordionCard(
+                        icon = Icons.Rounded.AutoMode,
+                        title = "Auto-Responder",
+                        subtitle = if (arEnabled) "Active • Replies once every 4 hours per sender" else "Off • Auto-reply when away or sleeping",
+                        expanded = expandedSection == "auto_reply",
+                        onToggle = { expandedSection = if (expandedSection == "auto_reply") "" else "auto_reply" },
+                        testTag = "arena_accordion_auto_reply",
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = null,
-                                tint = smile.amberIcon,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "Sleep XP & Activity",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProfileStatPill(
-                                label = "Level",
-                                value = "Lv. $userLevel",
-                                bg = smile.blueSoft,
-                                fg = primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ProfileStatPill(
-                                label = "Total XP",
-                                value = "$userXp",
-                                bg = smile.amberSoft,
-                                fg = smile.amberIcon,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ProfileStatPill(
-                                label = "Streak",
-                                value = "${userStreakDays}d",
-                                bg = smile.successSoft,
-                                fg = smile.successIcon,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProfileStatPill(
-                                label = "Today Sleep",
-                                value = if (todaySleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
-                                bg = smile.blueSoft,
-                                fg = primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ProfileStatPill(
-                                label = "Avg / Day",
-                                value = if (avgSleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
-                                bg = smile.blueSoft,
-                                fg = primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (xpHistory.isNotEmpty()) {
-                            var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
-                            val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)
-                            HorizontalDivider(color = smile.divider)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Recent XP Earned (${xpHistory.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    text = "Enable Auto-Reply",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "Sends once per person every 4 hours when they message you in DM.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (xpHistory.size > 5) {
-                                    TextButton(
-                                        onClick = { showAllXp = !showAllXp },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = if (showAllXp) "Show less" else "Show all (${xpHistory.size})",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
                             }
-                            val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
-                            displayedXp.forEach { entry ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.sourceTitle,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "${entry.category} • ${fmt.format(Date(entry.timestampMs))}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    Surface(shape = RoundedCornerShape(50), color = smile.successSoft) {
-                                        Text(
-                                            text = "+${entry.xpDelta} XP",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = smile.successIcon,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = "Complete sleep sessions, nightly reads, or Arena events to build your XP history.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = arEnabled,
+                                onCheckedChange = { arEnabled = it },
+                                modifier = Modifier.testTag("arena_auto_reply_switch"),
                             )
                         }
+
+                        OutlinedTextField(
+                            value = arMessage,
+                            onValueChange = { arMessage = it.take(500) },
+                            label = { Text("Auto-Reply Message") },
+                            placeholder = { Text("I'm resting right now — I'll reply when I wake up!") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_message"),
+                        )
+
+                        OutlinedTextField(
+                            value = arImageUrl,
+                            onValueChange = { arImageUrl = it.take(500) },
+                            label = { Text("Optional Image URL (https://)") },
+                            placeholder = { Text("https://example.com/away-banner.jpg") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_image_url"),
+                        )
+
+                        if (!arFeedback.isNullOrBlank()) {
+                            Text(
+                                text = arFeedback!!,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (arFeedbackOk) smile.successIcon else smile.coralIcon,
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                arFeedback = null
+                                onSaveAutoResponder(arEnabled, arMessage, arImageUrl) { ok, msg ->
+                                    arFeedbackOk = ok
+                                    arFeedback = msg
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("arena_save_auto_reply_button"),
+                        ) {
+                            Text("Save Auto-Responder", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                // 4. Sleep XP & Activity Accordion
+                ProfileAccordionCard(
+                    icon = Icons.Rounded.EmojiEvents,
+                    title = "Sleep XP & Activity",
+                    subtitle = "Lv. $userLevel • $userXp XP • ${userStreakDays}d streak",
+                    expanded = expandedSection == "xp",
+                    onToggle = { expandedSection = if (expandedSection == "xp") "" else "xp" },
+                    testTag = "arena_accordion_xp",
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ProfileStatPill(
+                            label = "Level",
+                            value = "Lv. $userLevel",
+                            bg = smile.blueSoft,
+                            fg = primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ProfileStatPill(
+                            label = "Total XP",
+                            value = "$userXp",
+                            bg = smile.amberSoft,
+                            fg = smile.amberIcon,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ProfileStatPill(
+                            label = "Streak",
+                            value = "${userStreakDays}d",
+                            bg = smile.successSoft,
+                            fg = smile.successIcon,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ProfileStatPill(
+                            label = "Today Sleep",
+                            value = if (todaySleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
+                            bg = smile.blueSoft,
+                            fg = primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ProfileStatPill(
+                            label = "Avg / Day",
+                            value = if (avgSleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
+                            bg = smile.blueSoft,
+                            fg = primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (xpHistory.isNotEmpty()) {
+                        var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
+                        val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)
+                        HorizontalDivider(color = smile.divider)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Recent XP Earned (${xpHistory.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (xpHistory.size > 5) {
+                                TextButton(
+                                    onClick = { showAllXp = !showAllXp },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = if (showAllXp) "Show less" else "Show all (${xpHistory.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                        val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
+                        displayedXp.forEach { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.sourceTitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${entry.category} • ${fmt.format(Date(entry.timestampMs))}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(50), color = smile.successSoft) {
+                                    Text(
+                                        text = "+${entry.xpDelta} XP",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = smile.successIcon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Complete sleep sessions, nightly reads, or Arena events to build your XP history.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 
@@ -792,6 +901,87 @@ fun ArenaProfileSetupDialog(
             },
             onDismiss = { showStudioFullscreen = false },
         )
+    }
+}
+
+@Composable
+private fun ProfileAccordionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = smile.mutedPill.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, if (expanded) primary.copy(alpha = 0.35f) else smile.divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag(testTag),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (expanded) primary else smile.blueSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (expanded) Color.White else primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content,
+                )
+            }
+        }
     }
 }
 

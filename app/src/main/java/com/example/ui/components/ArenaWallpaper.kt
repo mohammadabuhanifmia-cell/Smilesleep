@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Check
@@ -333,6 +334,7 @@ fun ArenaMessageActionSheet(
     isOwnMessage: Boolean,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
+    onForward: (() -> Unit)? = null,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
     onDeleteForMe: () -> Unit,
@@ -391,6 +393,14 @@ fun ArenaMessageActionSheet(
                     tint = MaterialTheme.colorScheme.primary,
                     onClick = { onReply(); onDismiss() },
                 )
+                if (onForward != null) {
+                    ActionSheetRow(
+                        icon = Icons.AutoMirrored.Rounded.Forward,
+                        label = "Forward",
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = { onForward(); onDismiss() },
+                    )
+                }
                 if (onDownloadMedia != null &&
                     (message.messageType == "IMAGE" || message.messageType == "FILE") &&
                     (!message.mediaBase64.isNullOrBlank() || !message.mediaUrl.isNullOrBlank())
@@ -410,10 +420,10 @@ fun ArenaMessageActionSheet(
                         onClick = { onCopy(); onDismiss() },
                     )
                 }
-                if (isOwnMessage && message.messageType == "TEXT") {
+                if (isOwnMessage && (message.messageType == "TEXT" || message.messageType == "IMAGE")) {
                     ActionSheetRow(
                         icon = Icons.Rounded.Edit,
-                        label = "Edit message",
+                        label = if (message.messageType == "IMAGE") "Edit caption" else "Edit message",
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = { onEdit(); onDismiss() },
                     )

@@ -25,6 +25,7 @@ import com.example.data.DreamQuizSet
 import com.example.data.FriendMemoryDuel
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
+import com.example.data.UserSurveySubmission
 import com.example.data.dmChatIdFor
 import com.example.data.eventChatIdFor
 import com.example.data.isEventChatId
@@ -77,6 +78,11 @@ data class ArenaProfileDoc(
     val avatarDecorationUrl: String? = null,
     val profileEffectId: String? = null,
     val profileEffectUrl: String? = null,
+    val autoReplyEnabled: Boolean = false,
+    val autoReplyText: String = "",
+    val autoReplyImageUrl: String = "",
+    val homeServerCode: String = "",
+    val homeServerJoinedAtMs: Long = 0L,
     val pureSleepMinutes: Int = 0,
     val dreamCoins: Int = 0,
     val bestNightMinutes: Int = 0,
@@ -112,6 +118,11 @@ data class ArenaProfileDoc(
         avatarDecorationUrl = avatarDecorationUrl?.takeIf { it.startsWith("https://") },
         profileEffectId = profileEffectId,
         profileEffectUrl = profileEffectUrl?.takeIf { it.startsWith("https://") },
+        autoReplyEnabled = autoReplyEnabled,
+        autoReplyText = autoReplyText,
+        autoReplyImageUrl = autoReplyImageUrl,
+        homeServerCode = homeServerCode,
+        homeServerJoinedAtMs = homeServerJoinedAtMs,
         pureSleepMinutes = pureSleepMinutes.coerceAtLeast(0),
         dreamCoins = dreamCoins.coerceAtLeast(0),
         bestNightMinutes = bestNightMinutes.coerceAtLeast(0),
@@ -354,6 +365,7 @@ class FirestoreArenaRepository(context: Context) {
         const val COLLECTION_ADMIN_CONFIG = "admin_config"
         const val DOC_SECURITY = "security"
         const val COLLECTION_WALLPAPERS = "arena_wallpapers"
+        const val COLLECTION_SURVEYS = "user_surveys"
     }
 
     private fun DocumentSnapshot.boolAny(vararg keys: String): Boolean {
@@ -422,6 +434,11 @@ class FirestoreArenaRepository(context: Context) {
             statusEmoji = getString("statusEmoji").orEmpty(),
             statusExpiresAtMs = getLong("statusExpiresAtMs") ?: 0L,
             statusVisibility = getString("statusVisibility")?.takeIf { it in listOf("everyone", "contacts") } ?: "everyone",
+            autoReplyEnabled = getBoolean("autoReplyEnabled") == true,
+            autoReplyText = getString("autoReplyText").orEmpty(),
+            autoReplyImageUrl = getString("autoReplyImageUrl")?.takeIf { it.startsWith("https://") }.orEmpty(),
+            homeServerCode = getString("homeServerCode").orEmpty().uppercase(),
+            homeServerJoinedAtMs = getLong("homeServerJoinedAtMs") ?: 0L,
             pureSleepMinutes = (getLong("pureSleepMinutes") ?: 0L).toInt().coerceAtLeast(0),
             dreamCoins = (getLong("dreamCoins") ?: 0L).toInt().coerceAtLeast(0),
             bestNightMinutes = (getLong("bestNightMinutes") ?: 0L).toInt().coerceAtLeast(0),
@@ -566,6 +583,8 @@ class FirestoreArenaRepository(context: Context) {
             handle = handleVal,
             displayName = displayVal,
             countryCode = getString("countryCode").orEmpty(),
+            homeServerCode = getString("homeServerCode").orEmpty().uppercase(),
+            homeServerJoinedAtMs = getLong("homeServerJoinedAtMs") ?: 0L,
             bio = getString("bio").orEmpty(),
             avatarBase64 = getString("avatarBase64"),
             isPro = boolAny("isPro", "pro"),
@@ -694,6 +713,12 @@ class FirestoreArenaRepository(context: Context) {
         payload["guardianLevel"] = profile.guardianLevel.coerceIn(1, 100)
         payload["todaySleepMinutes"] = profile.todaySleepMinutes.coerceIn(0, 1440)
         payload["avgSleepMinutes"] = profile.avgSleepMinutes.coerceIn(0, 1440)
+        if (profile.homeServerCode.isNotBlank()) {
+            payload["homeServerCode"] = profile.homeServerCode.trim().uppercase().take(8)
+        }
+        if (profile.homeServerJoinedAtMs > 0L) {
+            payload["homeServerJoinedAtMs"] = profile.homeServerJoinedAtMs
+        }
 
         db.collection(COLLECTION_DIRECTORY).document(uid).set(payload).await()
         Result.success(Unit)
@@ -880,6 +905,11 @@ class FirestoreArenaRepository(context: Context) {
         val existingUpgrades = existingSnap.intMap("dreamGameUpgrades")
         val existingTodaySleep = (existingSnap.getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
         val existingAvgSleep = (existingSnap.getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
+        val existingAutoReplyEnabled = existingSnap.getBoolean("autoReplyEnabled") == true
+        val existingAutoReplyText = existingSnap.getString("autoReplyText").orEmpty()
+        val existingAutoReplyImageUrl = existingSnap.getString("autoReplyImageUrl")?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }.orEmpty()
+        val existingHomeServerCode = existingSnap.getString("homeServerCode").orEmpty().uppercase().take(8)
+        val existingHomeServerJoinedAtMs = (existingSnap.getLong("homeServerJoinedAtMs") ?: 0L).coerceAtLeast(0L)
 
         val oldHandleRef = oldHandle?.takeIf { it.isNotBlank() && it != cleanHandle }?.let {
             val r = db.collection(COLLECTION_HANDLES).document(it)
@@ -938,6 +968,11 @@ class FirestoreArenaRepository(context: Context) {
             "dreamGameUpgrades" to existingUpgrades,
             "todaySleepMinutes" to existingTodaySleep,
             "avgSleepMinutes" to existingAvgSleep,
+            "autoReplyEnabled" to existingAutoReplyEnabled,
+            "autoReplyText" to existingAutoReplyText.take(500),
+            "autoReplyImageUrl" to existingAutoReplyImageUrl,
+            "homeServerCode" to existingHomeServerCode,
+            "homeServerJoinedAtMs" to existingHomeServerJoinedAtMs,
             "lastSeenMs" to nowMs,
             "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -968,6 +1003,8 @@ class FirestoreArenaRepository(context: Context) {
             "guardianLevel" to existingGuardianLevel,
             "todaySleepMinutes" to existingTodaySleep,
             "avgSleepMinutes" to existingAvgSleep,
+            "homeServerCode" to existingHomeServerCode,
+            "homeServerJoinedAtMs" to existingHomeServerJoinedAtMs,
             "lastSeenMs" to nowMs,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -1020,6 +1057,11 @@ class FirestoreArenaRepository(context: Context) {
                 dreamGameUpgrades = existingUpgrades,
                 todaySleepMinutes = existingTodaySleep,
                 avgSleepMinutes = existingAvgSleep,
+                autoReplyEnabled = existingAutoReplyEnabled,
+                autoReplyText = existingAutoReplyText,
+                autoReplyImageUrl = existingAutoReplyImageUrl,
+                homeServerCode = existingHomeServerCode,
+                homeServerJoinedAtMs = existingHomeServerJoinedAtMs,
                 lastSeenMs = nowMs,
                 createdAt = existingCreatedAt?.toDate()?.time ?: nowMs,
                 updatedAt = nowMs,
@@ -1107,17 +1149,24 @@ class FirestoreArenaRepository(context: Context) {
     ): Result<Unit> = try {
         val uid = requireUid()
         val cleanNick = nickname.trim().take(60)
+        val safeHandle = targetProfile.handle.lowercase()
+            .replace(Regex("[^a-z0-9_]"), "_")
+            .trim('_')
+            .take(24)
+            .let { if (it.length < 3) (it + "___").take(3) else it }
+        val cleanPhone = targetProfile.phoneNumber.trim().take(24)
+            .let { if (it.length in 6..24) it else "" }
         val payload = mutableMapOf<String, Any>(
-            "handle" to targetProfile.handle,
-            "displayName" to targetProfile.displayName.take(60).ifBlank { "@${targetProfile.handle}" },
-            "phoneNumber" to targetProfile.phoneNumber.take(24),
+            "handle" to safeHandle,
+            "displayName" to targetProfile.displayName.trim().take(60).ifBlank { "@$safeHandle" },
+            "phoneNumber" to cleanPhone,
             "nickname" to cleanNick,
             "isPro" to targetProfile.isPro,
             "proRingStyle" to ArenaProRingStyle.byId(targetProfile.proRingStyle).id,
             "proAnimStyle" to ArenaProAnimStyle.byId(targetProfile.proAnimStyle).id,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        targetProfile.avatarBase64?.takeIf { it.length <= 235_000 }?.let {
+        targetProfile.avatarBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }?.let {
             payload["avatarBase64"] = it
         }
         targetProfile.avatarDecorationUrl?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }?.let {
@@ -1775,10 +1824,17 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Failed to mark chat read."))
     }
 
-    suspend fun editOwnMessage(chatId: String, messageId: String, newText: String): Result<Unit> = try {
+    suspend fun editOwnMessage(
+        chatId: String,
+        messageId: String,
+        newText: String,
+        allowEmpty: Boolean = false,
+    ): Result<Unit> = try {
         requireUid()
         val clean = newText.trim().take(2000)
-        require(clean.isNotEmpty()) { "Edited message cannot be empty." }
+        if (!allowEmpty) {
+            require(clean.isNotEmpty()) { "Edited message cannot be empty." }
+        }
         db.collection(COLLECTION_CHATS)
             .document(chatId)
             .collection(SUBCOLLECTION_MESSAGES)
@@ -2924,5 +2980,148 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not delete message."))
+    }
+
+    suspend fun updateMyAutoResponder(
+        enabled: Boolean,
+        message: String,
+        imageUrl: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val cleanImg = imageUrl.trim().let {
+            if (it.isBlank()) "" else if (FirestoreExploreRepository.isValidHttpsUrl(it)) it else throw IllegalArgumentException("Auto-reply image URL must start with https://")
+        }
+        db.collection(COLLECTION_PROFILES).document(uid).update(
+            mapOf(
+                "autoReplyEnabled" to enabled,
+                "autoReplyText" to message.trim().take(500),
+                "autoReplyImageUrl" to cleanImg,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not save auto-responder settings."))
+    }
+
+    suspend fun updateMyHomeServer(
+        countryCode: String,
+        joinedAtMs: Long,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val code = normalizeLoungeCountryCode(countryCode).uppercase().take(8)
+        val batch = db.batch()
+        val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
+        val profileSnap = profileRef.get().await()
+        if (profileSnap.exists()) {
+            batch.update(
+                profileRef,
+                mapOf(
+                    "homeServerCode" to code,
+                    "homeServerJoinedAtMs" to joinedAtMs,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        val dirRef = db.collection(COLLECTION_DIRECTORY).document(uid)
+        val dirSnap = dirRef.get().await()
+        if (dirSnap.exists()) {
+            batch.update(
+                dirRef,
+                mapOf(
+                    "homeServerCode" to code,
+                    "homeServerJoinedAtMs" to joinedAtMs,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not update home server."))
+    }
+
+    suspend fun submitUserSurvey(
+        userName: String,
+        userEmail: String,
+        countryCode: String,
+        rating: String,
+        note: String,
+        triggerContext: String,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val id = "srv_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+        val payload = hashMapOf<String, Any>(
+            "userId" to uid,
+            "userName" to userName.trim().take(80).ifBlank { "Sleeper" },
+            "userEmail" to userEmail.trim().take(160),
+            "countryCode" to countryCode.trim().uppercase().take(8),
+            "rating" to rating.trim(),
+            "note" to note.trim().take(600),
+            "triggerContext" to triggerContext.trim().take(120),
+            "reviewed" to false,
+            "createdAtMs" to System.currentTimeMillis(),
+            "createdAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_SURVEYS).document(id).set(payload).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not submit feedback."))
+    }
+
+    fun observeUserSurveys(): Flow<Result<List<UserSurveySubmission>>> =
+        db.collection(COLLECTION_SURVEYS)
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    val rating = doc.getString("rating").orEmpty()
+                    if (rating.isBlank()) return@mapNotNull null
+                    UserSurveySubmission(
+                        id = doc.id,
+                        userId = doc.getString("userId").orEmpty(),
+                        userName = doc.getString("userName").orEmpty().ifBlank { "Sleeper" },
+                        userEmail = doc.getString("userEmail").orEmpty(),
+                        countryCode = doc.getString("countryCode").orEmpty(),
+                        rating = rating,
+                        note = doc.getString("note").orEmpty(),
+                        triggerContext = doc.getString("triggerContext").orEmpty(),
+                        reviewed = doc.getBoolean("reviewed") == true,
+                        createdAtMs = doc.getLong("createdAtMs") ?: 0L,
+                    )
+                }
+                Result.success(list)
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load surveys.")))
+            }
+
+    suspend fun markSurveyReviewed(surveyId: String, reviewed: Boolean): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_SURVEYS).document(surveyId)
+            .update("reviewed", reviewed)
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not update survey status."))
+    }
+
+    suspend fun deleteUserSurvey(surveyId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_SURVEYS).document(surveyId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not delete survey."))
     }
 }

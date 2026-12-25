@@ -102,10 +102,12 @@ import com.example.data.NotificationTarget
 import com.example.data.SleepStory
 import com.example.data.firebase.AuthAttemptResult
 import com.example.data.firebase.GoogleAuthHelper
+import com.example.ui.components.AppSurveySheet
 import com.example.ui.components.AppUpdateFullScreenModal
 import com.example.ui.components.AppUpdateTopBanner
 import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.components.FriendMemoryDuelOverlay
+import com.example.ui.components.HomeServerOnboardingModal
 import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.components.TopFloatingNoticeOverlay
 import com.example.ui.components.WhatsNewUpdatedPill
@@ -413,6 +415,8 @@ private fun SmilesleepMainApp(
     val updateDownloadState by vm.updateDownloadState.collectAsStateWithLifecycle()
     val showAppUpdateModal by vm.showAppUpdateModal.collectAsStateWithLifecycle()
     val whatsNewVersionLabel by vm.whatsNewVersionLabel.collectAsStateWithLifecycle()
+    val userSurveys by vm.userSurveys.collectAsStateWithLifecycle()
+    val showAppSurvey by vm.showAppSurvey.collectAsStateWithLifecycle()
     var canInstallUnknownApps by remember { mutableStateOf(AppUpdateInstaller.canRequestPackageInstalls(context)) }
     val hasUpdateAvailable = remember(activeAppUpdate) {
         val upd = activeAppUpdate
@@ -458,6 +462,7 @@ private fun SmilesleepMainApp(
     var showSleepAnalytics by remember { mutableStateOf(false) }
     var showSleepMode by remember { mutableStateOf(false) }
     var showSkyLanterns by remember { mutableStateOf(false) }
+    var showServerSwitcher by remember { mutableStateOf(false) }
     var showAppIcons by remember { mutableStateOf(false) }
     var activeAppIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
     var localWeather by remember { mutableStateOf(LocalWeatherHelper.readCached(context)) }
@@ -852,6 +857,8 @@ private fun SmilesleepMainApp(
                                 weather = localWeather,
                                 onOpenSkyLanterns = { showSkyLanterns = true },
                                 onOpenSleepMode = { showSleepMode = true },
+                                countryMemberCounts = countryMemberCounts,
+                                onOpenChangeHomeServer = { showServerSwitcher = true },
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 alarms = alarms,
@@ -1060,8 +1067,22 @@ private fun SmilesleepMainApp(
                                         challengeReward = reward,
                                     )
                                 },
-                                onEditMessage = { msgId, newText ->
-                                    activeArenaChatId?.let { cid -> vm.editArenaMessage(cid, msgId, newText) }
+                                onEditMessage = { msgId, newText, allowEmpty ->
+                                    activeArenaChatId?.let { cid ->
+                                        vm.editArenaMessage(cid, msgId, newText, allowEmpty = allowEmpty)
+                                    }
+                                },
+                                onForwardMessage = { msg, targetRooms, targetUsers ->
+                                    vm.forwardArenaMessageToTargets(msg, targetRooms, targetUsers)
+                                },
+                                onTrustContact = { profile ->
+                                    vm.saveArenaContactNickname(profile, profile.displayName)
+                                },
+                                autoReplyEnabled = prefs.autoReplyEnabled,
+                                autoReplyText = prefs.autoReplyText,
+                                autoReplyImageUrl = prefs.autoReplyImageUrl,
+                                onSaveAutoResponder = { enabled, message, imageUrl, done ->
+                                    vm.saveAutoResponderSettings(enabled, message, imageUrl, done)
                                 },
                                 onToggleReaction = { msg, emoji ->
                                     activeArenaChatId?.let { cid -> vm.toggleArenaReaction(cid, msg, emoji) }
@@ -1684,6 +1705,8 @@ private fun SmilesleepMainApp(
                         )
                         showSleepMode = false
                     },
+                    onSaveTemplate = vm::saveSleepTemplate,
+                    onDeleteTemplate = vm::deleteSleepTemplate,
                     onDismiss = { showSleepMode = false },
                 )
             }
@@ -1813,6 +1836,13 @@ private fun SmilesleepMainApp(
                     adminMessageSearchLoading = adminMessageSearchLoading,
                     onSearchAdminMessages = vm::adminSearchMessages,
                     onDeleteAnyAdminMessage = vm::adminDeleteAnyMessage,
+                    userSurveys = userSurveys,
+                    onToggleSurveyReviewed = { surveyId, _ ->
+                        userSurveys.firstOrNull { it.id == surveyId }?.let { vm.adminToggleSurveyReviewed(it) }
+                    },
+                    onDeleteSurvey = { surveyId ->
+                        userSurveys.firstOrNull { it.id == surveyId }?.let { vm.adminDeleteSurvey(it) }
+                    },
                     onDismiss = { showAdmin = false },
                 )
             }
@@ -1932,6 +1962,52 @@ private fun SmilesleepMainApp(
                     )
                 }
             }
+
+            // Track visited pages for the one-time in-app feedback survey (after 4+ distinct pages)
+            LaunchedEffect(currentTab, showSleepMode, showPrayerAdhan, showSkyLanterns, showDreamGuard, showAiAssistant, showSleepAnalytics) {
+                if (showSplash || prefs.homeServerCode.isBlank()) return@LaunchedEffect
+                when {
+                    showSleepMode -> vm.recordAppPageVisit("sleep_mode")
+                    showPrayerAdhan -> vm.recordAppPageVisit("prayer_adhan")
+                    showSkyLanterns -> vm.recordAppPageVisit("sky_lanterns")
+                    showDreamGuard -> vm.recordAppPageVisit("dream_guard")
+                    showAiAssistant -> vm.recordAppPageVisit("smilesleep_ai")
+                    showSleepAnalytics -> vm.recordAppPageVisit("sleep_analytics")
+                    currentTab != AppDestination.HOME -> vm.recordAppPageVisit(currentTab.route)
+                }
+            }
+
+            // Mandatory Home Server Country Selection (non-skippable for new & existing users) + Switcher
+            val needsInitialHomeServer = !showSplash && prefs.homeServerCode.isBlank()
+            if (needsInitialHomeServer || showServerSwitcher) {
+                HomeServerOnboardingModal(
+                    isMandatory = needsInitialHomeServer,
+                    currentHomeCode = prefs.homeServerCode,
+                    preferredCountryCode = prefs.preferredCountryCode,
+                    countryMemberCounts = countryMemberCounts,
+                    isProActive = entitlement.isProActive(),
+                    onConfirmServer = { countryCode, onResult ->
+                        vm.selectHomeServer(
+                            countryCode = countryCode,
+                            isInitialSetup = needsInitialHomeServer,
+                            onDone = onResult,
+                        )
+                    },
+                    onCompleted = {
+                        showServerSwitcher = false
+                    },
+                    onDismiss = {
+                        if (!needsInitialHomeServer) showServerSwitcher = false
+                    },
+                )
+            }
+        }
+
+        if (showAppSurvey && !showSplash && prefs.homeServerCode.isNotBlank() && !showServerSwitcher) {
+            AppSurveySheet(
+                onSubmit = { rating, note -> vm.submitAppSurvey(rating, note) },
+                onDismiss = { vm.dismissAppSurvey() },
+            )
         }
 
         if (showBreathingSheet) {

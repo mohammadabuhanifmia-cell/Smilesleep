@@ -26,8 +26,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +57,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
@@ -96,7 +104,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -176,6 +186,7 @@ import com.example.ui.components.ArenaVoiceNoteBubble
 import com.example.ui.components.ArenaWallpaperStoreModal
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.ForwardMessageModal
 import com.example.ui.components.FriendDuelInviteConfirmDialog
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.VoiceNoteRecorderBar
@@ -215,7 +226,7 @@ fun ArenaConversationScreen(
     onSendSticker: (ArenaStickerItem, replyTo: ArenaMessage?) -> Unit = { _, _ -> },
     onTypingChanged: (Boolean) -> Unit = {},
     onSendChallenge: (title: String, reward: String) -> Unit = { _, _ -> },
-    onEditMessage: (messageId: String, newText: String) -> Unit,
+    onEditMessage: (messageId: String, newText: String, allowEmpty: Boolean) -> Unit,
     onToggleReaction: (ArenaMessage, String) -> Unit,
     onDeleteForMe: (messageId: String) -> Unit,
     onDeleteForEveryone: (messageId: String) -> Unit,
@@ -230,6 +241,10 @@ fun ArenaConversationScreen(
     onDeleteEndedEvent: (eventId: String, chatId: String) -> Unit = { _, _ -> },
     onDeleteConversation: (String) -> Unit = {},
     onUnblockUser: (String) -> Unit = {},
+    onBlockUser: (targetUid: String, targetName: String) -> Unit = { _, _ -> },
+    onTrustContact: (ArenaUserProfile) -> Unit = {},
+    dmRooms: List<com.example.data.ArenaChatRoom> = emptyList(),
+    onForwardMessage: (ArenaMessage, List<com.example.data.ArenaChatRoom>, List<ArenaUserProfile>) -> Unit = { _, _, _ -> },
     activeDuel: FriendMemoryDuel? = null,
     onInviteFriendDuel: (peerUid: String, peerName: String) -> Unit = { _, _ -> },
     onOpenFriendDuel: (String) -> Unit = {},
@@ -289,6 +304,33 @@ fun ArenaConversationScreen(
     var showClearRoboConfirm by remember { mutableStateOf(false) }
     var pendingMediaDraft by remember { mutableStateOf<ArenaMediaDraft?>(null) }
     var fullscreenImageMsg by remember { mutableStateOf<ArenaMessage?>(null) }
+    var forwardTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
+    // Track newly arrived unread incoming messages for WhatsApp-style green highlight fade
+    val initialMsgIds = remember(chatId) { mutableSetOf<String>() }
+    var initialIdsCaptured by remember(chatId) { mutableStateOf(false) }
+    val highlightedMsgIds = remember(chatId) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(messages, chatId) {
+        if (!initialIdsCaptured) {
+            if (messages.isNotEmpty() || !isChatLoading) {
+                initialMsgIds.addAll(messages.map { it.id })
+                initialIdsCaptured = true
+            }
+        } else {
+            val freshIncoming = messages.filter {
+                it.id !in initialMsgIds &&
+                    it.senderUid != myUid &&
+                    !highlightedMsgIds.containsKey(it.id)
+            }
+            freshIncoming.forEach { msg ->
+                initialMsgIds.add(msg.id)
+                highlightedMsgIds[msg.id] = true
+                coroutineScope.launch {
+                    kotlinx.coroutines.delay(2400L)
+                    highlightedMsgIds[msg.id] = false
+                }
+            }
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -1188,6 +1230,13 @@ fun ArenaConversationScreen(
                                     senderDecorationUrl = resolvedDecor,
                                     senderNameplateUrl = resolvedPlate,
                                     senderIsOnline = resolvedOnline,
+                                    isNewHighlight = highlightedMsgIds[msg.id] == true,
+                                    onSwipeReply = {
+                                        if (!msg.deletedForEveryone) {
+                                            editingMessage = null
+                                            replyingTo = msg
+                                        }
+                                    },
                                     onLongOrClick = { actionTargetMsg = msg },
                                     onSenderClick = {
                                         if (RoboModerator.isRoboUid(msg.senderUid)) {
@@ -1211,6 +1260,22 @@ fun ArenaConversationScreen(
                                     },
                                     onAcceptChallenge = { onAcceptChallenge(msg) },
                                     onCompleteChallenge = { onCompleteChallenge(msg) },
+                                )
+                            }
+                        }
+                    }
+
+                    // Unknown Contact Trust Card (shown at top of DM when peer is not yet saved/trusted)
+                    if (!isGlobal && !isEventChat && !isRoboChat && peerProfile != null) {
+                        val isTrustedContact = contacts.any { it.contactUid == peerProfile.userId }
+                        val isBlocked = peerProfile.userId in blockedUids
+                        if (!isTrustedContact && !isBlocked) {
+                            item(key = "unknown_contact_trust_card") {
+                                UnknownContactTrustCard(
+                                    peerProfile = peerProfile,
+                                    onTrust = { onTrustContact(peerProfile) },
+                                    onBlock = { onBlockUser(peerProfile.userId, peerProfile.displayName) },
+                                    onViewProfile = { onOpenPeerProfile(peerProfile.userId) },
                                 )
                             }
                         }
@@ -1749,7 +1814,8 @@ fun ArenaConversationScreen(
                                 val clean = inputText.trim()
                                 val editTarget = editingMessage
                                 if (editTarget != null) {
-                                    onEditMessage(editTarget.id, clean)
+                                    val isImgEdit = editTarget.messageType == "IMAGE"
+                                    onEditMessage(editTarget.id, clean, isImgEdit)
                                     editingMessage = null
                                 } else {
                                     onSendText(clean, replyingTo)
@@ -1871,6 +1937,9 @@ fun ArenaConversationScreen(
                 editingMessage = null
                 replyingTo = target
             },
+            onForward = if (!target.deletedForEveryone) {
+                { forwardTargetMsg = target }
+            } else null,
             onEdit = {
                 replyingTo = null
                 editingMessage = target
@@ -1896,6 +1965,22 @@ fun ArenaConversationScreen(
                 { reportTargetMsg = target }
             } else null,
             onDismiss = { actionTargetMsg = null },
+        )
+    }
+
+    forwardTargetMsg?.let { msgToForward ->
+        ForwardMessageModal(
+            sourceMessage = msgToForward,
+            myUid = myUid,
+            dmRooms = dmRooms,
+            contacts = contacts,
+            directory = arenaDirectory,
+            peerProfilesCache = peerProfilesCache,
+            onConfirmForward = { rooms, users ->
+                onForwardMessage(msgToForward, rooms, users)
+                forwardTargetMsg = null
+            },
+            onDismiss = { forwardTargetMsg = null },
         )
     }
 
@@ -2239,6 +2324,8 @@ private fun ArenaMessageBubble(
     senderDecorationUrl: String? = message.senderAvatarDecorationUrl,
     senderNameplateUrl: String? = message.senderNameplateUrl,
     senderIsOnline: Boolean = false,
+    isNewHighlight: Boolean = false,
+    onSwipeReply: () -> Unit = {},
     onLongOrClick: () -> Unit,
     onSenderClick: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
@@ -2252,6 +2339,13 @@ private fun ArenaMessageBubble(
     val primary = MaterialTheme.colorScheme.primary
     val ownBubbleBg = if (smile.isNight) Color(0xFF1A3A63) else Color(0xFFD9ECFF)
     val peerBubbleBg = if (smile.isNight) Color(0xFF192436) else Color.White
+    val highlightColor by animateColorAsState(
+        targetValue = if (isNewHighlight) Color(0x4422C55E) else Color.Transparent,
+        animationSpec = tween(durationMillis = if (isNewHighlight) 240 else 1100),
+        label = "new_msg_green_pulse",
+    )
+    var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    val swipeTriggerPx = 110f
     val isSticker = !message.deletedForEveryone && message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()
     val isPureImage = !message.deletedForEveryone &&
         message.messageType == "IMAGE" &&
@@ -2267,27 +2361,71 @@ private fun ArenaMessageBubble(
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt))
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
-    ) {
-        Surface(
-            shape = if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape,
-            color = when {
-                isSticker || isPureImage -> Color.Transparent
-                isOwn -> ownBubbleBg
-                else -> peerBubbleBg
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(highlightColor, RoundedCornerShape(14.dp))
+            .padding(vertical = 1.dp)
+            .pointerInput(message.id, message.deletedForEveryone) {
+                if (message.deletedForEveryone) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (swipeOffsetX >= swipeTriggerPx) {
+                            onSwipeReply()
+                        }
+                        swipeOffsetX = 0f
+                    },
+                    onDragCancel = { swipeOffsetX = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        val next = (swipeOffsetX + dragAmount).coerceIn(0f, 150f)
+                        swipeOffsetX = next
+                    },
+                )
             },
-            border = if (isSticker || isPureImage) null else BorderStroke(0.6.dp, smile.divider),
-            shadowElevation = if (isSticker || isPureImage) 0.dp else 1.dp,
+    ) {
+        if (swipeOffsetX > 18f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (swipeOffsetX >= swipeTriggerPx) primary else smile.mutedPill,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                    contentDescription = "Swipe to reply",
+                    tint = if (swipeOffsetX >= swipeTriggerPx) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Column(
             modifier = Modifier
-                .widthIn(min = 96.dp, max = 305.dp)
-                .clip(if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape)
-                .combinedClickable(
-                    onClick = if (!message.deletedForEveryone && message.messageType == "IMAGE") onOpenImageViewer else onLongOrClick,
-                    onLongClick = onLongOrClick,
-                ),
+                .fillMaxWidth()
+                .offset { IntOffset(swipeOffsetX.roundToInt(), 0) },
+            horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
         ) {
+            Surface(
+                shape = if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape,
+                color = when {
+                    isSticker || isPureImage -> Color.Transparent
+                    isOwn -> ownBubbleBg
+                    else -> peerBubbleBg
+                },
+                border = if (isSticker || isPureImage) null else BorderStroke(0.6.dp, smile.divider),
+                shadowElevation = if (isSticker || isPureImage) 0.dp else 1.dp,
+                modifier = Modifier
+                    .widthIn(min = 96.dp, max = 305.dp)
+                    .clip(if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape)
+                    .combinedClickable(
+                        onClick = if (!message.deletedForEveryone && message.messageType == "IMAGE") onOpenImageViewer else onLongOrClick,
+                        onLongClick = onLongOrClick,
+                    ),
+            ) {
             Column(
                 modifier = Modifier.padding(
                     horizontal = if (isSticker || isPureImage) 0.dp else 12.dp,
@@ -2734,6 +2872,184 @@ private fun ArenaMessageBubble(
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun UnknownContactTrustCard(
+    peerProfile: ArenaUserProfile,
+    onTrust: () -> Unit,
+    onBlock: () -> Unit,
+    onViewProfile: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val countryName = remember(peerProfile.countryCode, peerProfile.homeServerCode) {
+        val code = peerProfile.homeServerCode.ifBlank { peerProfile.countryCode }
+        if (code.isNotBlank()) SubscriptionPricingHelper.pricingFor(code).countryName else "Global"
+    }
+    val joinedLabel = remember(peerProfile.createdAt) {
+        if (peerProfile.createdAt > 0L) {
+            SimpleDateFormat("MMMM, yyyy", Locale.getDefault()).format(Date(peerProfile.createdAt))
+        } else {
+            ""
+        }
+    }
+    val detailsLine = remember(peerProfile.handle, countryName, joinedLabel) {
+        buildList {
+            if (peerProfile.handle.isNotBlank()) add("@${peerProfile.handle}")
+            add("From $countryName")
+            if (joinedLabel.isNotBlank()) add("Joined $joinedLabel")
+        }.joinToString(" • ")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (smile.isNight) Color(0xCC134E4A) else Color(0xFFD1FAE5),
+            border = BorderStroke(0.6.dp, Color(0xFF10B981).copy(alpha = 0.25f)),
+            modifier = Modifier.widthIn(max = 320.dp),
+        ) {
+            Text(
+                text = "Not in your contacts yet. Trust to save them or block if unwanted.",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                color = if (smile.isNight) Color(0xFFD1FAE5) else Color(0xFF065F46),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = smile.cardSurface,
+            border = BorderStroke(0.8.dp, smile.divider),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 340.dp)
+                .testTag("unknown_contact_trust_card"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ArenaAvatar(
+                    displayName = peerProfile.displayName,
+                    avatarBase64 = peerProfile.avatarBase64,
+                    isPro = peerProfile.isPro,
+                    ringStyleId = peerProfile.proRingStyle,
+                    animStyleId = peerProfile.proAnimStyle,
+                    size = 76.dp,
+                )
+                Text(
+                    text = peerProfile.displayName,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = detailsLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (peerProfile.bio.isNotBlank()) {
+                    Text(
+                        text = peerProfile.bio,
+                        style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Button(
+                    onClick = onTrust,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("trust_contact_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Trust / Add Friend",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onBlock,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, smile.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("trust_card_block_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Block,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Block",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = smile.mutedPill,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onViewProfile)
+                            .testTag("trust_card_profile_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Profile",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }

@@ -74,10 +74,15 @@ import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.R
 import com.example.arena.ArenaNotificationHelper
 import com.example.data.ScheduledAiTaskEntity
+import com.example.data.AUTO_REPLY_COOLDOWN_MS
+import com.example.data.HOME_SERVER_SWITCH_COOLDOWN_MS
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
+import com.example.data.SleepTemplate
+import com.example.data.SleepTemplateCodec
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
+import com.example.data.UserSurveySubmission
 import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
@@ -265,6 +270,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _adminMessageSearchLoading = MutableStateFlow(false)
     val adminMessageSearchLoading: StateFlow<Boolean> = _adminMessageSearchLoading.asStateFlow()
 
+    private val _userSurveys = MutableStateFlow<List<UserSurveySubmission>>(emptyList())
+    val userSurveys: StateFlow<List<UserSurveySubmission>> = _userSurveys.asStateFlow()
+
+    private val _showAppSurvey = MutableStateFlow(false)
+    val showAppSurvey: StateFlow<Boolean> = _showAppSurvey.asStateFlow()
+
+    private val _surveyTriggerContext = MutableStateFlow("")
+    val surveyTriggerContext: StateFlow<String> = _surveyTriggerContext.asStateFlow()
+
     private val _adminUploadState = MutableStateFlow(AdminUploadUiState())
     val adminUploadState: StateFlow<AdminUploadUiState> = _adminUploadState.asStateFlow()
 
@@ -411,6 +425,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaReportsListenerJob: Job? = null
     private var arenaWallpapersListenerJob: Job? = null
     private var adminSecurityListenerJob: Job? = null
+    private var userSurveysListenerJob: Job? = null
     private var arenaTypingClearJob: Job? = null
     private var activePeerProfileJob: Job? = null
     private var followingListenerJob: Job? = null
@@ -2087,6 +2102,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     syncUnreadListenersForRooms(user.uid, rooms.map { it.id })
                     rooms.forEach { room ->
                         maybeNotifyIncomingArenaRoom(user.uid, room)
+                        maybeTriggerAutoReplyForIncomingRoom(user.uid, room)
                     }
                 }
             }
@@ -2134,6 +2150,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaReportsListenerJob?.cancel()
         arenaWallpapersListenerJob?.cancel()
         adminSecurityListenerJob?.cancel()
+        userSurveysListenerJob?.cancel()
         arenaTypingClearJob?.cancel()
         activePeerProfileJob?.cancel()
         followingListenerJob?.cancel()
@@ -2181,6 +2198,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaReportsListenerJob = null
         arenaWallpapersListenerJob = null
         adminSecurityListenerJob = null
+        userSurveysListenerJob = null
         arenaTypingClearJob = null
         activeCloudUid = null
         _isAuthSignedIn.value = false
@@ -2191,6 +2209,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _adminUnlockError.value = null
         _adminMessageSearchResults.value = emptyList()
         _arenaWallpapers.value = emptyList()
+        _userSurveys.value = emptyList()
         _cloudStories.value = emptyList()
         _allStories.value = emptyList()
         _myRecommendations.value = emptyList()
@@ -5254,19 +5273,105 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun editArenaMessage(chatId: String, messageId: String, newText: String) {
+    fun editArenaMessage(
+        chatId: String,
+        messageId: String,
+        newText: String,
+        allowEmpty: Boolean = false,
+    ) {
         if (RoboModerator.isRoboChatId(chatId) || messageId.startsWith("robo_")) {
             showMessage("Official Robo messages cannot be edited.")
             return
         }
         val clean = newText.trim()
-        if ((isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) && RoboModerator.detectUnsafeLanguage(clean)) {
+        if ((isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) && clean.isNotEmpty() && RoboModerator.detectUnsafeLanguage(clean)) {
             showMessage("Edit blocked by Robo: unsafe or explicit language is not allowed in Global & Event chats.")
             return
         }
         viewModelScope.launch {
-            repo.cloudArena.editOwnMessage(chatId, messageId, clean)
+            repo.cloudArena.editOwnMessage(chatId, messageId, clean, allowEmpty = allowEmpty)
+                .onSuccess { showMessage("Updated message") }
                 .onFailure { err -> showMessage(err.message ?: "Could not edit message") }
+        }
+    }
+
+    fun forwardArenaMessageToTargets(
+        source: ArenaMessage,
+        targetChatRooms: List<ArenaChatRoom>,
+        targetUserProfiles: List<ArenaUserProfile>,
+        onDone: (Int) -> Unit = {},
+    ) {
+        val myProfile = _arenaProfile.value ?: run {
+            showMessage("Set up your Chat Arena profile first.")
+            onDone(0)
+            return
+        }
+        val myUid = myProfile.userId
+        val sentIds = mutableSetOf<String>()
+        viewModelScope.launch {
+            var count = 0
+            targetChatRooms.forEach { room ->
+                if (sentIds.add(room.id) && !RoboModerator.isRoboChatId(room.id)) {
+                    val msgId = "fwd_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}"
+                    val members = if (room.isGlobal || room.isEvent) emptyList() else room.memberUids
+                    val res = repo.cloudArena.sendMessage(
+                        messageId = msgId,
+                        chatId = room.id,
+                        memberUids = members,
+                        roomTitle = room.title,
+                        senderProfile = myProfile,
+                        text = source.text,
+                        messageType = source.messageType,
+                        challengeTitle = source.challengeTitle,
+                        challengeReward = source.challengeReward,
+                        challengeStatus = source.challengeStatus,
+                        voiceBase64 = source.voiceBase64,
+                        voiceDurationSec = source.voiceDurationSec,
+                        stickerUrl = source.stickerUrl,
+                        mediaUrl = source.mediaUrl,
+                        mediaBase64 = source.mediaBase64,
+                        mediaName = source.mediaName,
+                        mediaMime = source.mediaMime,
+                        mediaSizeBytes = source.mediaSizeBytes,
+                    )
+                    if (res.isSuccess) count++
+                }
+            }
+            targetUserProfiles.forEach { peer ->
+                if (peer.userId != myUid) {
+                    val dmId = dmChatIdFor(myUid, peer.userId)
+                    if (sentIds.add(dmId)) {
+                        val msgId = "fwd_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}"
+                        val res = repo.cloudArena.sendMessage(
+                            messageId = msgId,
+                            chatId = dmId,
+                            memberUids = listOf(myUid, peer.userId).sorted(),
+                            roomTitle = "${myProfile.displayName} & ${peer.displayName}",
+                            senderProfile = myProfile,
+                            text = source.text,
+                            messageType = source.messageType,
+                            challengeTitle = source.challengeTitle,
+                            challengeReward = source.challengeReward,
+                            challengeStatus = source.challengeStatus,
+                            voiceBase64 = source.voiceBase64,
+                            voiceDurationSec = source.voiceDurationSec,
+                            stickerUrl = source.stickerUrl,
+                            mediaUrl = source.mediaUrl,
+                            mediaBase64 = source.mediaBase64,
+                            mediaName = source.mediaName,
+                            mediaMime = source.mediaMime,
+                            mediaSizeBytes = source.mediaSizeBytes,
+                        )
+                        if (res.isSuccess) count++
+                    }
+                }
+            }
+            if (count > 0) {
+                showMessage("Forwarded to $count chat${if (count == 1) "" else "s"}")
+            } else {
+                showMessage("Could not forward message.")
+            }
+            onDone(count)
         }
     }
 
@@ -5453,6 +5558,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaReportsListenerJob = viewModelScope.launch {
             repo.observeArenaSafetyReports().collect { res ->
                 res.onSuccess { _arenaSafetyReports.value = it }
+            }
+        }
+        userSurveysListenerJob?.cancel()
+        userSurveysListenerJob = viewModelScope.launch {
+            repo.observeUserSurveys().collect { res ->
+                res.onSuccess { _userSurveys.value = it }
             }
         }
     }
@@ -6250,6 +6361,222 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             networkCallbackRegistered = false
         }
         super.onCleared()
+    }
+
+    // --- Sleep Templates ---
+    fun saveSleepTemplate(
+        name: String,
+        description: String,
+        sleepType: String,
+        targetMinutes: Int,
+        alarmId: Long,
+        alarmLabel: String,
+        wakeNote: String,
+    ) {
+        val cleanName = name.trim().take(60)
+        if (cleanName.isEmpty()) {
+            showMessage("Enter a template name.")
+            return
+        }
+        viewModelScope.launch {
+            val current = SleepTemplateCodec.parse(preferences.value.sleepTemplatesJson)
+            val entry = SleepTemplate(
+                id = "tpl_${System.currentTimeMillis()}",
+                name = cleanName,
+                description = description.trim().take(180),
+                sleepType = if (sleepType == "NAP") "NAP" else "MAIN",
+                targetMinutes = targetMinutes.coerceIn(10, 960),
+                alarmId = alarmId,
+                alarmLabel = alarmLabel.trim().take(80),
+                wakeNote = wakeNote.trim().take(300),
+                createdAtMs = System.currentTimeMillis(),
+            )
+            val next = (listOf(entry) + current).take(20)
+            repo.preferencesStore.setSleepTemplatesJson(SleepTemplateCodec.encode(next))
+            showMessage("Saved template \"$cleanName\"")
+        }
+    }
+
+    fun deleteSleepTemplate(templateId: String) {
+        viewModelScope.launch {
+            val current = SleepTemplateCodec.parse(preferences.value.sleepTemplatesJson)
+            val next = current.filterNot { it.id == templateId }
+            repo.preferencesStore.setSleepTemplatesJson(SleepTemplateCodec.encode(next))
+            showMessage("Template deleted")
+        }
+    }
+
+    // --- Arena Auto-Responder (4-hour per-sender cooldown) ---
+    fun saveAutoResponderSettings(
+        enabled: Boolean,
+        message: String,
+        imageUrl: String,
+        onDone: (Boolean, String) -> Unit = { _, _ -> },
+    ) {
+        val cleanMsg = message.trim().take(500)
+        val cleanImg = imageUrl.trim()
+        if (enabled && cleanMsg.isEmpty() && cleanImg.isEmpty()) {
+            onDone(false, "Add an auto-reply message or image URL.")
+            return
+        }
+        if (cleanImg.isNotEmpty() && !cleanImg.startsWith("https://")) {
+            onDone(false, "Image URL must start with https://")
+            return
+        }
+        viewModelScope.launch {
+            repo.preferencesStore.setAutoReplyConfig(enabled, cleanMsg, cleanImg)
+            if (_arenaProfile.value != null) {
+                repo.updateMyAutoResponder(enabled, cleanMsg, cleanImg)
+                    .onSuccess {
+                        showMessage(if (enabled) "Auto-responder enabled" else "Auto-responder turned off")
+                        onDone(true, "Saved!")
+                    }
+                    .onFailure { err ->
+                        onDone(false, err.message ?: "Saved locally, cloud sync failed.")
+                    }
+            } else {
+                onDone(true, "Saved locally!")
+            }
+        }
+    }
+
+    private fun maybeTriggerAutoReplyForIncomingRoom(myUid: String, room: ArenaChatRoom) {
+        if (room.isGlobal || room.isEvent || RoboModerator.isRoboChatId(room.id)) return
+        val senderUid = room.lastMessageSenderUid
+        if (senderUid.isBlank() || senderUid == myUid || RoboModerator.isRoboUid(senderUid)) return
+        if (room.lastMessageId.isBlank() || room.lastMessageAtMs <= 0L) return
+        val now = System.currentTimeMillis()
+        // Only respond to fresh incoming messages (within 5 minutes)
+        if (now - room.lastMessageAtMs > 5L * 60L * 1000L) return
+        val prefs = preferences.value
+        val profile = _arenaProfile.value ?: return
+        val enabled = prefs.autoReplyEnabled || profile.autoReplyEnabled
+        if (!enabled) return
+        val replyText = prefs.autoReplyText.ifBlank { profile.autoReplyText }.trim()
+        val replyImg = prefs.autoReplyImageUrl.ifBlank { profile.autoReplyImageUrl }.trim()
+        if (replyText.isBlank() && replyImg.isBlank()) return
+        val cooldowns = runCatching {
+            val obj = org.json.JSONObject(prefs.autoReplyCooldownsJson)
+            buildMap {
+                obj.keys().forEach { k -> put(k, obj.optLong(k, 0L)) }
+            }
+        }.getOrDefault(emptyMap())
+        val lastSent = cooldowns[senderUid] ?: 0L
+        if (now - lastSent < AUTO_REPLY_COOLDOWN_MS) return
+        viewModelScope.launch {
+            repo.preferencesStore.recordAutoReplySent(senderUid, now)
+            val msgId = "auto_${now}_${java.util.UUID.randomUUID().toString().take(6)}"
+            val hasImg = replyImg.startsWith("https://")
+            repo.cloudArena.sendMessage(
+                messageId = msgId,
+                chatId = room.id,
+                memberUids = room.memberUids.distinct().take(2),
+                roomTitle = room.title,
+                senderProfile = profile,
+                text = replyText.ifBlank { "Auto-reply" },
+                messageType = if (hasImg) "IMAGE" else "TEXT",
+                mediaUrl = replyImg.takeIf { hasImg },
+                mediaName = if (hasImg) "auto_reply.jpg" else null,
+            )
+        }
+    }
+
+    // --- Home Server Country Selection & Switcher ---
+    fun selectHomeServer(
+        countryCode: String,
+        isInitialSetup: Boolean,
+        onDone: (Boolean, String) -> Unit = { _, _ -> },
+    ) {
+        val code = normalizeLoungeCountryCode(countryCode).uppercase()
+        val prefs = preferences.value
+        val profile = _arenaProfile.value
+        val existingCode = prefs.homeServerCode.ifBlank { profile?.homeServerCode.orEmpty() }
+        val joinedAtMs = if (prefs.homeServerJoinedAtMs > 0L) prefs.homeServerJoinedAtMs else (profile?.homeServerJoinedAtMs ?: 0L)
+        val isPro = entitlement.value.isProActive()
+        if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && !isPro && joinedAtMs > 0L) {
+            val elapsed = System.currentTimeMillis() - joinedAtMs
+            if (elapsed < HOME_SERVER_SWITCH_COOLDOWN_MS) {
+                val hoursLeft = ((HOME_SERVER_SWITCH_COOLDOWN_MS - elapsed) / 3_600_000L).coerceAtLeast(1L)
+                val daysLeft = ((hoursLeft + 23L) / 24L)
+                onDone(false, "Free accounts can switch servers every 5 days ($daysLeft day${if (daysLeft == 1L) "" else "s"} left). Upgrade to Pro for instant switching!")
+                return
+            }
+        }
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            repo.preferencesStore.setHomeServerSelection(code, now)
+            repo.setSelectedLoungeCountryCode(code)
+            if (Firebase.auth.currentUser != null) {
+                repo.updateMyHomeServer(code, now)
+            }
+            onDone(true, code)
+        }
+    }
+
+    // --- In-App User Feedback Survey ---
+    fun recordAppPageVisit(pageKey: String) {
+        if (pageKey.isBlank() || pageKey == "home") return
+        val prefs = preferences.value
+        if (prefs.surveyCompleted || prefs.surveyDismissed || _showAppSurvey.value) return
+        if (pageKey in prefs.surveyVisitedPages) return
+        viewModelScope.launch {
+            repo.preferencesStore.recordSurveyVisitedPage(pageKey)
+            val total = prefs.surveyVisitedPages.size + 1
+            if (total >= 4 && !_showAppSurvey.value) {
+                _surveyTriggerContext.value = "visited_${total}_pages"
+                _showAppSurvey.value = true
+            }
+        }
+    }
+
+    fun submitAppSurvey(rating: String, note: String, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            val user = Firebase.auth.currentUser
+            val prefs = preferences.value
+            val ctx = _surveyTriggerContext.value.ifBlank { "in_app_experience" }
+            repo.preferencesStore.setSurveyCompleted(true)
+            _showAppSurvey.value = false
+            if (user != null) {
+                repo.submitUserSurvey(
+                    userName = user.displayName ?: prefs.userDisplayName,
+                    userEmail = user.email.orEmpty(),
+                    countryCode = prefs.homeServerCode.ifBlank { prefs.preferredCountryCode },
+                    rating = rating,
+                    note = note,
+                    triggerContext = ctx,
+                ).onSuccess {
+                    showMessage("Thank you for your feedback!")
+                    onDone(true, "Thank you for helping improve Smilesleep!")
+                }.onFailure { err ->
+                    onDone(false, err.message ?: "Saved thank you!")
+                }
+            } else {
+                showMessage("Thank you for your feedback!")
+                onDone(true, "Thank you!")
+            }
+        }
+    }
+
+    fun dismissAppSurvey() {
+        _showAppSurvey.value = false
+        viewModelScope.launch {
+            repo.preferencesStore.setSurveyDismissed(true)
+        }
+    }
+
+    fun adminToggleSurveyReviewed(survey: UserSurveySubmission) {
+        viewModelScope.launch {
+            repo.markSurveyReviewed(survey.id, !survey.reviewed)
+                .onFailure { err -> showMessage(err.message ?: "Could not update survey.") }
+        }
+    }
+
+    fun adminDeleteSurvey(survey: UserSurveySubmission) {
+        viewModelScope.launch {
+            repo.deleteUserSurvey(survey.id)
+                .onSuccess { showMessage("Survey removed") }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete survey.") }
+        }
     }
 }
 

@@ -38,8 +38,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -97,6 +100,8 @@ import com.example.data.AmbientTemplates
 import com.example.data.CloudExploreTrack
 import com.example.data.PreSleepTask
 import com.example.data.PreSleepTaskCodec
+import com.example.data.SleepTemplate
+import com.example.data.SleepTemplateCodec
 import com.example.data.TrackEntity
 import com.example.data.UserPreferences
 import com.example.ui.RingtoneOption
@@ -150,6 +155,16 @@ fun SleepModeScreen(
         selectedAmbientLevels: Map<String, Float>,
         wakeNote: String,
     ) -> Unit,
+    onSaveTemplate: (
+        name: String,
+        description: String,
+        sleepType: String,
+        targetMinutes: Int,
+        alarmId: Long,
+        alarmLabel: String,
+        wakeNote: String,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onDeleteTemplate: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -168,12 +183,20 @@ fun SleepModeScreen(
         CosmeticMediaSupport.fetchRawFile(context, URL_SLEEP_GIF_2)
     }
 
-    var transitionStage by remember { mutableIntStateOf(0) } // 0=Setup, 1=WhiteGIF1, 2=WhiteGIF2
+    var transitionStage by remember { mutableIntStateOf(0) } // 0=Setup, 1=Countdown+GIF1, 2=GIF2
+    var countdownSeconds by remember { mutableIntStateOf(5) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var templateNameDraft by remember { mutableStateOf("") }
+    var templateDescDraft by remember { mutableStateOf("") }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
 
     var sleepType by remember { mutableStateOf("MAIN") } // MAIN vs NAP
     var targetMinutes by remember { mutableIntStateOf(480) }
     val preSleepTasks = remember(preferences.preSleepTasksJson) {
         PreSleepTaskCodec.parse(preferences.preSleepTasksJson)
+    }
+    val savedTemplates = remember(preferences.sleepTemplatesJson) {
+        SleepTemplateCodec.parse(preferences.sleepTemplatesJson)
     }
     val completedTaskIds = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -185,6 +208,29 @@ fun SleepModeScreen(
     var selectedTrack by remember { mutableStateOf<TrackEntity?>(null) }
     val selectedAmbients = remember { mutableStateMapOf<String, Float>() }
     var wakeNote by remember { mutableStateOf("") }
+
+    val missingFields = remember(sleepType, targetMinutes, activeAlarmId, activeAlarmTimeLabel) {
+        buildList {
+            if (sleepType != "MAIN" && sleepType != "NAP") add("sleep type")
+            if (targetMinutes <= 0) add("target sleep time")
+            if (activeAlarmId <= 0L && activeAlarmTimeLabel.isNullOrBlank()) add("wake-up alarm")
+        }
+    }
+    val canStartSleep = missingFields.isEmpty()
+
+    LaunchedEffect(transitionStage) {
+        if (transitionStage == 1) {
+            countdownSeconds = 5
+            while (countdownSeconds > 1 && transitionStage == 1) {
+                delay(1000L)
+                countdownSeconds -= 1
+            }
+            if (transitionStage == 1) {
+                delay(900L)
+                transitionStage = 2
+            }
+        }
+    }
 
     BackHandler(enabled = transitionStage == 0) {
         onDismiss()
@@ -276,6 +322,87 @@ fun SleepModeScreen(
                         ),
                         color = inkPrimary,
                     )
+                }
+
+                // Saved Reusable Sleep Templates Strip
+                if (savedTemplates.isNotEmpty()) {
+                    item(key = "saved_templates_strip") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Saved Templates (${savedTemplates.size})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = inkPrimary,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(savedTemplates, key = { it.id }) { tpl ->
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (isNight) Color(0xCC111C34) else Color.White.copy(alpha = 0.94f),
+                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .widthIn(min = 190.dp, max = 240.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                sleepType = tpl.sleepType
+                                                targetMinutes = tpl.targetMinutes
+                                                if (tpl.alarmId > 0L) {
+                                                    activeAlarmId = tpl.alarmId
+                                                }
+                                                activeAlarmTimeLabel = tpl.alarmLabel.ifBlank { null }
+                                                wakeNote = tpl.wakeNote
+                                                validationMessage = null
+                                            }
+                                            .testTag("sleep_template_card_${tpl.id}"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Text(
+                                                    text = tpl.name,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = inkPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${if (tpl.sleepType == "NAP") "Nap" else "Main"} • ${FormatUtils.formatMinutesReadable(tpl.targetMinutes)}${if (tpl.alarmLabel.isNotBlank()) " • ${tpl.alarmLabel}" else ""}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = accent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (tpl.description.isNotBlank()) {
+                                                    Text(
+                                                        text = tpl.description,
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                        color = inkMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteTemplate(tpl.id) },
+                                                modifier = Modifier.testTag("delete_sleep_template_${tpl.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete template ${tpl.name}",
+                                                    tint = inkMuted,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // 1. Sleep Kind (Main vs Nap)
@@ -741,38 +868,75 @@ fun SleepModeScreen(
                     }
                 }
 
-                // 7. Redesigned Start Sleep CTA with crisp title, subtitle & illustrated emblem
+                // 7. Start Sleep CTA + Save This Setting + Validation Hint
                 item(key = "start_sleep_cta") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp, bottom = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (!canStartSleep) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFFEF3C7).copy(alpha = if (isNight) 0.16f else 0.95f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth().testTag("sleep_missing_fields_hint"),
+                            ) {
+                                Text(
+                                    text = "Complete required items before starting: ${missingFields.joinToString(", ")}.",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isNight) Color(0xFFFCD34D) else Color(0xFF92400E),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        } else if (!validationMessage.isNullOrBlank()) {
+                            Text(
+                                text = validationMessage!!,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = emerald,
+                            )
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = Color.Transparent,
-                            shadowElevation = 8.dp,
+                            shadowElevation = if (canStartSleep) 8.dp else 1.dp,
                             border = BorderStroke(
                                 1.5.dp,
-                                if (isNight) Color(0xFF60A5FA).copy(alpha = 0.55f) else Color(0xFF1D4ED8).copy(alpha = 0.35f),
+                                when {
+                                    !canStartSleep -> inkMuted.copy(alpha = 0.35f)
+                                    isNight -> Color(0xFF60A5FA).copy(alpha = 0.55f)
+                                    else -> Color(0xFF1D4ED8).copy(alpha = 0.35f)
+                                },
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 78.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .clickable { transitionStage = 1 }
+                                .clickable(enabled = canStartSleep) {
+                                    validationMessage = null
+                                    transitionStage = 1
+                                }
                                 .testTag("sleep_mode_start_btn"),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        Brush.horizontalGradient(
-                                            if (isNight) listOf(Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF38BDF8))
-                                            else listOf(Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF0EA5E9)),
-                                        ),
+                                        if (canStartSleep) {
+                                            Brush.horizontalGradient(
+                                                if (isNight) listOf(Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF38BDF8))
+                                                else listOf(Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF0EA5E9)),
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(
+                                                if (isNight) listOf(Color(0xFF334155), Color(0xFF475569))
+                                                else listOf(Color(0xFF94A3B8), Color(0xFFCBD5E1)),
+                                            )
+                                        },
                                     )
                                     .padding(horizontal = 18.dp, vertical = 14.dp),
                             ) {
@@ -805,7 +969,9 @@ fun SleepModeScreen(
                                             maxLines = 1,
                                         )
                                         Text(
-                                            text = if (sleepType == "NAP") {
+                                            text = if (!canStartSleep) {
+                                                "Set ${missingFields.joinToString(" & ")} first"
+                                            } else if (sleepType == "NAP") {
                                                 "Begin your ${FormatUtils.formatMinutesReadable(targetMinutes)} calming nap"
                                             } else {
                                                 "Dim screen & begin your peaceful night rest"
@@ -833,8 +999,42 @@ fun SleepModeScreen(
                                 }
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = {
+                                templateNameDraft = if (sleepType == "NAP") "My Power Nap" else "Nightly Sleep Routine"
+                                templateDescDraft = ""
+                                showSaveTemplateDialog = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sleep_save_template_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BookmarkAdd,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Save This Setting",
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+
                         Text(
-                            text = "Tap Start Sleep to begin your peaceful rest ritual",
+                            text = if (canStartSleep) {
+                                "Tap Start Sleep to begin your 5-second calm countdown"
+                            } else {
+                                "Fill required steps above to unlock Start Sleep"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = inkMuted,
                         )
@@ -858,21 +1058,33 @@ fun SleepModeScreen(
                             .fillMaxWidth()
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         OneShotGifPlayer(
                             url = URL_SLEEP_GIF_1,
-                            onFinished = { transitionStage = 2 },
+                            onFinished = { /* driven by 5s countdown */ },
                             contentDescription = "Sleep transition part 1",
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(230.dp),
+                            modifier = Modifier.size(220.dp),
                         )
                         Text(
-                            text = "Have a good dream ✨",
+                            text = "Have a good dream",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = Color(0xFF0F172A),
                             textAlign = TextAlign.Center,
                         )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFEFF6FF),
+                            border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                        ) {
+                            Text(
+                                text = "Sleep session is starting in $countdownSeconds second${if (countdownSeconds == 1) "" else "s"}...",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF1D4ED8),
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            )
+                        }
                     }
                 } else {
                     OneShotGifPlayer(
@@ -897,6 +1109,90 @@ fun SleepModeScreen(
                 }
             }
         }
+    }
+
+    if (showSaveTemplateDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveTemplateDialog = false },
+            title = { Text("Save Sleep Setting", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Summary",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "Type: ${if (sleepType == "NAP") "Nap" else "Main Sleep"} • Duration: ${FormatUtils.formatMinutesReadable(targetMinutes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = "Alarm: ${activeAlarmTimeLabel ?: "Not set"}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (wakeNote.isNotBlank()) {
+                                Text(
+                                    text = "Note: ${wakeNote.trim()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = templateNameDraft,
+                        onValueChange = { templateNameDraft = it.take(60) },
+                        label = { Text("Template Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("sleep_template_name_input"),
+                    )
+                    OutlinedTextField(
+                        value = templateDescDraft,
+                        onValueChange = { templateDescDraft = it.take(180) },
+                        label = { Text("Description (optional)") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("sleep_template_desc_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (templateNameDraft.trim().isNotEmpty()) {
+                            onSaveTemplate(
+                                templateNameDraft.trim(),
+                                templateDescDraft.trim(),
+                                sleepType,
+                                targetMinutes,
+                                activeAlarmId,
+                                activeAlarmTimeLabel.orEmpty(),
+                                wakeNote.trim(),
+                            )
+                            showSaveTemplateDialog = false
+                        }
+                    },
+                    enabled = templateNameDraft.trim().isNotEmpty(),
+                    modifier = Modifier.testTag("sleep_template_confirm_save_btn"),
+                ) {
+                    Text("Save Template")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveTemplateDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showAlarmEditor) {

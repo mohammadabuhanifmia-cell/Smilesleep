@@ -845,6 +845,99 @@ test("arena_wallpapers, IMAGE messages, and admin global message search & delete
   await assertSucceeds(admin.collection("arena_chats").doc(dmId).collection("messages").doc("img_1").delete());
 });
 
+test("directory contacts with empty phoneNumber, auto-responder/homeServer fields, and user_surveys", async () => {
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 4000);
+
+  // Saving contact from public directory with empty phoneNumber now succeeds!
+  await assertSucceeds(
+    alice.collection("users").doc("alice-1").collection("arena_contacts").doc("bob-1").set({
+      handle: "bob_rest",
+      displayName: "Bob",
+      phoneNumber: "",
+      nickname: "Best Friend",
+      isPro: false,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      updatedAt: past,
+    })
+  );
+
+  // Invalid short non-empty phoneNumber still rejected
+  await assertFails(
+    alice.collection("users").doc("alice-1").collection("arena_contacts").doc("charlie-1").set({
+      handle: "charlie_z",
+      displayName: "Charlie",
+      phoneNumber: "123",
+      nickname: "",
+      isPro: false,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      updatedAt: past,
+    })
+  );
+
+  // Profile supports optional auto-responder & homeServer fields
+  await assertSucceeds(
+    alice.collection("arena_profiles").doc("alice-1").set({
+      handle: "alice_calm",
+      displayName: "Alice",
+      phoneNumber: "+8801700000001",
+      phoneNormalized: "8801700000001",
+      birthDate: "2000-01-01",
+      isPro: false,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      bubbleTintId: "sky",
+      autoReplyEnabled: true,
+      autoReplyText: "I am resting now, reply soon!",
+      autoReplyImageUrl: "",
+      homeServerCode: "BD",
+      homeServerJoinedAtMs: Date.now() - 5000,
+      lastSeenMs: Date.now() - 5000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // User submits feedback survey; cannot read other users' surveys; admin can read, review, delete
+  await assertSucceeds(
+    alice.collection("user_surveys").doc("srv_1").set({
+      userId: "alice-1",
+      userName: "Alice",
+      userEmail: "alice@example.com",
+      countryCode: "BD",
+      rating: "Extremely well",
+      note: "Love the calm animations!",
+      triggerContext: "visited_4_pages",
+      reviewed: false,
+      createdAtMs: Date.now() - 2000,
+      createdAt: past,
+    })
+  );
+  await assertFails(bob.collection("user_surveys").doc("srv_1").get());
+  await assertFails(
+    alice.collection("user_surveys").doc("srv_2").set({
+      userId: "bob-1",
+      userName: "Spoof",
+      rating: "Very well",
+      createdAtMs: Date.now() - 2000,
+    })
+  );
+  await assertSucceeds(admin.collection("user_surveys").get());
+  await assertSucceeds(admin.collection("user_surveys").doc("srv_1").update({ reviewed: true }));
+  await assertSucceeds(admin.collection("user_surveys").doc("srv_1").delete());
+});
+
+
 
 
 

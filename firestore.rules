@@ -546,6 +546,8 @@ service cloud.firestore {
           'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'statusText', 'statusEmoji', 'statusExpiresAtMs', 'statusVisibility',
+          'autoReplyEnabled', 'autoReplyText', 'autoReplyImageUrl',
+          'homeServerCode', 'homeServerJoinedAtMs',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
           'todaySleepMinutes', 'avgSleepMinutes',
           'suspended', 'suspendReason',
@@ -575,6 +577,11 @@ service cloud.firestore {
         && (!('statusEmoji' in d) || (d.statusEmoji is string && d.statusEmoji.size() <= 16))
         && (!('statusExpiresAtMs' in d) || (d.statusExpiresAtMs is number && d.statusExpiresAtMs >= 0))
         && (!('statusVisibility' in d) || d.statusVisibility in ['everyone', 'contacts'])
+        && (!('autoReplyEnabled' in d) || d.autoReplyEnabled is bool)
+        && (!('autoReplyText' in d) || (d.autoReplyText is string && d.autoReplyText.size() <= 500))
+        && (!('autoReplyImageUrl' in d) || d.autoReplyImageUrl == '' || isHttpsUrl(d.autoReplyImageUrl))
+        && (!('homeServerCode' in d) || (d.homeServerCode is string && d.homeServerCode.size() <= 8))
+        && (!('homeServerJoinedAtMs' in d) || (d.homeServerJoinedAtMs is number && d.homeServerJoinedAtMs >= 0))
         && (!('pureSleepMinutes' in d) || (d.pureSleepMinutes is number && d.pureSleepMinutes >= 0 && d.pureSleepMinutes <= 10000000))
         && (!('dreamCoins' in d) || (d.dreamCoins is number && d.dreamCoins >= 0 && d.dreamCoins <= 100000000))
         && (!('bestNightMinutes' in d) || (d.bestNightMinutes is number && d.bestNightMinutes >= 0 && d.bestNightMinutes <= 1000000))
@@ -597,7 +604,7 @@ service cloud.firestore {
         ])
         && isValidArenaHandle(d.handle)
         && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
-        && d.phoneNumber is string && d.phoneNumber.size() >= 6 && d.phoneNumber.size() <= 24
+        && d.phoneNumber is string && (d.phoneNumber == '' || (d.phoneNumber.size() >= 6 && d.phoneNumber.size() <= 24))
         && d.nickname is string && d.nickname.size() <= 60
         && (!('avatarBase64' in d) || (d.avatarBase64 is string && d.avatarBase64.size() <= 240000))
         && d.isPro is bool
@@ -796,7 +803,8 @@ service cloud.firestore {
     function isValidArenaDirectory(d) {
       return d.keys().hasAll(['handle', 'displayName', 'countryCode', 'isPro', 'lastSeenMs', 'updatedAt'])
         && d.keys().hasOnly([
-          'handle', 'displayName', 'countryCode', 'bio', 'avatarBase64', 'isPro',
+          'handle', 'displayName', 'countryCode', 'homeServerCode', 'homeServerJoinedAtMs',
+          'bio', 'avatarBase64', 'isPro',
           'nameplateId', 'nameplateUrl', 'profileDesignId', 'profileDesignUrl',
           'avatarDecorationId', 'avatarDecorationUrl', 'profileEffectId', 'profileEffectUrl',
           'xp', 'level', 'streakDays',
@@ -808,6 +816,8 @@ service cloud.firestore {
         && isValidArenaHandle(d.handle)
         && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
         && d.countryCode is string && d.countryCode.size() <= 8
+        && (!('homeServerCode' in d) || (d.homeServerCode is string && d.homeServerCode.size() <= 8))
+        && (!('homeServerJoinedAtMs' in d) || (d.homeServerJoinedAtMs is number && d.homeServerJoinedAtMs >= 0))
         && (!('bio' in d) || (d.bio is string && d.bio.size() <= 240))
         && (!('avatarBase64' in d) || (d.avatarBase64 is string && d.avatarBase64.size() <= 240000))
         && d.isPro is bool
@@ -1108,6 +1118,33 @@ service cloud.firestore {
       allow get, list: if true;
       allow create, update: if isAdmin() && isValidId(updateId) && isValidAppUpdateDoc(incoming());
       allow delete: if isAdmin();
+    }
+
+    // In-app user feedback surveys (signed-in create own; admin review/manage)
+    match /user_surveys/{surveyId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(surveyId)
+        && incoming().keys().hasAll(['userId', 'userName', 'rating', 'createdAtMs'])
+        && incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'countryCode', 'rating', 'note', 'triggerContext', 'reviewed', 'createdAtMs', 'createdAt'])
+        && incoming().userId == request.auth.uid
+        && incoming().userName is string && incoming().userName.size() <= 80
+        && (!('userEmail' in incoming()) || (incoming().userEmail is string && incoming().userEmail.size() <= 160))
+        && (!('countryCode' in incoming()) || (incoming().countryCode is string && incoming().countryCode.size() <= 8))
+        && incoming().rating is string && incoming().rating in [
+          'Extremely well',
+          'Very well',
+          'Somewhat well',
+          'Slightly well',
+          'Not at all well',
+          'Haven\'t seen enough to say'
+        ]
+        && (!('note' in incoming()) || (incoming().note is string && incoming().note.size() <= 600))
+        && (!('triggerContext' in incoming()) || (incoming().triggerContext is string && incoming().triggerContext.size() <= 120))
+        && (!('reviewed' in incoming()) || incoming().reviewed is bool)
+        && incoming().createdAtMs is number && incoming().createdAtMs >= 0
+        && (!('createdAt' in incoming()) || incoming().createdAt <= request.time);
+      allow update, delete: if isAdmin();
     }
   }
 }

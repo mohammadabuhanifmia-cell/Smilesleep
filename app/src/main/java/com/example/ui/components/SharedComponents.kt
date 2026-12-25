@@ -143,6 +143,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import com.example.R
 import com.example.audio.PlaybackSnapshot
 import com.example.ui.theme.SmileTheme
@@ -212,6 +216,40 @@ fun ShimmerSkeletonBox(
     )
 }
 
+/**
+ * Memory + disk cached remote logo with shimmer skeleton loading for instant return navigation.
+ */
+@Composable
+fun CachedLogoImage(
+    url: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+) {
+    val context = LocalContext.current
+    val request = remember(url, context) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(180)
+            .build()
+    }
+    SubcomposeAsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = modifier.clip(shape),
+        loading = {
+            ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = shape)
+        },
+        error = {
+            ShimmerSkeletonBox(modifier = Modifier.fillMaxSize(), shape = shape)
+        },
+    )
+}
+
 @Composable
 fun SmilesleepNavButton(
     onClick: () -> Unit,
@@ -266,6 +304,7 @@ fun SmilesleepTopBar(
     onNavButtonBoundsChanged: ((Rect) -> Unit)? = null,
     onOpenNavDrawer: (() -> Unit)? = null,
     onBrandLogoClick: (() -> Unit)? = null,
+    onServerHomeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -284,41 +323,133 @@ fun SmilesleepTopBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Circular Brand Logo Avatar with subtle animated decoration overlay
-        Box(
-            modifier = Modifier.size(48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clickable { onBrandLogoClick?.invoke() }
-                    .testTag("top_logo_button"),
-                shape = CircleShape,
-                color = Color.White,
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                shadowElevation = 1.dp,
+        // Circular Swipeable Pill: Smilesleep Brand Logo <-> Server Home Icon
+        if (onServerHomeClick != null) {
+            val logoPagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 2 })
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.smilesleep_logo),
-                    contentDescription = "Smilesleep logo",
-                    contentScale = ContentScale.Crop,
+                Box(
                     modifier = Modifier
-                        .padding(2.dp)
-                        .clip(CircleShape),
+                        .size(48.dp)
+                        .testTag("top_logo_swipe_pill"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.foundation.pager.HorizontalPager(
+                        state = logoPagerState,
+                        modifier = Modifier.size(48.dp),
+                    ) { page ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (page == 0) {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clickable { onBrandLogoClick?.invoke() }
+                                        .testTag("top_logo_button"),
+                                    shape = CircleShape,
+                                    color = Color.White,
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                                    shadowElevation = 1.dp,
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.smilesleep_logo),
+                                        contentDescription = "Smilesleep logo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .padding(2.dp)
+                                            .clip(CircleShape),
+                                    )
+                                }
+                                AnimatedCosmeticImage(
+                                    source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .graphicsLayer {
+                                            scaleX = 1.24f
+                                            scaleY = 1.24f
+                                        },
+                                )
+                            } else {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clickable { onServerHomeClick() }
+                                        .testTag("top_server_home_button"),
+                                    shape = CircleShape,
+                                    color = smile.blueSoft,
+                                    border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    shadowElevation = 1.dp,
+                                ) {
+                                    CachedLogoImage(
+                                        url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqDbsfR9GdqRdQWoSINE4JCxMgh8PZrOft5HsF",
+                                        contentDescription = "Home Server",
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxSize().padding(3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(2) { dot ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (logoPagerState.currentPage == dot) 5.dp else 4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (logoPagerState.currentPage == dot) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clickable { onBrandLogoClick?.invoke() }
+                        .testTag("top_logo_button"),
+                    shape = CircleShape,
+                    color = Color.White,
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                    shadowElevation = 1.dp,
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.smilesleep_logo),
+                        contentDescription = "Smilesleep logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .padding(2.dp)
+                            .clip(CircleShape),
+                    )
+                }
+                AnimatedCosmeticImage(
+                    source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = 1.24f
+                            scaleY = 1.24f
+                        },
                 )
             }
-            AnimatedCosmeticImage(
-                source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(48.dp)
-                    .graphicsLayer {
-                        scaleX = 1.24f
-                        scaleY = 1.24f
-                    },
-            )
         }
 
         Spacer(modifier = Modifier.width(12.dp))

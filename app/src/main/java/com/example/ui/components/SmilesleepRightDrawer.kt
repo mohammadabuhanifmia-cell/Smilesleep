@@ -373,11 +373,11 @@ fun SmilesleepRightDrawer(
                                     .background(Color.White.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ShieldMoon,
+                                CachedLogoImage(
+                                    url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqmhVakyiOknezFduUQawPLNtb0C6J5fRAqimp",
                                     contentDescription = "Dream Guard game",
-                                    tint = Color(0xFFFDE047),
-                                    modifier = Modifier.size(24.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -462,13 +462,11 @@ fun SmilesleepRightDrawer(
                         subtitle = "Sleep agent, music & scheduled notices",
                         accentTint = primary,
                         leadingContent = {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_ai_logo),
+                            CachedLogoImage(
+                                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3LoTRYlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
                                 contentDescription = "Smilesleep AI",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape),
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp),
                             )
                         },
                         testTag = "nav_menu_ai",
@@ -481,9 +479,15 @@ fun SmilesleepRightDrawer(
                     DrawerItemRow(
                         title = "Nightly Reads",
                         subtitle = "Calm bedtime stories & guides",
-                        icon = Icons.Rounded.AutoStories,
-                        iconBg = smile.blueSoft,
                         accentTint = primary,
+                        leadingContent = {
+                            CachedLogoImage(
+                                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqbKg0M5rgIYXwRCu39mrqzvDc2GH4TPMJS8al",
+                                contentDescription = "Nightly Stories",
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
                         testTag = "nav_menu_nightly",
                         onClick = {
                             onDismiss()
@@ -494,9 +498,15 @@ fun SmilesleepRightDrawer(
                     DrawerItemRow(
                         title = "Prayer & Adhan",
                         subtitle = "Salah times, Hijri date & Ajan alarm",
-                        icon = Icons.Rounded.NightsStay,
-                        iconBg = smile.successSoft,
                         accentTint = smile.successIcon,
+                        leadingContent = {
+                            CachedLogoImage(
+                                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3jUxXAlVzxfFWgkiHjIBqZXU6clO85yCtuAa",
+                                contentDescription = "Prayer & Adhan",
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
                         testTag = "nav_menu_prayer",
                         onClick = {
                             onDismiss()
@@ -507,9 +517,15 @@ fun SmilesleepRightDrawer(
                     DrawerItemRow(
                         title = "Sky Lanterns",
                         subtitle = "Release worries with floating lanterns",
-                        icon = Icons.Rounded.NightsStay,
-                        iconBg = smile.amberSoft,
                         accentTint = smile.amberIcon,
+                        leadingContent = {
+                            CachedLogoImage(
+                                url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqTNAyA8OK6rA3Vtv4Q8Hdjb0qeEpwNPfFRxzC",
+                                contentDescription = "Sky Lanterns",
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
                         testTag = "nav_menu_sky_lanterns",
                         onClick = {
                             onDismiss()

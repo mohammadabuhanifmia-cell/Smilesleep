@@ -117,6 +117,16 @@ data class UserPreferences(
     val sleepModeTargetMinutes: Int = 480,
     val sleepModeAlarmId: Long = 0L,
     val sleepModeWakeNote: String = "",
+    val sleepTemplatesJson: String = "[]",
+    val homeServerCode: String = "",
+    val homeServerJoinedAtMs: Long = 0L,
+    val autoReplyEnabled: Boolean = false,
+    val autoReplyText: String = "",
+    val autoReplyImageUrl: String = "",
+    val autoReplyCooldownsJson: String = "{}",
+    val surveyVisitedPages: Set<String> = emptySet(),
+    val surveyCompleted: Boolean = false,
+    val surveyDismissed: Boolean = false,
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -246,6 +256,16 @@ class PreferencesStore(private val context: Context) {
         val SLEEP_MODE_TARGET_MIN = intPreferencesKey("sleep_mode_target_min")
         val SLEEP_MODE_ALARM_ID = longPreferencesKey("sleep_mode_alarm_id")
         val SLEEP_MODE_WAKE_NOTE = stringPreferencesKey("sleep_mode_wake_note")
+        fun sleepTemplatesKey(scope: String) = stringPreferencesKey("sleep_templates_json_${sanitizeScope(scope)}")
+        fun homeServerCodeKey(scope: String) = stringPreferencesKey("home_server_code_${sanitizeScope(scope)}")
+        fun homeServerJoinedAtKey(scope: String) = longPreferencesKey("home_server_joined_at_${sanitizeScope(scope)}")
+        fun autoReplyEnabledKey(scope: String) = booleanPreferencesKey("auto_reply_enabled_${sanitizeScope(scope)}")
+        fun autoReplyTextKey(scope: String) = stringPreferencesKey("auto_reply_text_${sanitizeScope(scope)}")
+        fun autoReplyImageUrlKey(scope: String) = stringPreferencesKey("auto_reply_image_url_${sanitizeScope(scope)}")
+        fun autoReplyCooldownsKey(scope: String) = stringPreferencesKey("auto_reply_cooldowns_${sanitizeScope(scope)}")
+        fun surveyVisitedPagesKey(scope: String) = stringPreferencesKey("survey_visited_pages_${sanitizeScope(scope)}")
+        fun surveyCompletedKey(scope: String) = booleanPreferencesKey("survey_completed_${sanitizeScope(scope)}")
+        fun surveyDismissedKey(scope: String) = booleanPreferencesKey("survey_dismissed_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -453,6 +473,50 @@ class PreferencesStore(private val context: Context) {
             sleepModeTargetMinutes = (prefs[Keys.SLEEP_MODE_TARGET_MIN] ?: 480).coerceIn(10, 960),
             sleepModeAlarmId = prefs[Keys.SLEEP_MODE_ALARM_ID] ?: 0L,
             sleepModeWakeNote = prefs[Keys.SLEEP_MODE_WAKE_NOTE] ?: "",
+            sleepTemplatesJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.sleepTemplatesKey(scope)] ?: "[]"
+            },
+            homeServerCode = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.homeServerCodeKey(scope)] ?: ""
+            },
+            homeServerJoinedAtMs = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.homeServerJoinedAtKey(scope)] ?: 0L
+            },
+            autoReplyEnabled = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.autoReplyEnabledKey(scope)] ?: false
+            },
+            autoReplyText = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.autoReplyTextKey(scope)] ?: ""
+            },
+            autoReplyImageUrl = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.autoReplyImageUrlKey(scope)] ?: ""
+            },
+            autoReplyCooldownsJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.autoReplyCooldownsKey(scope)] ?: "{}"
+            },
+            surveyVisitedPages = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.surveyVisitedPagesKey(scope)]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            },
+            surveyCompleted = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.surveyCompletedKey(scope)] ?: false
+            },
+            surveyDismissed = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.surveyDismissedKey(scope)] ?: false
+            },
         )
     }
 
@@ -1056,6 +1120,73 @@ class PreferencesStore(private val context: Context) {
             prefs[Keys.SLEEP_MODE_TARGET_MIN] = targetMinutes.coerceIn(10, 960)
             prefs[Keys.SLEEP_MODE_ALARM_ID] = alarmId.coerceAtLeast(0L)
             prefs[Keys.SLEEP_MODE_WAKE_NOTE] = wakeNote.trim().take(300)
+        }
+    }
+
+    suspend fun setSleepTemplatesJson(json: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.sleepTemplatesKey(scope)] = json.ifBlank { "[]" }
+        }
+    }
+
+    suspend fun setHomeServerSelection(countryCode: String, joinedAtMs: Long) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.homeServerCodeKey(scope)] = countryCode.trim().uppercase().take(8)
+            prefs[Keys.homeServerJoinedAtKey(scope)] = joinedAtMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setAutoReplyConfig(enabled: Boolean, message: String, imageUrl: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.autoReplyEnabledKey(scope)] = enabled
+            prefs[Keys.autoReplyTextKey(scope)] = message.trim().take(500)
+            prefs[Keys.autoReplyImageUrlKey(scope)] = imageUrl.trim().take(500)
+        }
+    }
+
+    suspend fun recordAutoReplySent(senderUid: String, sentAtMs: Long = System.currentTimeMillis()) {
+        if (senderUid.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.autoReplyCooldownsKey(scope)
+            val obj = runCatching { org.json.JSONObject(prefs[key] ?: "{}") }.getOrDefault(org.json.JSONObject())
+            obj.put(senderUid, sentAtMs)
+            // Keep at most 150 recent senders
+            val keys = obj.keys().asSequence().toList()
+            if (keys.size > 150) {
+                keys.sortedBy { obj.optLong(it, 0L) }
+                    .take(keys.size - 150)
+                    .forEach { obj.remove(it) }
+            }
+            prefs[key] = obj.toString()
+        }
+    }
+
+    suspend fun recordSurveyVisitedPage(pageKey: String) {
+        if (pageKey.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.surveyVisitedPagesKey(scope)
+            val current = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            current.add(pageKey.trim().take(40))
+            prefs[key] = current.toList().takeLast(30).joinToString(",")
+        }
+    }
+
+    suspend fun setSurveyCompleted(completed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.surveyCompletedKey(scope)] = completed
+        }
+    }
+
+    suspend fun setSurveyDismissed(dismissed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.surveyDismissedKey(scope)] = dismissed
         }
     }
 }

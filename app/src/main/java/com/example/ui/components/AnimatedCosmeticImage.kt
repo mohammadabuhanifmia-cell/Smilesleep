@@ -215,6 +215,16 @@ object CosmeticMediaSupport {
     }
 
     /**
+     * Fast non-blocking check to see if a remote/data cosmetic is already cached locally on disk.
+     */
+    fun peekCachedFile(context: Context, source: String): File? {
+        val clean = source.trim()
+        if (!isValidCosmeticSource(clean)) return null
+        val file = File(cacheDir(context), "${sha256Hex(clean)}.bin")
+        return if (file.exists() && file.length() > 16L) file else null
+    }
+
+    /**
      * Returns a local disk file holding the EXACT raw untouched bytes of an HTTPS URL
      * or `data:image/...;base64,...` URI — zero resizing, zero re-encoding, zero frame loss.
      */

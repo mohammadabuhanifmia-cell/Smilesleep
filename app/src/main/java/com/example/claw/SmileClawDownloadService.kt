@@ -44,7 +44,8 @@ class SmileClawDownloadService : Service() {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -173,7 +174,7 @@ class SmileClawDownloadService : Service() {
             val targetFile = File(modelsDir, variant.fileName)
             val partFile = File(modelsDir, "${variant.fileName}.part")
 
-            if (targetFile.exists() && targetFile.length() > 1024L * 1024L && isValidGgufHeader(targetFile)) {
+            if (isValidCompleteModelFile(targetFile, variant)) {
                 _state.value = ModelDownloadState.Completed(
                     modelId = variant.id,
                     fileName = variant.fileName,
@@ -183,12 +184,16 @@ class SmileClawDownloadService : Service() {
                 stopForegroundCompat(removeNotification = true)
                 stopSelf()
                 return@launch
+            } else if (targetFile.exists()) {
+                // Clean up any partial or corrupt final file left from an interrupted run
+                runCatching { targetFile.delete() }
             }
 
             try {
                 var existingBytes = if (partFile.exists()) partFile.length() else 0L
                 val requestBuilder = Request.Builder()
                     .url(variant.downloadUrl)
+                    .header("User-Agent", "Smilesleep-SmileClaw/1.0 (Android)")
                     .header("Accept-Encoding", "identity")
                 if (existingBytes > 0L) {
                     requestBuilder.header("Range", "bytes=$existingBytes-")
@@ -214,7 +219,13 @@ class SmileClawDownloadService : Service() {
                         existingBytes = 0L
                     }
 
-                    val totalBytes = resolveTotalBytes(response.header("Content-Range"), body.contentLength(), existingBytes, variant.approxSizeBytes)
+                    val responseContentLength = body.contentLength()
+                    val serverTotalBytes = resolveServerTotalBytes(
+                        contentRange = response.header("Content-Range"),
+                        contentLength = responseContentLength,
+                        existingBytes = existingBytes,
+                    )
+                    val totalBytes = serverTotalBytes ?: variant.approxSizeBytes
                     var downloadedBytes = existingBytes
                     var lastReportTime = System.currentTimeMillis()
                     var lastReportBytes = downloadedBytes
@@ -265,7 +276,12 @@ class SmileClawDownloadService : Service() {
 
                     if (!isActive) return@use
 
-                    if (!isValidGgufHeader(partFile)) {
+                    // Verify stream did not hit premature EOF before expected size
+                    if (serverTotalBytes != null && downloadedBytes < serverTotalBytes) {
+                        throw IOException("Connection ended early ($downloadedBytes / $serverTotalBytes bytes)")
+                    }
+
+                    if (!isValidGgufHeader(partFile) || partFile.length() < 1024L * 1024L) {
                         runCatching { partFile.delete() }
                         throw IOException("Downloaded file is not a valid GGUF model archive")
                     }
@@ -328,12 +344,11 @@ class SmileClawDownloadService : Service() {
         }
     }
 
-    private fun resolveTotalBytes(
+    private fun resolveServerTotalBytes(
         contentRange: String?,
         contentLength: Long,
         existingBytes: Long,
-        fallbackBytes: Long,
-    ): Long {
+    ): Long? {
         if (!contentRange.isNullOrBlank()) {
             val slashIdx = contentRange.lastIndexOf('/')
             if (slashIdx != -1) {
@@ -342,7 +357,7 @@ class SmileClawDownloadService : Service() {
             }
         }
         if (contentLength > 0L) return existingBytes + contentLength
-        return fallbackBytes
+        return null
     }
 
     private fun registerNetworkMonitor() {
@@ -444,6 +459,16 @@ class SmileClawDownloadService : Service() {
             if (_state.value is ModelDownloadState.Completed || _state.value is ModelDownloadState.Error) {
                 _state.value = ModelDownloadState.Idle
             }
+        }
+
+        fun isValidCompleteModelFile(file: File, variant: SmileClawModelVariant? = null): Boolean {
+            if (!isValidGgufHeader(file)) return false
+            val minExpected = if (variant != null && !variant.isImported && variant.approxSizeBytes > 50_000_000L) {
+                (variant.approxSizeBytes * 0.75).toLong()
+            } else {
+                1024L * 1024L
+            }
+            return file.length() >= minExpected
         }
 
         fun isValidGgufHeader(file: File): Boolean {

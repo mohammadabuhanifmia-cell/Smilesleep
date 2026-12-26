@@ -85,14 +85,12 @@ fun SmileClawModelSelectorSheet(
     activeModelId: String,
     downloadState: ModelDownloadState,
     engineState: EngineState,
-    isImporting: Boolean,
     onSelectOrDownload: (SmileClawModelVariant) -> Unit,
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onDeleteModel: (SmileClawModelVariant) -> Unit,
     onToggleBookmark: (String) -> Unit,
-    onImportLocalGguf: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -159,35 +157,11 @@ fun SmileClawModelSelectorSheet(
                 MetaChip(icon = Icons.Rounded.Favorite, label = "398")
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Available GGUF Files",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                OutlinedButton(
-                    onClick = onImportLocalGguf,
-                    enabled = !isImporting,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("import_local_gguf_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isImporting) "Importing..." else "Import .gguf",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
-            }
+            Text(
+                text = "Available GGUF Files",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),

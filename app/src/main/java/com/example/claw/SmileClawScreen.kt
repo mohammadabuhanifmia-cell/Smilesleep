@@ -5,9 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -38,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.StarBorder
@@ -47,18 +45,21 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +69,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -103,6 +105,7 @@ fun SmileClawScreen(
     viewModel: SmileClawViewModel,
     initialAction: ExploreHubLaunchAction = ExploreHubLaunchAction.SMILE_CLAW_CHAT,
     openScheduleImmediately: Boolean = false,
+    onOpenModelSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -125,10 +128,8 @@ fun SmileClawScreen(
     val liveStreaming by viewModel.liveStreamingState.collectAsStateWithLifecycle()
     val thinkEnabled by viewModel.thinkEnabled.collectAsStateWithLifecycle()
     val ttsAutoSpeak by viewModel.ttsAutoSpeak.collectAsStateWithLifecycle()
-    val ttsLocaleTag by viewModel.ttsLocaleTag.collectAsStateWithLifecycle()
     val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
     val isPinned by viewModel.isSmileClawPinned.collectAsStateWithLifecycle()
-    val isImporting by viewModel.isImportingModel.collectAsStateWithLifecycle()
     val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
 
     var inputText by rememberSaveable { mutableStateOf("") }
@@ -144,9 +145,10 @@ fun SmileClawScreen(
     var workspaceInitialTab by rememberSaveable {
         mutableIntStateOf(if (initialAction == ExploreHubLaunchAction.SMILE_CLAW_MEMORY) 2 else 0)
     }
+    var showFavoriteDialog by remember { mutableStateOf(false) }
+    var isPinningShortcut by remember { mutableStateOf(false) }
     var showPlusMenu by remember { mutableStateOf(false) }
     var showPromptsMenu by remember { mutableStateOf(false) }
-    var showTtsMenu by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val isScrolledUp by remember {
@@ -154,14 +156,6 @@ fun SmileClawScreen(
             val total = listState.layoutInfo.totalItemsCount
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             total > 1 && lastVisible < total - 2
-        }
-    }
-
-    val ggufPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importLocalGguf(uri)
         }
     }
 
@@ -233,56 +227,67 @@ fun SmileClawScreen(
                     )
                 }
 
-                // Title + Model Selector Pill
-                Column(
+                // Smile Claw Icon + Title + Model Selector Pill
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { showModelSheet = true }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .testTag("smile_claw_model_selector_pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = activeSession?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Smile Claw",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.5.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    ExploreToolRemoteIcon(
+                        url = SMILE_CLAW_ICON_URL,
+                        fallbackIcon = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Smile Claw avatar",
+                        modifier = Modifier.size(30.dp),
+                        shape = RoundedCornerShape(9.dp),
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val dotColor = when (engineState) {
-                            is EngineState.Ready -> smile.successIcon
-                            is EngineState.Loading -> smile.amberIcon
-                            is EngineState.Error -> smile.coralIcon
-                            EngineState.Unloaded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = activeModelLabel,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = activeSession?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Smile Claw",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Select model",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val dotColor = when (engineState) {
+                                is EngineState.Ready -> smile.successIcon
+                                is EngineState.Loading -> smile.amberIcon
+                                is EngineState.Error -> smile.coralIcon
+                                EngineState.Unloaded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Text(
+                                text = activeModelLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Select model",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                 }
 
@@ -324,12 +329,12 @@ fun SmileClawScreen(
                 }
 
                 IconButton(
-                    onClick = { viewModel.toggleSmileClawFavorite() },
+                    onClick = { showFavoriteDialog = true },
                     modifier = Modifier.testTag("smile_claw_favorite_pin_button"),
                 ) {
                     Icon(
                         imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                        contentDescription = if (isPinned) "Remove Smile Claw from favorites" else "Pin Smile Claw to navigation bar",
+                        contentDescription = "Favorite & Home Screen Shortcut options",
                         tint = if (isPinned) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onBackground,
                     )
                 }
@@ -342,12 +347,11 @@ fun SmileClawScreen(
                 activeStatus = activeStatus,
                 downloadState = downloadState,
                 engineState = engineState,
-                isImporting = isImporting,
                 onDownloadDefault = { viewModel.startDefaultModelDownload() },
                 onPause = { viewModel.pauseDownload() },
                 onResume = { viewModel.resumeDownload() },
                 onCancel = { viewModel.cancelDownload() },
-                onImportGguf = { ggufPickerLauncher.launch(arrayOf("*/*")) },
+                onOpenModelSettings = onOpenModelSettings,
                 onOpenModels = { showModelSheet = true },
                 onReloadModel = { viewModel.autoLoadActiveModelIfInstalled() },
             )
@@ -454,7 +458,7 @@ fun SmileClawScreen(
                     }
                 }
 
-                // Floating Scroll-to-Bottom Button (matching Screenshot 3)
+                // Floating Scroll-to-Bottom Button
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isScrolledUp,
                     enter = fadeIn(),
@@ -491,16 +495,14 @@ fun SmileClawScreen(
                 }
             }
 
-            // Bottom Message Composer Bar (matching Screenshots 1, 3, 4)
+            // Bottom Message Composer Bar
             SmileClawComposerBar(
                 inputText = inputText,
                 onInputTextChange = { inputText = it },
                 thinkEnabled = thinkEnabled,
                 onToggleThink = { viewModel.setThinkEnabled(!thinkEnabled) },
                 ttsAutoSpeak = ttsAutoSpeak,
-                ttsLocaleTag = ttsLocaleTag,
                 onToggleTtsAutoSpeak = { viewModel.toggleTtsAutoSpeak() },
-                onSelectTtsLocale = { viewModel.setTtsLocaleTag(it) },
                 isGenerating = liveStreaming.isGenerating,
                 canSend = inputText.isNotBlank(),
                 onSend = {
@@ -513,10 +515,10 @@ fun SmileClawScreen(
                 onShowPlusMenuChange = { showPlusMenu = it },
                 showPromptsMenu = showPromptsMenu,
                 onShowPromptsMenuChange = { showPromptsMenu = it },
-                showTtsMenu = showTtsMenu,
-                onShowTtsMenuChange = { showTtsMenu = it },
-                onOpenModels = { showModelSheet = true },
-                onImportGguf = { ggufPickerLauncher.launch(arrayOf("*/*")) },
+                onOpenWorkspace = { tab ->
+                    workspaceInitialTab = tab
+                    showWorkspaceSheet = true
+                },
                 onNewChat = { viewModel.createNewChat() },
                 onInsertPrompt = { prompt ->
                     inputText = prompt
@@ -525,13 +527,30 @@ fun SmileClawScreen(
         }
     }
 
+    if (showFavoriteDialog) {
+        SmileClawFavoriteDialog(
+            isPinned = isPinned,
+            isPinningShortcut = isPinningShortcut,
+            onTogglePinned = { pinned ->
+                viewModel.setSmileClawPinned(pinned)
+            },
+            onAddHomeShortcut = {
+                isPinningShortcut = true
+                viewModel.addSmileClawHomeShortcut {
+                    isPinningShortcut = false
+                    showFavoriteDialog = false
+                }
+            },
+            onDismiss = { showFavoriteDialog = false },
+        )
+    }
+
     if (showModelSheet) {
         SmileClawModelSelectorSheet(
             modelStatuses = modelStatuses,
             activeModelId = activeModelId,
             downloadState = downloadState,
             engineState = engineState,
-            isImporting = isImporting,
             onSelectOrDownload = { variant ->
                 viewModel.selectOrDownloadModel(variant)
             },
@@ -540,7 +559,6 @@ fun SmileClawScreen(
             onCancelDownload = { viewModel.cancelDownload() },
             onDeleteModel = { viewModel.deleteInstalledModel(it) },
             onToggleBookmark = { viewModel.toggleBookmarkModel(it) },
-            onImportLocalGguf = { ggufPickerLauncher.launch(arrayOf("*/*")) },
             onDismiss = { showModelSheet = false },
         )
     }
@@ -574,16 +592,141 @@ fun SmileClawScreen(
 }
 
 @Composable
+private fun SmileClawFavoriteDialog(
+    isPinned: Boolean,
+    isPinningShortcut: Boolean,
+    onTogglePinned: (Boolean) -> Unit,
+    onAddHomeShortcut: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = smile.cardSurface,
+        icon = {
+            ExploreToolRemoteIcon(
+                url = SMILE_CLAW_ICON_URL,
+                fallbackIcon = Icons.Rounded.AutoAwesome,
+                contentDescription = "Smile Claw icon",
+                modifier = Modifier.size(56.dp),
+                shape = RoundedCornerShape(16.dp),
+            )
+        },
+        title = {
+            Text(
+                text = "Smile Claw Quick Access",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = smile.mutedPill.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onTogglePinned(!isPinned) }
+                        .testTag("favorite_dialog_pin_nav_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                            contentDescription = null,
+                            tint = if (isPinned) Color(0xFFF59E0B) else primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pin to App Navigation",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = "Show Smile Claw directly in your bottom navigation bar",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = isPinned,
+                            onCheckedChange = onTogglePinned,
+                            modifier = Modifier.testTag("favorite_dialog_pin_nav_switch"),
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = smile.blueSoft,
+                    border = BorderStroke(1.dp, primary.copy(alpha = 0.32f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !isPinningShortcut, onClick = onAddHomeShortcut)
+                        .testTag("favorite_dialog_add_home_shortcut"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (isPinningShortcut) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = primary,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AddToHomeScreen,
+                                contentDescription = null,
+                                tint = primary,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Add to Phone Home Screen",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = primary,
+                            )
+                            Text(
+                                text = "Create a launcher shortcut with the Smile Claw icon",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = smile.infoText,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("favorite_dialog_done_button"),
+            ) {
+                Text("Done")
+            }
+        },
+    )
+}
+
+@Composable
 private fun ModelStatusBanner(
     activeStatus: InstalledModelStatus?,
     downloadState: ModelDownloadState,
     engineState: EngineState,
-    isImporting: Boolean,
     onDownloadDefault: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
-    onImportGguf: () -> Unit,
+    onOpenModelSettings: () -> Unit,
     onOpenModels: () -> Unit,
     onReloadModel: () -> Unit,
 ) {
@@ -760,7 +903,7 @@ private fun ModelStatusBanner(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Download LFM3-1.7B-Q4_K_M.gguf (~1.10 GB) once for private, offline Arabic & English reasoning, or import an existing .gguf file.",
+                        text = "Download LFM3-1.7B-Q4_K_M.gguf (~1.10 GB) once for private, offline reasoning, or manage local .gguf files in Settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -780,14 +923,13 @@ private fun ModelStatusBanner(
                             Text("Download (1.10 GB)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
-                            onClick = onImportGguf,
-                            enabled = !isImporting,
+                            onClick = onOpenModelSettings,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("banner_import_gguf_button"),
+                            modifier = Modifier.testTag("banner_open_model_settings_button"),
                         ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (isImporting) "Importing" else "Import")
+                            Text("Settings")
                         }
                     }
                     TextButton(
@@ -809,13 +951,12 @@ private fun SmileClawEmptyState(
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
     val suggestions = remember {
         listOf(
             "Remind me tomorrow at 9:00 AM to review my notes",
             "Save a note titled Weekend Plan with 3 priorities",
-            "Remember that I prefer concise replies in Arabic & English",
-            "اشرح لي مفهوم الذكاء الاصطناعي المحلي باختصار",
+            "Remember that I prefer concise answers",
+            "Summarize key ideas for better daily focus",
         )
     }
 
@@ -824,20 +965,13 @@ private fun SmileClawEmptyState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = smile.blueSoft,
-            modifier = Modifier.size(64.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Psychology,
-                    contentDescription = null,
-                    tint = primary,
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-        }
+        ExploreToolRemoteIcon(
+            url = SMILE_CLAW_ICON_URL,
+            fallbackIcon = Icons.Rounded.AutoAwesome,
+            contentDescription = "Smile Claw icon",
+            modifier = Modifier.size(72.dp),
+            shape = RoundedCornerShape(22.dp),
+        )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Smile Claw",
@@ -847,9 +981,9 @@ private fun SmileClawEmptyState(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = if (isModelInstalled) {
-                "Offline reasoning, Arabic/English chat, memory, notes & scheduled tasks."
+                "Offline reasoning, persistent memory, notes & scheduled tasks."
             } else {
-                "Download LFM3-1.7B above or import a local .gguf file to start chatting offline."
+                "Download LFM3-1.7B above or configure a local .gguf file in Settings."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -860,25 +994,22 @@ private fun SmileClawEmptyState(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             suggestions.forEachIndexed { idx, prompt ->
-                val dir = detectTextDirection(prompt)
-                CompositionLocalProvider(LocalLayoutDirection provides dir) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = smile.mutedPill.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, smile.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onPromptSuggestion(prompt) }
-                            .testTag("smile_claw_suggestion_$idx"),
-                    ) {
-                        Text(
-                            text = prompt,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        )
-                    }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = smile.mutedPill.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPromptSuggestion(prompt) }
+                        .testTag("smile_claw_suggestion_$idx"),
+                ) {
+                    Text(
+                        text = prompt,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    )
                 }
             }
         }
@@ -892,9 +1023,7 @@ private fun SmileClawComposerBar(
     thinkEnabled: Boolean,
     onToggleThink: () -> Unit,
     ttsAutoSpeak: Boolean,
-    ttsLocaleTag: String,
     onToggleTtsAutoSpeak: () -> Unit,
-    onSelectTtsLocale: (String) -> Unit,
     isGenerating: Boolean,
     canSend: Boolean,
     onSend: () -> Unit,
@@ -903,10 +1032,7 @@ private fun SmileClawComposerBar(
     onShowPlusMenuChange: (Boolean) -> Unit,
     showPromptsMenu: Boolean,
     onShowPromptsMenuChange: (Boolean) -> Unit,
-    showTtsMenu: Boolean,
-    onShowTtsMenuChange: (Boolean) -> Unit,
-    onOpenModels: () -> Unit,
-    onImportGguf: () -> Unit,
+    onOpenWorkspace: (Int) -> Unit,
     onNewChat: () -> Unit,
     onInsertPrompt: (String) -> Unit,
 ) {
@@ -966,7 +1092,7 @@ private fun SmileClawComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // + Action Menu
+                    // + Chat & Agent Action Menu (no model import/settings clutter here)
                     Box {
                         IconButton(
                             onClick = { onShowPlusMenuChange(true) },
@@ -974,7 +1100,7 @@ private fun SmileClawComposerBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Model and chat actions",
+                                contentDescription = "Chat and agent actions",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -983,27 +1109,44 @@ private fun SmileClawComposerBar(
                             onDismissRequest = { onShowPlusMenuChange(false) },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Import local .gguf model") },
-                                leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                                onClick = {
-                                    onShowPlusMenuChange(false)
-                                    onImportGguf()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Browse & download LFM3 models") },
-                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                onClick = {
-                                    onShowPlusMenuChange(false)
-                                    onOpenModels()
-                                },
-                            )
-                            DropdownMenuItem(
                                 text = { Text("Start new chat") },
                                 leadingIcon = { Icon(Icons.Outlined.EditNote, contentDescription = null) },
                                 onClick = {
                                     onShowPlusMenuChange(false)
                                     onNewChat()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Schedule a task") },
+                                leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
+                                onClick = {
+                                    onShowPlusMenuChange(false)
+                                    onInsertPrompt("Schedule a task for 9:00 AM tomorrow to ")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save a note") },
+                                leadingIcon = { Icon(Icons.Rounded.NoteAdd, contentDescription = null) },
+                                onClick = {
+                                    onShowPlusMenuChange(false)
+                                    onInsertPrompt("Save a note titled ")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remember a fact") },
+                                leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, contentDescription = null) },
+                                onClick = {
+                                    onShowPlusMenuChange(false)
+                                    onInsertPrompt("Remember this about me: ")
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Open Tasks, Notes & Memory") },
+                                leadingIcon = { Icon(Icons.Outlined.EventNote, contentDescription = null) },
+                                onClick = {
+                                    onShowPlusMenuChange(false)
+                                    onOpenWorkspace(0)
                                 },
                             )
                         }
@@ -1056,16 +1199,16 @@ private fun SmileClawComposerBar(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("تحدث معي بالعربية") },
+                                text = { Text("Summarize clearly") },
                                 onClick = {
                                     onShowPromptsMenuChange(false)
-                                    onInsertPrompt("من فضلك ساعدني في ")
+                                    onInsertPrompt("Summarize the following clearly: ")
                                 },
                             )
                         }
                     }
 
-                    // Think Pill Toggle (Matches Screenshot 1 OFF & Screenshot 3 ON)
+                    // Think Pill Toggle
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = if (thinkEnabled) darkFill else Color.Transparent,
@@ -1105,68 +1248,33 @@ private fun SmileClawComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Speaker + Language Dropdown Pill (Android TTS)
-                    Box {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (ttsAutoSpeak) smile.blueSoft else smile.mutedPill,
-                            border = if (ttsAutoSpeak) BorderStroke(1.dp, primary.copy(alpha = 0.45f)) else null,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onShowTtsMenuChange(true) }
-                                .testTag("smile_claw_tts_pill"),
+                    // Direct ON / OFF TTS Auto-Speak Toggle (language auto-detected per reply)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (ttsAutoSpeak) smile.blueSoft else smile.mutedPill,
+                        border = if (ttsAutoSpeak) BorderStroke(1.dp, primary.copy(alpha = 0.45f)) else null,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onToggleTtsAutoSpeak)
+                            .testTag("smile_claw_tts_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (ttsAutoSpeak) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
-                                    contentDescription = "Voice readout settings",
-                                    tint = if (ttsAutoSpeak) primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = showTtsMenu,
-                            onDismissRequest = { onShowTtsMenuChange(false) },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (ttsAutoSpeak) "Auto-speak replies: ON" else "Auto-speak replies: OFF") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (ttsAutoSpeak) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    onShowTtsMenuChange(false)
-                                    onToggleTtsAutoSpeak()
-                                },
+                            Icon(
+                                imageVector = if (ttsAutoSpeak) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                                contentDescription = if (ttsAutoSpeak) "Auto voice readout ON" else "Auto voice readout OFF",
+                                tint = if (ttsAutoSpeak) primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
                             )
-                            HorizontalDivider()
-                            listOf("auto" to "Voice: Auto (AR / EN)", "en" to "Voice: English", "ar" to "Voice: العربية").forEach { (tag, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    trailingIcon = {
-                                        if (ttsLocaleTag == tag) Icon(Icons.Rounded.Check, contentDescription = null, tint = primary)
-                                    },
-                                    onClick = {
-                                        onShowTtsMenuChange(false)
-                                        onSelectTtsLocale(tag)
-                                    },
-                                )
-                            }
+                            Text(
+                                text = if (ttsAutoSpeak) "On" else "Off",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (ttsAutoSpeak) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 

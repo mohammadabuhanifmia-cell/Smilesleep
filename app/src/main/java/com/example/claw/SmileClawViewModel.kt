@@ -103,7 +103,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         (LFM3_DEFAULT_CATALOG + importedVariants).map { variant ->
             val file = variant.resolveFile(app)
             val part = variant.resolvePartFile(app)
-            val installed = file.exists() && SmileClawDownloadService.isValidGgufHeader(file)
+            val installed = SmileClawDownloadService.isValidCompleteModelFile(file, variant)
             val partBytes = if (part.exists()) part.length() else 0L
             InstalledModelStatus(
                 variant = variant,
@@ -158,7 +158,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                     SmileClawInferenceService.isAppInForeground
                 ) {
                     lastAutoSpokenMessageId = latest.id
-                    ttsController.speak(latest.id, latest.content, ttsLocaleTag.value)
+                    ttsController.speak(latest.id, latest.content, "auto")
                 }
             }
         }
@@ -202,15 +202,16 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun isActiveModelInstalled(): Boolean {
-        val file = activeModelVariant().resolveFile(app)
-        return file.exists() && SmileClawDownloadService.isValidGgufHeader(file)
+        val variant = activeModelVariant()
+        val file = variant.resolveFile(app)
+        return SmileClawDownloadService.isValidCompleteModelFile(file, variant)
     }
 
     fun autoLoadActiveModelIfInstalled() {
         viewModelScope.launch {
             val variant = activeModelVariant()
             val file = variant.resolveFile(app)
-            if (file.exists() && SmileClawDownloadService.isValidGgufHeader(file)) {
+            if (SmileClawDownloadService.isValidCompleteModelFile(file, variant)) {
                 SmileClawEngine.ensureModelLoaded(
                     modelId = variant.id,
                     modelName = variant.fileName,
@@ -224,6 +225,15 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.setHasSeenExploreHubNotice(true)
     }
 
+    fun setSmileClawPinned(pinned: Boolean) {
+        prefs.setSmileClawPinned(pinned)
+        _uiNotice.value = if (pinned) {
+            "Smile Claw pinned to navigation bar"
+        } else {
+            "Smile Claw unpinned from navigation bar"
+        }
+    }
+
     fun toggleSmileClawFavorite(): Boolean {
         val pinned = prefs.toggleSmileClawPinned()
         _uiNotice.value = if (pinned) {
@@ -232,6 +242,25 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
             "Smile Claw unpinned from navigation bar"
         }
         return pinned
+    }
+
+    fun addSmileClawHomeShortcut(onFinished: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            when (val res = SmileClawShortcutHelper.pinSmileClawToHomeScreen(app)) {
+                PinShortcutResult.Requested -> {
+                    _uiNotice.value = "Confirm adding Smile Claw to your Home screen"
+                    onFinished(true)
+                }
+                PinShortcutResult.NotSupportedByLauncher -> {
+                    _uiNotice.value = "Your launcher does not support automatic pinned shortcuts"
+                    onFinished(false)
+                }
+                is PinShortcutResult.Failed -> {
+                    _uiNotice.value = res.message
+                    onFinished(false)
+                }
+            }
+        }
     }
 
     fun setThinkEnabled(enabled: Boolean) {
@@ -249,7 +278,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleSpeakMessage(message: SmileClawMessageEntity) {
-        ttsController.speak(message.id, message.content, ttsLocaleTag.value)
+        ttsController.speak(message.id, message.content, "auto")
     }
 
     fun toggleBookmarkModel(modelId: String) {
@@ -258,7 +287,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectOrDownloadModel(variant: SmileClawModelVariant) {
         val file = variant.resolveFile(app)
-        if (file.exists() && SmileClawDownloadService.isValidGgufHeader(file)) {
+        if (SmileClawDownloadService.isValidCompleteModelFile(file, variant)) {
             prefs.setActiveModelId(variant.id)
             viewModelScope.launch {
                 val res = SmileClawEngine.ensureModelLoaded(variant.id, variant.fileName, file.absolutePath)
@@ -376,8 +405,8 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
 
         val variant = activeModelVariant()
         val modelFile = variant.resolveFile(app)
-        if (!modelFile.exists() || !SmileClawDownloadService.isValidGgufHeader(modelFile)) {
-            _uiNotice.value = "Download or import ${variant.fileName} first"
+        if (!SmileClawDownloadService.isValidCompleteModelFile(modelFile, variant)) {
+            _uiNotice.value = "Download ${variant.fileName} first or import a .gguf model in Settings"
             return
         }
 

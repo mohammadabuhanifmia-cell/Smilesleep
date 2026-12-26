@@ -142,6 +142,7 @@ import com.example.claw.ExploreHubScreen
 import com.example.claw.SmileClawInferenceService
 import com.example.claw.SmileClawNotificationHelper
 import com.example.claw.SmileClawScreen
+import com.example.claw.SmileClawShortcutHelper
 import com.example.claw.SmileClawViewModel
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
@@ -170,7 +171,8 @@ class MainActivity : ComponentActivity() {
         pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
         pendingOpenUpdate.value = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true
-        pendingOpenSmileClaw.value = intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false) == true
+        pendingOpenSmileClaw.value = intent?.action == SmileClawShortcutHelper.ACTION_OPEN_SMILE_CLAW ||
+            intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false) == true
         pendingSmileClawSessionId.value = intent?.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L) ?: -1L
         pendingSmileClawSchedule.value = intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false) == true
         setContent {
@@ -201,7 +203,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             pendingOpenUpdate.value = true
         }
-        if (intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false)) {
+        if (intent.action == SmileClawShortcutHelper.ACTION_OPEN_SMILE_CLAW ||
+            intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false)
+        ) {
             pendingOpenSmileClaw.value = true
             pendingSmileClawSessionId.value = intent.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L)
             pendingSmileClawSchedule.value = intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false)
@@ -352,6 +356,11 @@ private fun SmilesleepMainApp(
 ) {
     val clawVm: SmileClawViewModel = viewModel()
     val isSmileClawPinned by clawVm.isSmileClawPinned.collectAsStateWithLifecycle()
+    val clawModelStatuses by clawVm.modelVariantsStatus.collectAsStateWithLifecycle()
+    val clawActiveModelId by clawVm.activeModelId.collectAsStateWithLifecycle()
+    val clawDownloadState by clawVm.downloadState.collectAsStateWithLifecycle()
+    val clawEngineState by clawVm.engineState.collectAsStateWithLifecycle()
+    val clawIsImporting by clawVm.isImportingModel.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -495,6 +504,7 @@ private fun SmilesleepMainApp(
     var showSmileClaw by remember { mutableStateOf(false) }
     var smileClawLaunchAction by remember { mutableStateOf(ExploreHubLaunchAction.SMILE_CLAW_CHAT) }
     var smileClawOpenSchedule by remember { mutableStateOf(false) }
+    var openSettingsOfflineAi by remember { mutableStateOf(false) }
     var showPrayerAdhan by remember { mutableStateOf(false) }
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
@@ -1370,6 +1380,19 @@ private fun SmilesleepMainApp(
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                                 onAddOrUpdatePreSleepTask = vm::addOrUpdatePreSleepTask,
                                 onDeletePreSleepTask = vm::deletePreSleepTask,
+                                clawModelStatuses = clawModelStatuses,
+                                clawActiveModelId = clawActiveModelId,
+                                clawDownloadState = clawDownloadState,
+                                clawEngineState = clawEngineState,
+                                clawIsImporting = clawIsImporting,
+                                onClawSelectOrDownload = clawVm::selectOrDownloadModel,
+                                onClawPauseDownload = clawVm::pauseDownload,
+                                onClawResumeDownload = clawVm::resumeDownload,
+                                onClawCancelDownload = clawVm::cancelDownload,
+                                onClawDeleteModel = clawVm::deleteInstalledModel,
+                                onClawImportLocalGguf = clawVm::importLocalGguf,
+                                openOfflineAiInitially = openSettingsOfflineAi,
+                                onConsumedOpenOfflineAi = { openSettingsOfflineAi = false },
                             )
                         }
                         }
@@ -1628,6 +1651,13 @@ private fun SmilesleepMainApp(
                     onBack = {
                         smileClawOpenSchedule = false
                         showSmileClaw = false
+                    },
+                    onOpenModelSettings = {
+                        smileClawOpenSchedule = false
+                        showSmileClaw = false
+                        showExploreHub = false
+                        openSettingsOfflineAi = true
+                        currentTab = AppDestination.SETTINGS
                     },
                 )
             }

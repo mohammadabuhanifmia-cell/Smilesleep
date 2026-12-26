@@ -124,7 +124,20 @@ import com.example.data.PreSleepTaskCodec
 import com.example.data.UserEntitlement
 import com.example.util.AppIconManager
 import com.example.util.AppIconOption
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import com.example.claw.EngineState
+import com.example.claw.InstalledModelStatus
+import com.example.claw.ModelDownloadState
+import com.example.claw.SmileClawModelVariant
+import com.example.claw.formatByteSize
 import com.example.update.UpdateDownloadState
 import com.example.update.VersionHelper
 import com.example.widget.PrayerAdhanWidgetProvider
@@ -178,6 +191,19 @@ fun SettingsScreen(
     onOpenNavDrawer: (() -> Unit)? = null,
     onAddOrUpdatePreSleepTask: (PreSleepTask) -> Unit = {},
     onDeletePreSleepTask: (String) -> Unit = {},
+    clawModelStatuses: List<InstalledModelStatus> = emptyList(),
+    clawActiveModelId: String = "",
+    clawDownloadState: ModelDownloadState = ModelDownloadState.Idle,
+    clawEngineState: EngineState = EngineState.Unloaded,
+    clawIsImporting: Boolean = false,
+    onClawSelectOrDownload: (SmileClawModelVariant) -> Unit = {},
+    onClawPauseDownload: () -> Unit = {},
+    onClawResumeDownload: () -> Unit = {},
+    onClawCancelDownload: () -> Unit = {},
+    onClawDeleteModel: (SmileClawModelVariant) -> Unit = {},
+    onClawImportLocalGguf: (Uri) -> Unit = {},
+    openOfflineAiInitially: Boolean = false,
+    onConsumedOpenOfflineAi: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val context = LocalContext.current
@@ -185,7 +211,13 @@ fun SettingsScreen(
     var versionTapCount by remember { mutableIntStateOf(0) }
     var editingPreSleepTask by remember { mutableStateOf<PreSleepTask?>(null) }
     var showPreSleepEditor by remember { mutableStateOf(false) }
-    var expandedGroup by remember { mutableStateOf<String?>(null) }
+    var expandedGroup by remember { mutableStateOf<String?>(if (openOfflineAiInitially) "offline_ai" else null) }
+    LaunchedEffect(openOfflineAiInitially) {
+        if (openOfflineAiInitially) {
+            expandedGroup = "offline_ai"
+            onConsumedOpenOfflineAi()
+        }
+    }
     val nextFajr = remember { PrayerTimeCalculator.computeNextFajr() }
     val preSleepTasks = remember(preferences.preSleepTasksJson) {
         PreSleepTaskCodec.parse(preferences.preSleepTasksJson)
@@ -1273,6 +1305,461 @@ fun SettingsScreen(
                         }
                     }
                 }
+                    }
+                }
+            }
+
+            // 6. Offline AI Model (Smile Claw) Accordion
+            item {
+                val installedCount = clawModelStatuses.count { it.isInstalled }
+                val activeLabel = clawModelStatuses.firstOrNull { it.variant.id == clawActiveModelId }?.variant?.fileName
+                    ?: "No model selected"
+                val offlineAiSummary = when (clawEngineState) {
+                    is EngineState.Ready -> "Ready • ${clawEngineState.modelName}"
+                    is EngineState.Loading -> "Loading ${clawEngineState.modelName}..."
+                    is EngineState.Error -> "Load issue • Tap to manage or retry"
+                    EngineState.Unloaded -> if (installedCount > 0) {
+                        "$installedCount installed • $activeLabel"
+                    } else {
+                        "Download LFM3-1.7B or import .gguf"
+                    }
+                }
+                val ggufPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        onClawImportLocalGguf(uri)
+                    }
+                }
+                SettingsAccordionHeader(
+                    icon = Icons.Rounded.Memory,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBg = smile.blueSoft,
+                    title = "Offline AI Model (Smile Claw)",
+                    subtitle = offlineAiSummary,
+                    expanded = expandedGroup == "offline_ai",
+                    onToggle = { expandedGroup = if (expandedGroup == "offline_ai") null else "offline_ai" },
+                    testTag = "settings_accordion_offline_ai",
+                )
+                AnimatedVisibility(
+                    visible = expandedGroup == "offline_ai",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SettingsSectionCard(title = "Local GGUF Engine & Import") {
+                            val activeStatus = clawModelStatuses.firstOrNull { it.variant.id == clawActiveModelId }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = when (clawEngineState) {
+                                            is EngineState.Ready -> clawEngineState.modelName
+                                            is EngineState.Loading -> "Loading ${clawEngineState.modelName}..."
+                                            is EngineState.Error -> clawEngineState.modelName
+                                            EngineState.Unloaded -> activeStatus?.variant?.fileName ?: "No Offline Model Loaded"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = when (clawEngineState) {
+                                            is EngineState.Ready -> "Engine loaded in memory and ready offline"
+                                            is EngineState.Loading -> "Initializing native GGUF weights..."
+                                            is EngineState.Error -> clawEngineState.message
+                                            EngineState.Unloaded -> "Download LiquidAI LFM3-1.7B below or import a local .gguf file"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (clawEngineState is EngineState.Error) {
+                                            smile.coralIcon
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = when (clawEngineState) {
+                                        is EngineState.Ready -> smile.successSoft
+                                        is EngineState.Loading -> smile.blueSoft
+                                        is EngineState.Error -> smile.coralSoft
+                                        EngineState.Unloaded -> smile.mutedPill
+                                    },
+                                ) {
+                                    Text(
+                                        text = when (clawEngineState) {
+                                            is EngineState.Ready -> "READY"
+                                            is EngineState.Loading -> "LOADING"
+                                            is EngineState.Error -> "ERROR"
+                                            EngineState.Unloaded -> "IDLE"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = when (clawEngineState) {
+                                            is EngineState.Ready -> smile.successIcon
+                                            is EngineState.Loading -> MaterialTheme.colorScheme.primary
+                                            is EngineState.Error -> smile.coralIcon
+                                            EngineState.Unloaded -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+
+                            if (clawEngineState is EngineState.Error && activeStatus != null && activeStatus.isInstalled) {
+                                Spacer(Modifier.height(10.dp))
+                                Button(
+                                    onClick = { onClawSelectOrDownload(activeStatus.variant) },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_retry_load_model_button"),
+                                ) {
+                                    Text("Retry Loading Model", fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            when (val dl = clawDownloadState) {
+                                is ModelDownloadState.Downloading -> {
+                                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 12.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "Downloading ${dl.fileName}",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "${dl.percent}%",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { dl.progress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "${formatByteSize(dl.bytesDownloaded)} / ${formatByteSize(dl.totalBytes)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                TextButton(onClick = onClawPauseDownload) {
+                                                    Icon(Icons.Rounded.Pause, contentDescription = "Pause download", modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Pause")
+                                                }
+                                                TextButton(onClick = onClawCancelDownload) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Cancel", color = smile.coralIcon)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                is ModelDownloadState.Paused -> {
+                                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 12.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = if (dl.waitingForNetwork) {
+                                                "Paused (waiting for network) • ${dl.fileName} (${dl.percent}%)"
+                                            } else {
+                                                "Paused • ${dl.fileName} (${dl.percent}%)"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { dl.progress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            TextButton(onClick = onClawCancelDownload) {
+                                                Text("Cancel", color = smile.coralIcon)
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Button(
+                                                onClick = onClawResumeDownload,
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.height(48.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Resume (${dl.percent}%)")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                is ModelDownloadState.Error -> {
+                                    HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 12.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Download failed (${dl.fileName}): ${dl.message}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = smile.coralIcon,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            TextButton(onClick = onClawCancelDownload) {
+                                                Text("Dismiss")
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Button(
+                                                onClick = onClawResumeDownload,
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.height(48.dp),
+                                            ) {
+                                                Text("Retry Download")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                else -> Unit
+                            }
+
+                            HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 12.dp))
+
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { ggufPickerLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                                enabled = !clawIsImporting,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_import_gguf_button"),
+                            ) {
+                                if (clawIsImporting) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Importing .gguf model...", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.UploadFile,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Import Local .gguf File", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (clawModelStatuses.isNotEmpty()) {
+                            SettingsSectionCard(title = "LiquidAI LFM3-1.7B & Installed Models") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    clawModelStatuses.forEach { status ->
+                                        val variant = status.variant
+                                        val isActive = variant.id == clawActiveModelId && status.isInstalled
+                                        val isDownloadingThis = clawDownloadState is ModelDownloadState.Downloading &&
+                                            clawDownloadState.modelId == variant.id
+                                        val isPausedThis = clawDownloadState is ModelDownloadState.Paused &&
+                                            clawDownloadState.modelId == variant.id
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (isActive) smile.blueSoft else smile.mutedPill.copy(alpha = 0.65f),
+                                            border = BorderStroke(
+                                                width = if (isActive) 1.4.dp else 1.dp,
+                                                color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else smile.divider,
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    when {
+                                                        isDownloadingThis -> onClawPauseDownload()
+                                                        isPausedThis -> onClawResumeDownload()
+                                                        else -> onClawSelectOrDownload(variant)
+                                                    }
+                                                }
+                                                .testTag("settings_claw_model_${variant.id}"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Text(
+                                                        text = variant.displayLabel,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = if (status.isInstalled) {
+                                                                formatByteSize(status.actualSizeBytes)
+                                                            } else {
+                                                                variant.sizeLabel
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                        if (variant.isRecommended) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = smile.blueSoft,
+                                                            ) {
+                                                                Text(
+                                                                    text = "Recommended",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                                    color = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (variant.isMemoryTight) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = smile.coralSoft,
+                                                            ) {
+                                                                Text(
+                                                                    text = "Memory tight",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                                    color = smile.coralIcon,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (variant.isImported) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = smile.amberSoft,
+                                                            ) {
+                                                                Text(
+                                                                    text = "Imported",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                                    color = smile.amberIcon,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (isActive) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = smile.successSoft,
+                                                            ) {
+                                                                Text(
+                                                                    text = "Active",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                                    color = smile.successIcon,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (status.isInstalled) {
+                                                    if (!isActive) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier
+                                                                .height(48.dp)
+                                                                .clip(RoundedCornerShape(50))
+                                                                .clickable { onClawSelectOrDownload(variant) },
+                                                        ) {
+                                                            Box(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = "Use",
+                                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                                    color = Color.White,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    IconButton(onClick = { onClawDeleteModel(variant) }) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.DeleteOutline,
+                                                            contentDescription = "Delete ${variant.fileName}",
+                                                            tint = smile.coralIcon,
+                                                        )
+                                                    }
+                                                } else if (isDownloadingThis) {
+                                                    IconButton(onClick = onClawPauseDownload) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Pause,
+                                                            contentDescription = "Pause download",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                } else if (isPausedThis) {
+                                                    IconButton(onClick = onClawResumeDownload) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PlayArrow,
+                                                            contentDescription = "Resume download",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                } else {
+                                                    IconButton(onClick = { onClawSelectOrDownload(variant) }) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Download,
+                                                            contentDescription = "Download ${variant.fileName}",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

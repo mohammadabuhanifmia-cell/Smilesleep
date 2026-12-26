@@ -1,8 +1,8 @@
 package com.example.claw
 
 import com.example.data.SmileClawMessageEntity
-import com.llamatik.library.platform.GenStream
-import com.llamatik.library.platform.LlamaBridge
+import com.llamatik.core.platform.GenStream
+import com.llamatik.core.platform.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -56,9 +56,9 @@ object SmileClawEngine {
                 }
 
                 val file = File(modelPath)
-                if (!file.exists() || !SmileClawDownloadService.isValidGgufHeader(file)) {
-                    val err = IllegalStateException("Model file not found or invalid GGUF: $modelName")
-                    _engineState.value = EngineState.Error(modelName, err.message ?: "Missing model")
+                if (!file.exists() || file.length() < 1024L * 1024L || !SmileClawDownloadService.isValidGgufHeader(file)) {
+                    val err = IllegalStateException("Model file is incomplete or invalid GGUF: $modelName")
+                    _engineState.value = EngineState.Error(modelName, err.message ?: "Invalid model file")
                     return@withContext Result.failure(err)
                 }
 
@@ -71,7 +71,7 @@ object SmileClawEngine {
                     }
 
                     val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-                    // Keep gpuLayers = 0 for universal mid-range stability; avoid Vulkan/OpenCL driver OOM/crashes
+                    // Primary configuration: mmap + CPU threads (gpuLayers = 0 prevents mid-range GPU OOM/crashes)
                     LlamaBridge.updateGenerateParams(
                         temperature = 0.68f,
                         maxTokens = 1024,
@@ -86,9 +86,27 @@ object SmileClawEngine {
                         gpuLayers = 0,
                     )
 
-                    val ok = LlamaBridge.initGenerateModel(modelPath)
+                    var ok = LlamaBridge.initGenerateModel(modelPath)
                     if (!ok) {
-                        throw IllegalStateException("Failed to load GGUF model into memory ($modelName)")
+                        // Safe low-memory fallback if mmap or 2048-token context fails on constrained devices
+                        runCatching { LlamaBridge.shutdown() }
+                        LlamaBridge.updateGenerateParams(
+                            temperature = 0.68f,
+                            maxTokens = 768,
+                            topP = 0.92f,
+                            topK = 40,
+                            repeatPenalty = 1.12f,
+                            contextLength = 1024,
+                            numThreads = threads.coerceAtMost(4),
+                            useMmap = false,
+                            flashAttention = false,
+                            batchSize = 128,
+                            gpuLayers = 0,
+                        )
+                        ok = LlamaBridge.initGenerateModel(modelPath)
+                    }
+                    if (!ok) {
+                        throw IllegalStateException("Could not load $modelName into memory. Check free RAM or re-download the file.")
                     }
                     loadedModelPath = modelPath
                     _engineState.value = EngineState.Ready(

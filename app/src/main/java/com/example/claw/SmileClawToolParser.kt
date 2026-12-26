@@ -55,7 +55,7 @@ object SmileClawToolParser {
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
         val sb = StringBuilder()
         sb.appendLine("You are Smile Claw, a fast, helpful, offline personal AI agent.")
-        sb.appendLine("Respond in the same language as the user (Arabic or English). Support clean Markdown lists and bold headings.")
+        sb.appendLine("Respond in the same language as the user. Support clean Markdown lists and bold headings.")
         sb.appendLine("Current local date/time: $nowIso.")
         if (thinkEnabled) {
             sb.appendLine("Think carefully step-by-step inside <think>...</think> tags before giving your final answer.")

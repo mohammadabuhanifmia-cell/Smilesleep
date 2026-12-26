@@ -74,7 +74,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         fileName = "LFM3-1.7B-Q4_K_M.gguf",
         displayLabel = "LFM3-1.7B-Q4_K_M.gguf",
         sizeLabel = "1.10 GB",
-        approxSizeBytes = 1_181_116_006L,
+        approxSizeBytes = 1_099_627_808L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf",
         isRecommended = true,
     ),

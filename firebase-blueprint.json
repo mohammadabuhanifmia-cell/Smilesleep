@@ -67,6 +67,19 @@
       },
       "required": ["displayName", "createdAt", "updatedAt"]
     },
+    "PrivateApiKey": {
+      "title": "Private API Key",
+      "description": "Strictly owner-only encrypted/synced third-party API key (e.g. OpenRouter) stored privately inside the user's account.",
+      "type": "object",
+      "properties": {
+        "apiKey": { "type": "string", "description": "User-supplied provider API key (12-300 chars)." },
+        "keyHint": { "type": "string", "description": "Masked display preview (4-24 chars)." },
+        "label": { "type": "string", "description": "Optional provider key label (0-120 chars)." },
+        "verified": { "type": "boolean", "description": "Whether the key passed live provider verification." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["apiKey", "keyHint", "verified", "updatedAt"]
+    },
     "FavoriteTrack": {
       "title": "Favorite Track",
       "description": "A user-saved favorite track from the Explore catalog.",
@@ -394,6 +407,10 @@
     "/users/{userId}/arena_contacts/{contactUid}": {
       "schema": "ArenaContact",
       "description": "Owner-only Chat Arena contacts and custom nicknames."
+    },
+    "/users/{userId}/private_keys/{provider}": {
+      "schema": "PrivateApiKey",
+      "description": "Strictly owner-only OpenRouter API key synced privately to the signed-in user's account (denied to all other users and admins)."
     },
     "/credit_orders/{orderId}": {
       "schema": "CreditTopUpOrder",

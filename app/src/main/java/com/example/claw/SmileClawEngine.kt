@@ -34,7 +34,12 @@ data class StreamMetrics(
 }
 
 sealed interface GenerationEvent {
-    data class Delta(val chunk: String, val metrics: StreamMetrics?) : GenerationEvent
+    data class Delta(
+        val chunk: String,
+        val metrics: StreamMetrics?,
+        val reasoningChunk: String? = null,
+    ) : GenerationEvent
+
     data class Completed(val metrics: StreamMetrics) : GenerationEvent
     data class Error(val message: String) : GenerationEvent
 }
@@ -70,32 +75,32 @@ object SmileClawEngine {
                         loadedModelPath = null
                     }
 
-                    val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-                    // Primary configuration: mmap + CPU threads (gpuLayers = 0 prevents mid-range GPU OOM/crashes)
+                    val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+                    // Tuned for faster mobile CPU prompt prefill (batchSize = 512) & lower TTFT
                     LlamaBridge.updateGenerateParams(
-                        temperature = 0.68f,
-                        maxTokens = 1024,
-                        topP = 0.92f,
+                        temperature = 0.62f,
+                        maxTokens = 768,
+                        topP = 0.90f,
                         topK = 40,
-                        repeatPenalty = 1.12f,
-                        contextLength = 2048,
+                        repeatPenalty = 1.10f,
+                        contextLength = 1536,
                         numThreads = threads,
                         useMmap = true,
                         flashAttention = false,
-                        batchSize = 256,
+                        batchSize = 512,
                         gpuLayers = 0,
                     )
 
                     var ok = LlamaBridge.initGenerateModel(modelPath)
                     if (!ok) {
-                        // Safe low-memory fallback if mmap or 2048-token context fails on constrained devices
+                        // Safe low-memory fallback if mmap or 1536-token context fails on constrained devices
                         runCatching { LlamaBridge.shutdown() }
                         LlamaBridge.updateGenerateParams(
-                            temperature = 0.68f,
-                            maxTokens = 768,
-                            topP = 0.92f,
+                            temperature = 0.62f,
+                            maxTokens = 512,
+                            topP = 0.90f,
                             topK = 40,
-                            repeatPenalty = 1.12f,
+                            repeatPenalty = 1.10f,
                             contextLength = 1024,
                             numThreads = threads.coerceAtMost(4),
                             useMmap = false,
@@ -106,7 +111,7 @@ object SmileClawEngine {
                         ok = LlamaBridge.initGenerateModel(modelPath)
                     }
                     if (!ok) {
-                        throw IllegalStateException("Could not load $modelName into memory. Check free RAM or re-download the file.")
+                        throw IllegalStateException("Could not load $modelName into memory. Check free RAM or try the lighter LFM2.5-1.2B model.")
                     }
                     loadedModelPath = modelPath
                     _engineState.value = EngineState.Ready(
@@ -125,13 +130,16 @@ object SmileClawEngine {
         systemPrompt: String,
         history: List<SmileClawMessageEntity>,
         userPrompt: String,
+        thinkEnabled: Boolean = true,
     ): String {
+        // Keep history concise so CPU prompt-processing (TTFT) stays fast
         val pairs = buildList {
             add("system" to systemPrompt)
-            history.takeLast(12).forEach { msg ->
+            history.takeLast(6).forEach { msg ->
                 val role = if (msg.role == "user") "user" else "assistant"
-                if (msg.content.isNotBlank()) {
-                    add(role to msg.content)
+                val clipped = msg.content.trim().take(600)
+                if (clipped.isNotEmpty()) {
+                    add(role to clipped)
                 }
             }
             add("user" to userPrompt)
@@ -141,26 +149,56 @@ object SmileClawEngine {
             LlamaBridge.applyChatTemplate(pairs, true)
         }.getOrNull()
 
-        if (!templated.isNullOrBlank()) {
-            return templated
+        val basePrompt = if (!templated.isNullOrBlank()) {
+            templated
+        } else {
+            val sb = StringBuilder()
+            pairs.forEach { (role, content) ->
+                sb.append("<|im_start|>").append(role).append('\n')
+                    .append(content).append("<|im_end|>\n")
+            }
+            sb.append("<|im_start|>assistant\n")
+            sb.toString()
         }
 
-        // ChatML fallback compatible with LFM3 / Qwen / Llama GGUFs
-        val sb = StringBuilder()
-        pairs.forEach { (role, content) ->
-            sb.append("<|im_start|>").append(role).append('\n')
-                .append(content).append("<|im_end|>\n")
+        // When Think mode is OFF, prefill an empty closed think block so reasoning-capable
+        // LiquidAI/Qwen models skip internal chain-of-thought tokens immediately.
+        return if (!thinkEnabled) {
+            val alreadyHasThink = basePrompt.endsWith("<think>") || basePrompt.endsWith("<think>\n")
+            if (alreadyHasThink) {
+                "$basePrompt\n</think>\n\n"
+            } else {
+                "$basePrompt<think>\n\n</think>\n\n"
+            }
+        } else {
+            basePrompt
         }
-        sb.append("<|im_start|>assistant\n")
-        return sb.toString()
     }
 
     fun streamGeneration(
         systemPrompt: String,
         history: List<SmileClawMessageEntity>,
         userPrompt: String,
+        thinkEnabled: Boolean = true,
     ): Flow<GenerationEvent> = callbackFlow {
-        val prompt = buildChatPrompt(systemPrompt, history, userPrompt)
+        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+        runCatching {
+            LlamaBridge.updateGenerateParams(
+                temperature = if (thinkEnabled) 0.62f else 0.50f,
+                maxTokens = if (thinkEnabled) 1024 else 480,
+                topP = 0.90f,
+                topK = 40,
+                repeatPenalty = 1.10f,
+                contextLength = 1536,
+                numThreads = threads,
+                useMmap = true,
+                flashAttention = false,
+                batchSize = 512,
+                gpuLayers = 0,
+            )
+        }
+
+        val prompt = buildChatPrompt(systemPrompt, history, userPrompt, thinkEnabled)
         val startedAt = System.currentTimeMillis()
         var firstTokenAt = 0L
         var tokenCount = 0
@@ -218,7 +256,6 @@ object SmileClawEngine {
         }
 
         awaitClose {
-            // If consumer cancels flow early, request native cancellation safely
             runCatching { LlamaBridge.nativeCancelGenerate() }
         }
     }.flowOn(Dispatchers.IO)

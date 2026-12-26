@@ -42,6 +42,7 @@ data class LiveStreamSections(
     val reasoning: String,
     val answer: String,
     val isThinkingOpen: Boolean,
+    val isSkippingHiddenThinking: Boolean = false,
 )
 
 object SmileClawToolParser {
@@ -52,25 +53,26 @@ object SmileClawToolParser {
         memories: List<SmileClawMemoryEntity>,
         thinkEnabled: Boolean,
     ): String {
-        val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+        val nowMs = System.currentTimeMillis()
+        val nowIso = formatIso8601(nowMs)
+        val inOneMinIso = formatIso8601(nowMs + 60_000L)
         val sb = StringBuilder()
-        sb.appendLine("You are Smile Claw, a fast, helpful, offline personal AI agent.")
-        sb.appendLine("Respond in the same language as the user. Support clean Markdown lists and bold headings.")
-        sb.appendLine("Current local date/time: $nowIso.")
+        sb.appendLine("You are Smile Claw, a fast, helpful personal AI agent.")
+        sb.appendLine("Reply in the same language as the user. Use clean Markdown.")
+        sb.appendLine("Current local time: $nowIso.")
         if (thinkEnabled) {
-            sb.appendLine("Think carefully step-by-step inside <think>...</think> tags before giving your final answer.")
+            sb.appendLine("Think step-by-step inside <think>...</think> tags before giving your final answer.")
         } else {
-            sb.appendLine("Answer directly and concisely without <think> tags.")
+            sb.appendLine("CRITICAL: Answer directly and concisely. DO NOT think step-by-step and DO NOT output <think> or </think> tags.")
         }
-        sb.appendLine()
-        sb.appendLine("Offline Agent Tools — ONLY when the user explicitly asks to schedule a task/reminder, save a note, or remember a fact, append a strict JSON command block at the very end of your reply:")
-        sb.appendLine("""1. Schedule Task: {"tool": "schedule_task", "title": "...", "datetime": "ISO-8601", "prompt": "..."}""")
-        sb.appendLine("""2. Add Note: {"tool": "add_note", "title": "...", "content": "..."}""")
-        sb.appendLine("""3. Save Memory: {"tool": "save_memory", "fact": "..."}""")
+        sb.appendLine("Tools (ONLY append one strict JSON block at the end when explicitly asked):")
+        sb.appendLine("""- Schedule: {"tool":"schedule_task","title":"...","delay_seconds":60,"datetime":"$inOneMinIso","prompt":"..."}""")
+        sb.appendLine("""- Note: {"tool":"add_note","title":"...","content":"..."}""")
+        sb.appendLine("""- Memory: {"tool":"save_memory","fact":"..."}""")
+        sb.appendLine("Use delay_seconds for relative reminders (e.g. after 1 minute => 60, in 5 minutes => 300, in 1 hour => 3600).")
         if (memories.isNotEmpty()) {
-            sb.appendLine()
-            sb.appendLine("Persistent User Memory (facts remembered from previous chats):")
-            memories.takeLast(25).forEach { m ->
+            sb.appendLine("User memory:")
+            memories.takeLast(15).forEach { m ->
                 sb.appendLine("- ${m.fact}")
             }
         }
@@ -79,6 +81,8 @@ object SmileClawToolParser {
 
     /**
      * Splits live streaming text into <think> reasoning and visible answer tokens cleanly.
+     * When thinkModeEnabled is FALSE, any <think>...</think> block emitted by a model is
+     * strictly suppressed so the user never sees thinking output.
      */
     fun splitLiveThinking(rawText: String, thinkModeEnabled: Boolean): LiveStreamSections {
         val startIdx = rawText.indexOf("<think>", ignoreCase = true)
@@ -86,7 +90,7 @@ object SmileClawToolParser {
             val afterStart = startIdx + "<think>".length
             val endIdx = rawText.indexOf("</think>", startIndex = afterStart, ignoreCase = true)
             return if (endIdx >= 0) {
-                val thinking = rawText.substring(afterStart, endIdx).trim()
+                val thinking = if (thinkModeEnabled) rawText.substring(afterStart, endIdx).trim() else ""
                 val before = rawText.substring(0, startIdx).trim()
                 val after = rawText.substring(endIdx + "</think>".length).trim()
                 val answer = listOf(before, after).filter { it.isNotEmpty() }.joinToString("\n\n")
@@ -94,35 +98,72 @@ object SmileClawToolParser {
                     reasoning = thinking,
                     answer = answer,
                     isThinkingOpen = false,
+                    isSkippingHiddenThinking = false,
                 )
             } else {
-                val thinking = rawText.substring(afterStart).trimStart()
                 val before = rawText.substring(0, startIdx).trim()
-                LiveStreamSections(
-                    reasoning = thinking,
-                    answer = before,
-                    isThinkingOpen = true,
-                )
+                if (thinkModeEnabled) {
+                    val thinking = rawText.substring(afterStart).trimStart()
+                    LiveStreamSections(
+                        reasoning = thinking,
+                        answer = before,
+                        isThinkingOpen = true,
+                        isSkippingHiddenThinking = false,
+                    )
+                } else {
+                    LiveStreamSections(
+                        reasoning = "",
+                        answer = before,
+                        isThinkingOpen = false,
+                        isSkippingHiddenThinking = true,
+                    )
+                }
             }
         }
+
         val closeOnlyIdx = rawText.indexOf("</think>", ignoreCase = true)
         if (closeOnlyIdx >= 0) {
-            val thinking = rawText.substring(0, closeOnlyIdx).trim()
+            val thinking = if (thinkModeEnabled) rawText.substring(0, closeOnlyIdx).trim() else ""
             val after = rawText.substring(closeOnlyIdx + "</think>".length).trim()
-            return LiveStreamSections(reasoning = thinking, answer = after, isThinkingOpen = false)
+            return LiveStreamSections(
+                reasoning = thinking,
+                answer = after,
+                isThinkingOpen = false,
+                isSkippingHiddenThinking = false,
+            )
         }
+
+        // Handle partial opening tag while streaming (e.g., "<thi")
+        val strippedPartialTag = stripTrailingPartialThinkTag(rawText)
         return LiveStreamSections(
             reasoning = "",
-            answer = rawText,
+            answer = strippedPartialTag,
             isThinkingOpen = false,
+            isSkippingHiddenThinking = false,
         )
     }
 
+    private fun stripTrailingPartialThinkTag(text: String): String {
+        val candidates = listOf("<think>", "</think>")
+        val lastLt = text.lastIndexOf('<')
+        if (lastLt >= 0 && text.length - lastLt <= 8) {
+            val suffix = text.substring(lastLt).lowercase(Locale.US)
+            if (candidates.any { it.startsWith(suffix) && suffix != it }) {
+                return text.substring(0, lastLt)
+            }
+        }
+        return text
+    }
+
     /**
-     * Parses completed assistant output, separating <think> reasoning and defensively extracting
-     * structured JSON tool blocks inside try/catch without crashing on malformed output.
+     * Parses completed assistant output, separating (or stripping when Think is OFF) <think>
+     * reasoning and defensively extracting structured JSON tool blocks without crashing.
      */
-    fun parseCompletedResponse(rawText: String, thinkModeEnabled: Boolean): ParsedAssistantResponse {
+    fun parseCompletedResponse(
+        rawText: String,
+        thinkModeEnabled: Boolean,
+        explicitReasoning: String? = null,
+    ): ParsedAssistantResponse {
         val split = splitLiveThinking(rawText, thinkModeEnabled)
         var cleanedAnswer = split.answer
         val extracted = mutableListOf<SmileClawToolCommand>()
@@ -150,6 +191,14 @@ object SmileClawToolParser {
             // Leave text untouched if extraction encounters malformed model output
         }
 
+        // Remove any lingering think tags defensively when Think mode is OFF
+        if (!thinkModeEnabled) {
+            cleanedAnswer = cleanedAnswer
+                .replace(Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""</?think>""", RegexOption.IGNORE_CASE), "")
+                .trim()
+        }
+
         val finalAnswer = cleanedAnswer
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
@@ -157,11 +206,82 @@ object SmileClawToolParser {
                 if (extracted.isNotEmpty()) defaultSummaryForCommands(extracted) else rawText.trim()
             }
 
+        val resolvedReasoning = if (thinkModeEnabled) {
+            listOfNotNull(
+                explicitReasoning?.trim()?.takeIf { it.isNotBlank() },
+                split.reasoning.trim().takeIf { it.isNotBlank() },
+            ).distinct().joinToString("\n\n").takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+
         return ParsedAssistantResponse(
-            reasoning = split.reasoning.takeIf { it.isNotBlank() },
+            reasoning = resolvedReasoning,
             visibleAnswer = finalAnswer,
             commands = extracted,
         )
+    }
+
+    /**
+     * Reliable fallback for relative reminder requests like "remind me after 1 minute to ..."
+     * when a lightweight offline model responds conversationally without emitting JSON.
+     */
+    fun extractFallbackScheduleFromUserPrompt(userPrompt: String): SmileClawToolCommand.ScheduleTask? {
+        val lower = userPrompt.lowercase(Locale.US)
+        val hasReminderIntent = listOf(
+            "remind me", "set a reminder", "set reminder", "schedule", "notify me", "alert me",
+            "timer for", "wake me",
+        ).any { lower.contains(it) }
+        if (!hasReminderIntent) return null
+
+        val delaySeconds = parseRelativeDelaySeconds(lower) ?: return null
+        val triggerMs = System.currentTimeMillis() + (delaySeconds * 1000L).coerceAtLeast(10_000L)
+
+        // Extract clean subject after "to ..." or "about ..." or "for ..."
+        val subjectMatch = Regex(
+            """(?:to|about)\s+(.+?)(?:\s+(?:in|after)\s+\d+|\s*[.!?]*$)""",
+            RegexOption.IGNORE_CASE,
+        ).find(userPrompt)
+        val afterTimeSubject = Regex(
+            """(?:in|after)\s+\d+\s*(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\s+(?:to|about|that)?\s*(.+?)[.!?]*$""",
+            RegexOption.IGNORE_CASE,
+        ).find(userPrompt)
+
+        val rawTitle = afterTimeSubject?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.length >= 2 }
+            ?: subjectMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 2 }
+            ?: userPrompt.trim().take(60)
+
+        val cleanTitle = rawTitle.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+        }.take(80)
+
+        return SmileClawToolCommand.ScheduleTask(
+            title = cleanTitle,
+            isoDatetime = formatIso8601(triggerMs),
+            scheduledAtMs = triggerMs,
+            prompt = cleanTitle,
+        )
+    }
+
+    fun parseRelativeDelaySeconds(rawText: String): Long? {
+        val lower = rawText.lowercase(Locale.US)
+        val match = Regex(
+            """\b(?:in|after|for)\s+(an?|one|\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""",
+        ).find(lower) ?: return null
+        val qtyToken = match.groupValues[1]
+        val qty = when (qtyToken) {
+            "a", "an", "one" -> 1L
+            else -> qtyToken.toLongOrNull() ?: return null
+        }
+        if (qty <= 0L) return null
+        val unit = match.groupValues[2]
+        return when {
+            unit.startsWith("sec") -> qty.coerceAtMost(86_400L)
+            unit.startsWith("min") -> (qty * 60L).coerceAtMost(7L * 86_400L)
+            unit.startsWith("hour") || unit.startsWith("hr") -> (qty * 3600L).coerceAtMost(30L * 86_400L)
+            else -> null
+        }
     }
 
     private fun tryParseToolJson(rawJson: String): SmileClawToolCommand? {
@@ -169,10 +289,20 @@ object SmileClawToolParser {
             val obj = JSONObject(rawJson.trim())
             when (obj.optString("tool").trim().lowercase(Locale.US)) {
                 "schedule_task" -> {
-                    val title = obj.optString("title").trim().ifBlank { "Scheduled Task" }
+                    val title = obj.optString("title").trim().ifBlank { "Scheduled Reminder" }
                     val isoDatetime = obj.optString("datetime").trim()
                     val prompt = obj.optString("prompt").trim().ifBlank { title }
-                    val scheduledMs = parseIso8601ToMillis(isoDatetime)
+                    val delaySeconds = if (obj.has("delay_seconds")) {
+                        obj.optLong("delay_seconds", -1L).takeIf { it > 0L }
+                    } else if (obj.has("delay_minutes")) {
+                        obj.optLong("delay_minutes", -1L).takeIf { it > 0L }?.times(60L)
+                    } else null
+
+                    val scheduledMs = if (delaySeconds != null) {
+                        System.currentTimeMillis() + (delaySeconds * 1000L).coerceAtLeast(10_000L)
+                    } else {
+                        parseIso8601ToMillis(isoDatetime)
+                    }
                     SmileClawToolCommand.ScheduleTask(
                         title = title,
                         isoDatetime = isoDatetime.ifBlank { formatIso8601(scheduledMs) },
@@ -203,7 +333,8 @@ object SmileClawToolParser {
     private fun defaultSummaryForCommands(commands: List<SmileClawToolCommand>): String =
         commands.joinToString("\n") { cmd ->
             when (cmd) {
-                is SmileClawToolCommand.ScheduleTask -> "Scheduled \"${cmd.title}\"."
+                is SmileClawToolCommand.ScheduleTask ->
+                    "Scheduled \"${cmd.title}\" for ${formatFriendlyTime(cmd.scheduledAtMs)}."
                 is SmileClawToolCommand.AddNote -> "Saved note \"${cmd.title}\"."
                 is SmileClawToolCommand.SaveMemory -> "Saved to memory: ${cmd.fact}"
             }
@@ -213,6 +344,12 @@ object SmileClawToolParser {
         val now = System.currentTimeMillis()
         if (raw.isBlank()) return now + 60_000L
         val cleaned = raw.trim()
+
+        // Check relative phrases first (e.g. "in 1 minute", "after 5 minutes")
+        parseRelativeDelaySeconds(cleaned)?.let { secs ->
+            return now + (secs * 1000L).coerceAtLeast(10_000L)
+        }
+
         val patterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ssXXX",
             "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
@@ -252,14 +389,14 @@ object SmileClawToolParser {
             }
         } catch (_: Throwable) {
         }
-        return now + 15 * 60_000L
+        return now + 60_000L
     }
 
     fun formatIso8601(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date(ms))
 
     fun formatFriendlyTime(ms: Long): String =
-        SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(ms))
+        SimpleDateFormat("MMM d, h:mm:ss a", Locale.getDefault()).format(Date(ms))
 
     fun encodeToolBadges(badges: List<ToolConfirmationBadge>): String? {
         if (badges.isEmpty()) return null

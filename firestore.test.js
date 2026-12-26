@@ -1123,6 +1123,79 @@ test("admin can list suspended arena_profiles, revive user, and restore arena_di
   );
 });
 
+test("private_keys/openrouter is strictly owner-only (blocks unauth, other users, and admins)", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", {
+      email: "alice@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", {
+      email: "bob@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const past = new Date(Date.now() - 2000);
+  const validPayload = {
+    apiKey: "sk-or-v1-testkeyvalue1234567890",
+    keyHint: "sk-or-••••7890",
+    label: "Smile Claw Key",
+    verified: true,
+    updatedAt: past,
+  };
+
+  const docRef = (db) =>
+    db.collection("users").doc("alice-1").collection("private_keys").doc("openrouter");
+
+  await assertFails(docRef(unauth).get());
+  await assertFails(docRef(unauth).set(validPayload));
+
+  // Owner can write, read, update
+  await assertSucceeds(docRef(alice).set(validPayload));
+  await assertSucceeds(docRef(alice).get());
+
+  // Other users AND admins are denied
+  await assertFails(docRef(bob).get());
+  await assertFails(docRef(bob).set(validPayload));
+  await assertFails(docRef(bob).delete());
+  await assertFails(docRef(admin).get());
+  await assertFails(docRef(admin).delete());
+
+  // Reject wrong provider doc id, short key, and extra fields
+  await assertFails(
+    alice
+      .collection("users")
+      .doc("alice-1")
+      .collection("private_keys")
+      .doc("other_provider")
+      .set(validPayload)
+  );
+  await assertFails(
+    docRef(alice).set({
+      ...validPayload,
+      apiKey: "short",
+    })
+  );
+  await assertFails(
+    docRef(alice).set({
+      ...validPayload,
+      extra: true,
+    })
+  );
+
+  // Owner can delete
+  await assertSucceeds(docRef(alice).delete());
+});
+
 
 
 

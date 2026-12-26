@@ -1,6 +1,12 @@
 package com.example.claw
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,11 +53,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,6 +132,9 @@ fun SmileClawAssistantMessageBlock(
     isStreaming: Boolean,
     isThinkingLiveOpen: Boolean,
     isSpeakingThisMessage: Boolean,
+    waitStatusLabel: String? = null,
+    startedAtMs: Long = 0L,
+    providerLabel: String? = null,
     onToggleSpeak: () -> Unit,
     onCopy: (String) -> Unit,
     onDelete: (() -> Unit)?,
@@ -158,7 +170,11 @@ fun SmileClawAssistantMessageBlock(
                 }
             }
         } else if (isStreaming && !isThinkingLiveOpen) {
-            TypingDotsIndicator()
+            AnimatedWaitingIndicator(
+                statusLabel = waitStatusLabel,
+                startedAtMs = startedAtMs,
+                providerLabel = providerLabel,
+            )
         }
 
         if (toolBadges.isNotEmpty()) {
@@ -381,19 +397,89 @@ fun CollapsibleReasoningCard(
 }
 
 @Composable
-private fun TypingDotsIndicator() {
-    Row(
-        modifier = Modifier.padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun AnimatedWaitingIndicator(
+    statusLabel: String?,
+    startedAtMs: Long,
+    providerLabel: String?,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    var elapsedSec by remember(startedAtMs) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(startedAtMs) {
+        if (startedAtMs <= 0L) return@LaunchedEffect
+        while (true) {
+            elapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(0L)
+            delay(500L)
+        }
+    }
+
+    val transition = rememberInfiniteTransition(label = "claw_wait_dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "claw_dot_phase",
+    )
+
+    val stageMessage = when {
+        statusLabel == "Answering directly..." -> "Answering directly…"
+        statusLabel?.contains("Loading", ignoreCase = true) == true -> statusLabel
+        elapsedSec >= 12L && providerLabel == "Offline CPU" ->
+            "Still processing on CPU — first word takes a moment…"
+        elapsedSec >= 5L && providerLabel == "Offline CPU" ->
+            "Reading your prompt on device…"
+        !statusLabel.isNullOrBlank() -> statusLabel
+        else -> "Preparing reply…"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = smile.blueSoft.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.18f)),
+        modifier = Modifier
+            .padding(vertical = 4.dp)
+            .testTag("smile_claw_waiting_indicator"),
     ) {
-        repeat(3) { idx ->
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f + idx * 0.2f)),
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(3) { idx ->
+                    val dist = kotlin.math.abs(phase - (idx + 0.5f))
+                    val alpha = (1f - (dist / 1.4f)).coerceIn(0.28f, 1f)
+                    val dotSize = 6.dp + (2.5.dp * (alpha - 0.28f))
+                    Box(
+                        modifier = Modifier
+                            .size(dotSize)
+                            .clip(CircleShape)
+                            .background(primary.copy(alpha = alpha)),
+                    )
+                }
+            }
+            Text(
+                text = stageMessage,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (startedAtMs > 0L) {
+                Text(
+                    text = "${elapsedSec}s",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = primary,
+                )
+            }
         }
     }
 }

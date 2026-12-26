@@ -35,9 +35,15 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,9 +89,18 @@ import java.util.Locale
 fun SmileClawModelSelectorSheet(
     modelStatuses: List<InstalledModelStatus>,
     activeModelId: String,
+    providerMode: SmileClawProviderMode = SmileClawProviderMode.OFFLINE,
+    openRouterModels: List<OpenRouterModelInfo> = emptyList(),
+    openRouterModelId: String = DEFAULT_OPENROUTER_MODEL_ID,
+    openRouterModelsLoading: Boolean = false,
+    openRouterModelsError: String? = null,
+    openRouterKeyInfo: OpenRouterKeyInfo = OpenRouterKeyInfo(),
     downloadState: ModelDownloadState,
     engineState: EngineState,
     onSelectOrDownload: (SmileClawModelVariant) -> Unit,
+    onSelectOpenRouterModel: (String) -> Unit = {},
+    onRefreshOpenRouterModels: () -> Unit = {},
+    onOpenModelSettings: () -> Unit = {},
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -96,6 +111,23 @@ fun SmileClawModelSelectorSheet(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var selectedTab by rememberSaveable(providerMode) {
+        mutableIntStateOf(if (providerMode == SmileClawProviderMode.OPENROUTER) 0 else 1)
+    }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var freeOnly by rememberSaveable { mutableStateOf(false) }
+
+    val filteredOnlineModels = remember(openRouterModels, searchQuery, freeOnly) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        openRouterModels.filter { m ->
+            (!freeOnly || m.isFree) && (
+                q.isEmpty() ||
+                    m.id.lowercase(Locale.US).contains(q) ||
+                    m.name.lowercase(Locale.US).contains(q)
+                )
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -129,253 +161,505 @@ fun SmileClawModelSelectorSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "LiquidAI",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 23.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "LFM3-1.7B",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 27.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                MetaChip(icon = Icons.Outlined.Schedule, label = "Updated 1 month ago")
-                MetaChip(icon = Icons.Rounded.Download, label = "488k")
-                MetaChip(icon = Icons.Rounded.Favorite, label = "398")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (selectedTab == 0) "OpenRouter" else "LiquidAI",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 21.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (selectedTab == 0) "Online Cloud Models" else "Offline GGUF Models",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 23.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (selectedTab == 0) {
+                    IconButton(
+                        onClick = onRefreshOpenRouterModels,
+                        enabled = !openRouterModelsLoading,
+                        modifier = Modifier.testTag("openrouter_refresh_models_button"),
+                    ) {
+                        if (openRouterModelsLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh OpenRouter models",
+                                tint = primary,
+                            )
+                        }
+                    }
+                }
             }
 
-            Text(
-                text = "Available GGUF Files",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(420.dp),
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.Transparent,
             ) {
-                items(modelStatuses, key = { it.variant.id }) { status ->
-                    val variant = status.variant
-                    val isSelected = variant.id == activeModelId
-                    val isDownloadingThis = downloadState is ModelDownloadState.Downloading && downloadState.modelId == variant.id
-                    val isPausedThis = downloadState is ModelDownloadState.Paused && downloadState.modelId == variant.id
-                    val isLoadedThis = engineState is EngineState.Ready && engineState.modelId == variant.id
-                    val isLoadingThis = engineState is EngineState.Loading && engineState.modelName == variant.fileName
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Online (${openRouterModels.size})", maxLines = 1)
+                        }
+                    },
+                    modifier = Modifier.testTag("model_sheet_tab_online"),
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Offline (${modelStatuses.size})", maxLines = 1)
+                        }
+                    },
+                    modifier = Modifier.testTag("model_sheet_tab_offline"),
+                )
+            }
 
+            if (selectedTab == 0) {
+                if (!openRouterKeyInfo.hasKey) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (smile.isNight) smile.mutedPill else Color(0xFFEEEEEE),
-                        border = if (isSelected) BorderStroke(1.5.dp, primary) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onSelectOrDownload(variant) }
-                            .testTag("model_variant_${variant.id}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = smile.amberSoft,
+                        border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "API key needed to chat online",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Free models are listed first. Add & verify your OpenRouter key in Settings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenModelSettings()
+                                },
+                                modifier = Modifier.testTag("model_sheet_add_key_button"),
+                            ) {
+                                Text("Add Key", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search models (e.g. lfm, gemma, llama)") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("openrouter_search_input"),
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = !freeOnly,
+                        onClick = { freeOnly = false },
+                        label = { Text("All (${openRouterModels.size})") },
+                        modifier = Modifier.testTag("openrouter_filter_all"),
+                    )
+                    FilterChip(
+                        selected = freeOnly,
+                        onClick = { freeOnly = true },
+                        label = { Text("Free Only (${openRouterModels.count { it.isFree }})") },
+                        modifier = Modifier.testTag("openrouter_filter_free"),
+                    )
+                }
+
+                if (!openRouterModelsError.isNullOrBlank()) {
+                    Text(
+                        text = openRouterModelsError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smile.coralIcon,
+                    )
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp),
+                ) {
+                    items(filteredOnlineModels, key = { it.id }) { model ->
+                        val isActive = providerMode == SmileClawProviderMode.OPENROUTER &&
+                            model.id.equals(openRouterModelId, ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isActive) smile.blueSoft else if (smile.isNight) smile.mutedPill else Color(0xFFF1F1F1),
+                            border = if (isActive) BorderStroke(1.5.dp, primary) else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    onSelectOpenRouterModel(model.id)
+                                    onDismiss()
+                                }
+                                .testTag("openrouter_model_${model.id}"),
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = variant.displayLabel,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 15.5.sp,
-                                        ),
+                                        text = model.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-
+                                    Text(
+                                        text = model.id,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (model.isFree) smile.successSoft else smile.mutedPill,
+                                        ) {
+                                            Text(
+                                                text = model.priceLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp,
+                                                ),
+                                                color = if (model.isFree) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        if (model.contextLabel.isNotBlank()) {
+                                            Text(
+                                                text = model.contextLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (model.supportsReasoning) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = smile.blueSoft,
+                                            ) {
+                                                Text(
+                                                    text = "Think",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 10.sp,
+                                                    ),
+                                                    color = primary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (isActive) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Active online model",
+                                        tint = primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MetaChip(icon = Icons.Outlined.Schedule, label = "LFM2.5 & LFM3")
+                    MetaChip(icon = Icons.Rounded.Download, label = "On-device")
+                    MetaChip(icon = Icons.Rounded.Memory, label = "Private")
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp),
+                ) {
+                    items(modelStatuses, key = { it.variant.id }) { status ->
+                        val variant = status.variant
+                        val isSelected = providerMode == SmileClawProviderMode.OFFLINE && variant.id == activeModelId
+                        val isDownloadingThis = downloadState is ModelDownloadState.Downloading && downloadState.modelId == variant.id
+                        val isPausedThis = downloadState is ModelDownloadState.Paused && downloadState.modelId == variant.id
+                        val isLoadedThis = engineState is EngineState.Ready && engineState.modelId == variant.id
+                        val isLoadingThis = engineState is EngineState.Loading && engineState.modelName == variant.fileName
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (smile.isNight) smile.mutedPill else Color(0xFFEEEEEE),
+                            border = if (isSelected) BorderStroke(1.5.dp, primary) else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onSelectOrDownload(variant) }
+                                .testTag("model_variant_${variant.id}"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(
-                                            text = if (status.isInstalled) {
-                                                "${formatByteSize(status.actualSizeBytes)} • Installed"
-                                            } else {
-                                                variant.sizeLabel
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = variant.displayLabel,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 15.sp,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
 
-                                        if (variant.isMemoryTight) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = smile.coralSoft,
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = if (status.isInstalled) {
+                                                    "${formatByteSize(status.actualSizeBytes)} • Installed"
+                                                } else {
+                                                    variant.sizeLabel
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+
+                                            if (variant.isLighter) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = smile.successSoft,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Memory,
-                                                        contentDescription = null,
-                                                        tint = smile.coralIcon,
-                                                        modifier = Modifier.size(13.dp),
-                                                    )
                                                     Text(
-                                                        text = "Memory tight",
+                                                        text = "Lighter & Faster",
                                                         style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 10.sp,
                                                         ),
-                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        color = smile.successIcon,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            }
+
+                                            if (variant.isMemoryTight) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = smile.coralSoft,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Memory,
+                                                            contentDescription = null,
+                                                            tint = smile.coralIcon,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        Text(
+                                                            text = "Memory tight",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.SemiBold,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            if (isLoadedThis) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = smile.successSoft,
+                                                ) {
+                                                    Text(
+                                                        text = "Active",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = smile.successIcon,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            } else if (isLoadingThis) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = smile.blueSoft,
+                                                ) {
+                                                    Text(
+                                                        text = "Loading...",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = primary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                     )
                                                 }
                                             }
                                         }
+                                    }
 
-                                        if (isLoadedThis) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = smile.successSoft,
-                                            ) {
-                                                Text(
-                                                    text = "Active",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                    color = smile.successIcon,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                )
-                                            }
-                                        } else if (isLoadingThis) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = smile.blueSoft,
-                                            ) {
-                                                Text(
-                                                    text = "Loading...",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                    color = primary,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    IconButton(
+                                        onClick = { onToggleBookmark(variant.id) },
+                                        modifier = Modifier.testTag("bookmark_model_${variant.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (status.isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            contentDescription = "Bookmark model",
+                                            tint = if (status.isBookmarked) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+
+                                    when {
+                                        isDownloadingThis -> {
+                                            IconButton(onClick = onPauseDownload) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Pause,
+                                                    contentDescription = "Pause download",
+                                                    tint = primary,
                                                 )
                                             }
                                         }
-                                    }
-                                }
 
-                                IconButton(
-                                    onClick = { onToggleBookmark(variant.id) },
-                                    modifier = Modifier.testTag("bookmark_model_${variant.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (status.isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        contentDescription = "Bookmark model",
-                                        tint = if (status.isBookmarked) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                when {
-                                    isDownloadingThis -> {
-                                        IconButton(onClick = onPauseDownload) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Pause,
-                                                contentDescription = "Pause download",
-                                                tint = primary,
-                                            )
+                                        isPausedThis -> {
+                                            IconButton(onClick = onResumeDownload) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Resume download",
+                                                    tint = primary,
+                                                )
+                                            }
                                         }
-                                    }
 
-                                    isPausedThis -> {
-                                        IconButton(onClick = onResumeDownload) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = "Resume download",
-                                                tint = primary,
-                                            )
+                                        status.isInstalled -> {
+                                            IconButton(onClick = { onDeleteModel(variant) }) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "Delete downloaded model",
+                                                    tint = smile.coralIcon,
+                                                )
+                                            }
                                         }
-                                    }
 
-                                    status.isInstalled -> {
-                                        IconButton(onClick = { onDeleteModel(variant) }) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
-                                                contentDescription = "Delete downloaded model",
-                                                tint = smile.coralIcon,
-                                            )
-                                        }
-                                    }
-
-                                    else -> {
-                                        IconButton(onClick = { onSelectOrDownload(variant) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Download,
-                                                contentDescription = "Download model",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        else -> {
+                                            IconButton(onClick = { onSelectOrDownload(variant) }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = "Download model",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            if (isDownloadingThis) {
-                                val dl = downloadState as ModelDownloadState.Downloading
-                                LinearProgressIndicator(
-                                    progress = { dl.progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "${dl.percent}% • ${formatByteSize(dl.bytesDownloaded)} / ${formatByteSize(dl.totalBytes)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = primary,
+                                if (isDownloadingThis) {
+                                    val dl = downloadState as ModelDownloadState.Downloading
+                                    LinearProgressIndicator(
+                                        progress = { dl.progress },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
-                                    Text(
-                                        text = "${formatByteSize(dl.bytesPerSec)}/s",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "${dl.percent}% • ${formatByteSize(dl.bytesDownloaded)} / ${formatByteSize(dl.totalBytes)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = primary,
+                                        )
+                                        Text(
+                                            text = "${formatByteSize(dl.bytesPerSec)}/s",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else if (isPausedThis) {
+                                    val paused = downloadState as ModelDownloadState.Paused
+                                    LinearProgressIndicator(
+                                        progress = { paused.progress },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
-                                }
-                            } else if (isPausedThis) {
-                                val paused = downloadState as ModelDownloadState.Paused
-                                LinearProgressIndicator(
-                                    progress = { paused.progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = if (paused.waitingForNetwork) {
-                                            "Waiting for network • ${paused.percent}%"
-                                        } else {
-                                            "Paused • ${paused.percent}% (${formatByteSize(paused.bytesDownloaded)})"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = smile.amberIcon,
-                                    )
-                                    TextButton(onClick = onCancelDownload) {
-                                        Text("Cancel")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (paused.waitingForNetwork) {
+                                                "Waiting for network • ${paused.percent}%"
+                                            } else {
+                                                "Paused • ${paused.percent}% (${formatByteSize(paused.bytesDownloaded)})"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = smile.amberIcon,
+                                        )
+                                        TextButton(onClick = onCancelDownload) {
+                                            Text("Cancel")
+                                        }
                                     }
                                 }
                             }

@@ -27,6 +27,22 @@ class SmileClawPrefs(context: Context) {
     )
     val activeModelId: StateFlow<String> = _activeModelId.asStateFlow()
 
+    private val _providerMode = MutableStateFlow(
+        runCatching {
+            SmileClawProviderMode.valueOf(
+                prefs.getString(KEY_PROVIDER_MODE, SmileClawProviderMode.OFFLINE.name)
+                    ?: SmileClawProviderMode.OFFLINE.name,
+            )
+        }.getOrDefault(SmileClawProviderMode.OFFLINE),
+    )
+    val providerMode: StateFlow<SmileClawProviderMode> = _providerMode.asStateFlow()
+
+    private val _openRouterModelId = MutableStateFlow(
+        prefs.getString(KEY_OPENROUTER_MODEL_ID, DEFAULT_OPENROUTER_MODEL_ID)
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_OPENROUTER_MODEL_ID,
+    )
+    val openRouterModelId: StateFlow<String> = _openRouterModelId.asStateFlow()
+
     private val _thinkEnabled = MutableStateFlow(
         prefs.getBoolean(KEY_THINK_ENABLED, true),
     )
@@ -70,6 +86,17 @@ class SmileClawPrefs(context: Context) {
     fun setActiveModelId(modelId: String) {
         prefs.edit().putString(KEY_ACTIVE_MODEL_ID, modelId).apply()
         _activeModelId.value = modelId
+    }
+
+    fun setProviderMode(mode: SmileClawProviderMode) {
+        prefs.edit().putString(KEY_PROVIDER_MODE, mode.name).apply()
+        _providerMode.value = mode
+    }
+
+    fun setOpenRouterModelId(modelId: String) {
+        val clean = modelId.trim().ifBlank { DEFAULT_OPENROUTER_MODEL_ID }
+        prefs.edit().putString(KEY_OPENROUTER_MODEL_ID, clean).apply()
+        _openRouterModelId.value = clean
     }
 
     fun setThinkEnabled(enabled: Boolean) {
@@ -159,6 +186,8 @@ class SmileClawPrefs(context: Context) {
         const val KEY_TTS_LOCALE_TAG = "smile_claw_tts_locale_tag"
         const val KEY_BOOKMARKED_MODELS = "smile_claw_bookmarked_models"
         const val KEY_IMPORTED_MODELS_JSON = "smile_claw_imported_models_json"
-        const val DEFAULT_MODEL_ID = "LFM3-1.7B-Q4_K_M.gguf"
+        const val KEY_PROVIDER_MODE = "smile_claw_provider_mode"
+        const val KEY_OPENROUTER_MODEL_ID = "smile_claw_openrouter_model_id"
+        const val DEFAULT_MODEL_ID = "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf"
     }
 }

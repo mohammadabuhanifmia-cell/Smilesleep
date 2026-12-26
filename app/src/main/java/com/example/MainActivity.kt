@@ -361,6 +361,14 @@ private fun SmilesleepMainApp(
     val clawDownloadState by clawVm.downloadState.collectAsStateWithLifecycle()
     val clawEngineState by clawVm.engineState.collectAsStateWithLifecycle()
     val clawIsImporting by clawVm.isImportingModel.collectAsStateWithLifecycle()
+    val clawProviderMode by clawVm.providerMode.collectAsStateWithLifecycle()
+    val clawOpenRouterModelId by clawVm.openRouterModelId.collectAsStateWithLifecycle()
+    val clawOpenRouterKeyInfo by clawVm.openRouterKeyInfo.collectAsStateWithLifecycle()
+    val clawIsVerifyingKey by clawVm.isVerifyingOpenRouterKey.collectAsStateWithLifecycle()
+    val clawKeyError by clawVm.openRouterKeyError.collectAsStateWithLifecycle()
+    LaunchedEffect(currentUser?.uid) {
+        clawVm.refreshOpenRouterAccountSync()
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -1391,6 +1399,14 @@ private fun SmilesleepMainApp(
                                 onClawCancelDownload = clawVm::cancelDownload,
                                 onClawDeleteModel = clawVm::deleteInstalledModel,
                                 onClawImportLocalGguf = clawVm::importLocalGguf,
+                                clawProviderMode = clawProviderMode,
+                                clawOpenRouterModelId = clawOpenRouterModelId,
+                                clawOpenRouterKeyInfo = clawOpenRouterKeyInfo,
+                                clawIsVerifyingKey = clawIsVerifyingKey,
+                                clawKeyError = clawKeyError,
+                                onClawVerifyAndSaveKey = clawVm::verifyAndSaveOpenRouterKey,
+                                onClawClearOpenRouterKey = clawVm::clearOpenRouterKey,
+                                onClawSetProviderMode = clawVm::setProviderMode,
                                 openOfflineAiInitially = openSettingsOfflineAi,
                                 onConsumedOpenOfflineAi = { openSettingsOfflineAi = false },
                             )

@@ -471,6 +471,20 @@ service cloud.firestore {
           && incoming().keys().hasOnly(['baselineMs', 'seenKeys', 'updatedAt']);
         allow delete: if isOwner(userId);
       }
+
+      match /private_keys/{provider} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && provider == 'openrouter'
+          && incoming().keys().hasAll(['apiKey', 'keyHint', 'verified', 'updatedAt'])
+          && incoming().keys().hasOnly(['apiKey', 'keyHint', 'label', 'verified', 'updatedAt'])
+          && incoming().apiKey is string && incoming().apiKey.size() >= 12 && incoming().apiKey.size() <= 300
+          && incoming().keyHint is string && incoming().keyHint.size() >= 4 && incoming().keyHint.size() <= 24
+          && (!('label' in incoming()) || (incoming().label is string && incoming().label.size() <= 120))
+          && incoming().verified is bool
+          && incoming().updatedAt <= request.time;
+        allow delete: if isOwner(userId);
+      }
     }
 
     match /arena_follows/{followId} {

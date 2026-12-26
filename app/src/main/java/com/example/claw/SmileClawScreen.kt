@@ -123,6 +123,12 @@ fun SmileClawScreen(
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val modelStatuses by viewModel.modelVariantsStatus.collectAsStateWithLifecycle()
     val activeModelId by viewModel.activeModelId.collectAsStateWithLifecycle()
+    val providerMode by viewModel.providerMode.collectAsStateWithLifecycle()
+    val openRouterModelId by viewModel.openRouterModelId.collectAsStateWithLifecycle()
+    val openRouterModels by viewModel.openRouterModels.collectAsStateWithLifecycle()
+    val openRouterModelsLoading by viewModel.openRouterModelsLoading.collectAsStateWithLifecycle()
+    val openRouterModelsError by viewModel.openRouterModelsError.collectAsStateWithLifecycle()
+    val openRouterKeyInfo by viewModel.openRouterKeyInfo.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
     val liveStreaming by viewModel.liveStreamingState.collectAsStateWithLifecycle()
@@ -178,7 +184,16 @@ fun SmileClawScreen(
     val activeStatus = remember(modelStatuses, activeModelId) {
         modelStatuses.firstOrNull { it.variant.id == activeModelId } ?: modelStatuses.firstOrNull()
     }
-    val activeModelLabel = activeStatus?.variant?.displayLabel ?: activeModelId
+    val activeModelLabel = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+        openRouterModelId.substringAfter('/')
+    } else {
+        activeStatus?.variant?.displayLabel ?: activeModelId
+    }
+    val isActiveReady = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+        openRouterKeyInfo.hasKey
+    } else {
+        activeStatus?.isInstalled == true
+    }
 
     val copyToClipboard: (String) -> Unit = { text ->
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -261,11 +276,15 @@ fun SmileClawScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            val dotColor = when (engineState) {
-                                is EngineState.Ready -> smile.successIcon
-                                is EngineState.Loading -> smile.amberIcon
-                                is EngineState.Error -> smile.coralIcon
-                                EngineState.Unloaded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            val dotColor = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+                                if (openRouterKeyInfo.hasKey) smile.successIcon else smile.amberIcon
+                            } else {
+                                when (engineState) {
+                                    is EngineState.Ready -> smile.successIcon
+                                    is EngineState.Loading -> smile.amberIcon
+                                    is EngineState.Error -> smile.coralIcon
+                                    EngineState.Unloaded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                }
                             }
                             Box(
                                 modifier = Modifier
@@ -345,6 +364,8 @@ fun SmileClawScreen(
             // Model Download / Memory Loading Banner
             ModelStatusBanner(
                 activeStatus = activeStatus,
+                providerMode = providerMode,
+                openRouterKeyInfo = openRouterKeyInfo,
                 downloadState = downloadState,
                 engineState = engineState,
                 onDownloadDefault = { viewModel.startDefaultModelDownload() },
@@ -365,9 +386,10 @@ fun SmileClawScreen(
                 val isLiveHere = liveStreaming.isGenerating && liveStreaming.sessionId == currentSessionId
                 if (messages.isEmpty() && !isLiveHere) {
                     SmileClawEmptyState(
-                        isModelInstalled = activeStatus?.isInstalled == true,
+                        isModelInstalled = isActiveReady,
+                        providerMode = providerMode,
                         onPromptSuggestion = { prompt ->
-                            if (activeStatus?.isInstalled == true) {
+                            if (isActiveReady) {
                                 viewModel.sendUserMessage(prompt)
                             } else {
                                 inputText = prompt
@@ -415,31 +437,6 @@ fun SmileClawScreen(
 
                         if (isLiveHere) {
                             item(key = "live_streaming_reply") {
-                                if (!liveStreaming.statusLabel.isNullOrBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = smile.blueSoft,
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = primary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = liveStreaming.statusLabel!!,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = primary,
-                                            )
-                                        }
-                                    }
-                                }
                                 SmileClawAssistantMessageBlock(
                                     messageId = -99L,
                                     reasoning = liveStreaming.reasoningText.takeIf { it.isNotBlank() },
@@ -449,6 +446,9 @@ fun SmileClawScreen(
                                     isStreaming = true,
                                     isThinkingLiveOpen = liveStreaming.isThinkingOpen,
                                     isSpeakingThisMessage = false,
+                                    waitStatusLabel = liveStreaming.statusLabel,
+                                    startedAtMs = liveStreaming.startedAtMs,
+                                    providerLabel = liveStreaming.providerLabel,
                                     onToggleSpeak = {},
                                     onCopy = copyToClipboard,
                                     onDelete = null,
@@ -549,11 +549,20 @@ fun SmileClawScreen(
         SmileClawModelSelectorSheet(
             modelStatuses = modelStatuses,
             activeModelId = activeModelId,
+            providerMode = providerMode,
+            openRouterModels = openRouterModels,
+            openRouterModelId = openRouterModelId,
+            openRouterModelsLoading = openRouterModelsLoading,
+            openRouterModelsError = openRouterModelsError,
+            openRouterKeyInfo = openRouterKeyInfo,
             downloadState = downloadState,
             engineState = engineState,
             onSelectOrDownload = { variant ->
                 viewModel.selectOrDownloadModel(variant)
             },
+            onSelectOpenRouterModel = { viewModel.selectOpenRouterModel(it) },
+            onRefreshOpenRouterModels = { viewModel.refreshOpenRouterModels() },
+            onOpenModelSettings = onOpenModelSettings,
             onPauseDownload = { viewModel.pauseDownload() },
             onResumeDownload = { viewModel.resumeDownload() },
             onCancelDownload = { viewModel.cancelDownload() },
@@ -720,6 +729,8 @@ private fun SmileClawFavoriteDialog(
 @Composable
 private fun ModelStatusBanner(
     activeStatus: InstalledModelStatus?,
+    providerMode: SmileClawProviderMode,
+    openRouterKeyInfo: OpenRouterKeyInfo,
     downloadState: ModelDownloadState,
     engineState: EngineState,
     onDownloadDefault: () -> Unit,
@@ -884,6 +895,46 @@ private fun ModelStatusBanner(
             }
         }
 
+        providerMode == SmileClawProviderMode.OPENROUTER && !openRouterKeyInfo.hasKey -> {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Connect Your OpenRouter API Key",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Open Settings to paste and verify your free OpenRouter key so you can chat with online models like liquid/lfm-3-1.7b:free.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onOpenModelSettings,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add API Key in Settings")
+                        }
+                    }
+                }
+            }
+        }
+
+        providerMode == SmileClawProviderMode.OPENROUTER && openRouterKeyInfo.hasKey -> Unit
+
         activeStatus?.isInstalled != true -> {
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -898,12 +949,12 @@ private fun ModelStatusBanner(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Install Offline AI Model (LiquidAI LFM3-1.7B)",
+                        text = "Choose Offline or Online AI Model",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Download LFM3-1.7B-Q4_K_M.gguf (~1.10 GB) once for private, offline reasoning, or manage local .gguf files in Settings.",
+                        text = "Download the lighter LFM2.5-1.2B (696 MB) for fast offline chat, or switch to free online OpenRouter models.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -920,7 +971,7 @@ private fun ModelStatusBanner(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Download (1.10 GB)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Download (696 MB)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = onOpenModelSettings,
@@ -936,7 +987,7 @@ private fun ModelStatusBanner(
                         onClick = onOpenModels,
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     ) {
-                        Text("View all 6 LFM3 quantization files")
+                        Text("Browse OpenRouter online & all offline models")
                     }
                 }
             }
@@ -947,13 +998,14 @@ private fun ModelStatusBanner(
 @Composable
 private fun SmileClawEmptyState(
     isModelInstalled: Boolean,
+    providerMode: SmileClawProviderMode,
     onPromptSuggestion: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
     val suggestions = remember {
         listOf(
-            "Remind me tomorrow at 9:00 AM to review my notes",
+            "Remind me in 1 minute to drink a glass of water",
             "Save a note titled Weekend Plan with 3 priorities",
             "Remember that I prefer concise answers",
             "Summarize key ideas for better daily focus",
@@ -980,10 +1032,13 @@ private fun SmileClawEmptyState(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = if (isModelInstalled) {
-                "Offline reasoning, persistent memory, notes & scheduled tasks."
-            } else {
-                "Download LFM3-1.7B above or configure a local .gguf file in Settings."
+            text = when {
+                isModelInstalled && providerMode == SmileClawProviderMode.OPENROUTER ->
+                    "Online OpenRouter chat with tasks, notes & persistent memory."
+                isModelInstalled ->
+                    "Offline reasoning, persistent memory, notes & exact reminders."
+                else ->
+                    "Download LFM2.5-1.2B (696 MB) or connect OpenRouter in Settings."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

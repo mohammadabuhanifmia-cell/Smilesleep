@@ -19,8 +19,10 @@ data class SmileClawModelVariant(
     val sizeLabel: String,
     val approxSizeBytes: Long,
     val downloadUrl: String,
+    val familyLabel: String = "LFM3-1.7B",
     val isMemoryTight: Boolean = false,
     val isRecommended: Boolean = false,
+    val isLighter: Boolean = false,
     val isImported: Boolean = false,
     val customFilePath: String? = null,
 ) {
@@ -36,6 +38,52 @@ data class SmileClawModelVariant(
     }
 }
 
+data class OpenRouterModelInfo(
+    val id: String,
+    val name: String,
+    val contextLength: Int,
+    val promptPrice: Double,
+    val completionPrice: Double,
+    val supportsReasoning: Boolean,
+    val description: String = "",
+) {
+    val isFree: Boolean
+        get() = (promptPrice <= 0.0 && completionPrice <= 0.0) || id.endsWith(":free", ignoreCase = true)
+
+    val priceLabel: String
+        get() = if (isFree) {
+            "FREE"
+        } else {
+            val perMillionIn = promptPrice * 1_000_000.0
+            val perMillionOut = completionPrice * 1_000_000.0
+            String.format(Locale.US, "$%.2f / $%.2f per 1M", perMillionIn, perMillionOut)
+        }
+
+    val contextLabel: String
+        get() = when {
+            contextLength >= 1_000_000 -> "${contextLength / 1_000_000}M ctx"
+            contextLength >= 1_000 -> "${contextLength / 1_000}K ctx"
+            contextLength > 0 -> "$contextLength ctx"
+            else -> ""
+        }
+}
+
+data class OpenRouterKeyInfo(
+    val maskedKey: String = "",
+    val label: String = "",
+    val isVerified: Boolean = false,
+    val syncedToAccount: Boolean = false,
+    val hasKey: Boolean = false,
+    val limitRemainingText: String? = null,
+)
+
+enum class SmileClawProviderMode {
+    OFFLINE,
+    OPENROUTER,
+}
+
+const val OPENROUTER_MODEL_PREFIX = "openrouter:"
+const val DEFAULT_OPENROUTER_MODEL_ID = "liquid/lfm-3-1.7b:free"
 const val MODELS_DIR_NAME = "models"
 const val EXPLORE_HUB_COVER_IMAGE_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3d5mmKlVzxfFWgkiHjIBqZXU6clO85yCtuAa"
@@ -44,30 +92,15 @@ const val SMILE_CLAW_ICON_URL =
 
 val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
     SmileClawModelVariant(
-        id = "LFM3-1.7B-BF16.gguf",
-        fileName = "LFM3-1.7B-BF16.gguf",
-        displayLabel = "LFM3-1.7B-BF16.gguf",
-        sizeLabel = "3.47 GB",
-        approxSizeBytes = 3_725_884_928L,
-        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-BF16.gguf",
-        isMemoryTight = true,
-    ),
-    SmileClawModelVariant(
-        id = "LFM3-1.7B-F16.gguf",
-        fileName = "LFM3-1.7B-F16.gguf",
-        displayLabel = "LFM3-1.7B-F16.gguf",
-        sizeLabel = "3.47 GB",
-        approxSizeBytes = 3_725_884_928L,
-        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-F16.gguf",
-        isMemoryTight = true,
-    ),
-    SmileClawModelVariant(
-        id = "LFM3-1.7B-NVFP4.gguf",
-        fileName = "LFM3-1.7B-NVFP4.gguf",
-        displayLabel = "LFM3-1.7B-NVFP4.gguf",
-        sizeLabel = "1.28 GB",
-        approxSizeBytes = 1_374_389_534L,
-        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-NVFP4.gguf",
+        id = "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+        fileName = "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+        displayLabel = "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+        sizeLabel = "696 MB",
+        approxSizeBytes = 695_755_488L,
+        downloadUrl = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+        familyLabel = "LFM2.5-1.2B-Instruct",
+        isLighter = true,
+        isRecommended = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-Q4_K_M.gguf",
@@ -76,6 +109,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         sizeLabel = "1.10 GB",
         approxSizeBytes = 1_099_627_808L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf",
+        familyLabel = "LFM3-1.7B",
         isRecommended = true,
     ),
     SmileClawModelVariant(
@@ -85,6 +119,16 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         sizeLabel = "1.26 GB",
         approxSizeBytes = 1_352_914_698L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q5_K_M.gguf",
+        familyLabel = "LFM3-1.7B",
+    ),
+    SmileClawModelVariant(
+        id = "LFM3-1.7B-NVFP4.gguf",
+        fileName = "LFM3-1.7B-NVFP4.gguf",
+        displayLabel = "LFM3-1.7B-NVFP4.gguf",
+        sizeLabel = "1.28 GB",
+        approxSizeBytes = 1_374_389_534L,
+        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-NVFP4.gguf",
+        familyLabel = "LFM3-1.7B",
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-Q6_K.gguf",
@@ -93,6 +137,27 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         sizeLabel = "1.43 GB",
         approxSizeBytes = 1_535_450_808L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q6_K.gguf",
+        familyLabel = "LFM3-1.7B",
+    ),
+    SmileClawModelVariant(
+        id = "LFM3-1.7B-BF16.gguf",
+        fileName = "LFM3-1.7B-BF16.gguf",
+        displayLabel = "LFM3-1.7B-BF16.gguf",
+        sizeLabel = "3.47 GB",
+        approxSizeBytes = 3_725_884_928L,
+        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-BF16.gguf",
+        familyLabel = "LFM3-1.7B",
+        isMemoryTight = true,
+    ),
+    SmileClawModelVariant(
+        id = "LFM3-1.7B-F16.gguf",
+        fileName = "LFM3-1.7B-F16.gguf",
+        displayLabel = "LFM3-1.7B-F16.gguf",
+        sizeLabel = "3.47 GB",
+        approxSizeBytes = 3_725_884_928L,
+        downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-F16.gguf",
+        familyLabel = "LFM3-1.7B",
+        isMemoryTight = true,
     ),
 )
 

@@ -31,8 +31,11 @@ data class LiveStreamingMessageState(
     val reasoningText: String = "",
     val answerText: String = "",
     val isThinkingOpen: Boolean = false,
+    val isSkippingHiddenThinking: Boolean = false,
     val metrics: StreamMetrics? = null,
     val statusLabel: String? = null,
+    val startedAtMs: Long = 0L,
+    val providerLabel: String? = null,
 )
 
 class SmileClawInferenceService : Service() {
@@ -56,18 +59,41 @@ class SmileClawInferenceService : Service() {
                 val modelName = intent.getStringExtra(EXTRA_MODEL_NAME) ?: modelId
                 val modelPath = intent.getStringExtra(EXTRA_MODEL_PATH) ?: ""
                 val thinkEnabled = intent.getBooleanExtra(EXTRA_THINK_ENABLED, true)
+                val providerModeName = intent.getStringExtra(EXTRA_PROVIDER_MODE)
+                    ?: SmileClawProviderMode.OFFLINE.name
+                val providerMode = runCatching {
+                    SmileClawProviderMode.valueOf(providerModeName)
+                }.getOrDefault(SmileClawProviderMode.OFFLINE)
+                val openRouterModelId = intent.getStringExtra(EXTRA_OPENROUTER_MODEL_ID)
+                    ?.takeIf { it.isNotBlank() } ?: DEFAULT_OPENROUTER_MODEL_ID
 
-                if (sessionId <= 0L || userPrompt.isBlank() || modelPath.isBlank()) {
+                val invalidOffline = providerMode == SmileClawProviderMode.OFFLINE && modelPath.isBlank()
+                if (sessionId <= 0L || userPrompt.isBlank() || invalidOffline) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
 
-                startForegroundInference(modelName)
-                runInference(sessionId, userPrompt, modelId, modelName, modelPath, thinkEnabled)
+                val notifModelLabel = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+                    openRouterModelId.substringAfter('/')
+                } else {
+                    modelName
+                }
+                startForegroundInference(notifModelLabel)
+                runInference(
+                    sessionId = sessionId,
+                    userPrompt = userPrompt,
+                    modelId = modelId,
+                    modelName = modelName,
+                    modelPath = modelPath,
+                    thinkEnabled = thinkEnabled,
+                    providerMode = providerMode,
+                    openRouterModelId = openRouterModelId,
+                )
             }
 
             ACTION_STOP_GENERATION -> {
                 SmileClawEngine.cancelGeneration()
+                OpenRouterClient.cancelGeneration()
                 generationJob?.cancel()
                 releaseWakeLock()
                 _liveState.value = LiveStreamingMessageState()
@@ -119,31 +145,39 @@ class SmileClawInferenceService : Service() {
         modelName: String,
         modelPath: String,
         thinkEnabled: Boolean,
+        providerMode: SmileClawProviderMode,
+        openRouterModelId: String,
     ) {
         generationJob?.cancel()
         generationJob = serviceScope.launch {
             val app = application as SmilesleepApplication
             val repo = app.repository
+            val startedAtMs = System.currentTimeMillis()
+            val providerLabel = if (providerMode == SmileClawProviderMode.OPENROUTER) "OpenRouter" else "Offline CPU"
 
             try {
-                _liveState.value = LiveStreamingMessageState(
-                    isGenerating = true,
-                    sessionId = sessionId,
-                    statusLabel = "Loading Model into Memory...",
-                )
-
-                val loadResult = SmileClawEngine.ensureModelLoaded(modelId, modelName, modelPath)
-                if (loadResult.isFailure) {
-                    val errMsg = loadResult.exceptionOrNull()?.message ?: "Could not load model"
-                    repo.insertSmileClawMessage(
-                        SmileClawMessageEntity(
-                            sessionId = sessionId,
-                            role = "assistant",
-                            content = errMsg,
-                        ),
+                if (providerMode == SmileClawProviderMode.OFFLINE) {
+                    _liveState.value = LiveStreamingMessageState(
+                        isGenerating = true,
+                        sessionId = sessionId,
+                        statusLabel = "Loading model into memory...",
+                        startedAtMs = startedAtMs,
+                        providerLabel = providerLabel,
                     )
-                    _liveState.value = LiveStreamingMessageState()
-                    return@launch
+
+                    val loadResult = SmileClawEngine.ensureModelLoaded(modelId, modelName, modelPath)
+                    if (loadResult.isFailure) {
+                        val errMsg = loadResult.exceptionOrNull()?.message ?: "Could not load model"
+                        repo.insertSmileClawMessage(
+                            SmileClawMessageEntity(
+                                sessionId = sessionId,
+                                role = "assistant",
+                                content = errMsg,
+                            ),
+                        )
+                        _liveState.value = LiveStreamingMessageState()
+                        return@launch
+                    }
                 }
 
                 val memories = repo.getSmileClawMemoriesOnce()
@@ -152,30 +186,95 @@ class SmileClawInferenceService : Service() {
                 val systemPrompt = SmileClawToolParser.buildSystemPrompt(memories, thinkEnabled)
 
                 val rawBuilder = StringBuilder()
+                val explicitReasoningBuilder = StringBuilder()
                 var lastMetrics: StreamMetrics? = null
                 var errorMessage: String? = null
 
+                val initialWaitLabel = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+                    "Connecting to OpenRouter..."
+                } else {
+                    if (thinkEnabled) "Reading your prompt & preparing thoughts..." else "Reading your prompt..."
+                }
                 _liveState.value = LiveStreamingMessageState(
                     isGenerating = true,
                     sessionId = sessionId,
-                    statusLabel = null,
+                    statusLabel = initialWaitLabel,
+                    startedAtMs = startedAtMs,
+                    providerLabel = providerLabel,
                 )
 
-                SmileClawEngine.streamGeneration(systemPrompt, history, userPrompt).collect { event ->
+                val eventFlow = if (providerMode == SmileClawProviderMode.OPENROUTER) {
+                    // Read key exclusively inside the service from Keystore-backed encrypted store (never via Intent extras)
+                    val apiKey = SmileClawSecureStore(this@SmileClawInferenceService).getLocalApiKey()
+                    if (apiKey.isNullOrBlank()) {
+                        repo.insertSmileClawMessage(
+                            SmileClawMessageEntity(
+                                sessionId = sessionId,
+                                role = "assistant",
+                                content = "OpenRouter API key is missing. Open Settings → Smile Claw AI Models to add and verify your key.",
+                            ),
+                        )
+                        _liveState.value = LiveStreamingMessageState()
+                        return@launch
+                    }
+                    OpenRouterClient.streamChatCompletion(
+                        apiKey = apiKey,
+                        modelId = openRouterModelId,
+                        systemPrompt = systemPrompt,
+                        history = history,
+                        userPrompt = userPrompt,
+                        thinkEnabled = thinkEnabled,
+                    )
+                } else {
+                    SmileClawEngine.streamGeneration(
+                        systemPrompt = systemPrompt,
+                        history = history,
+                        userPrompt = userPrompt,
+                        thinkEnabled = thinkEnabled,
+                    )
+                }
+
+                eventFlow.collect { event ->
                     when (event) {
                         is GenerationEvent.Delta -> {
-                            rawBuilder.append(event.chunk)
+                            if (event.chunk.isNotEmpty()) {
+                                rawBuilder.append(event.chunk)
+                            }
+                            if (thinkEnabled && !event.reasoningChunk.isNullOrEmpty()) {
+                                explicitReasoningBuilder.append(event.reasoningChunk)
+                            }
                             lastMetrics = event.metrics
                             val raw = rawBuilder.toString()
                             val sections = SmileClawToolParser.splitLiveThinking(raw, thinkEnabled)
+                            val combinedReasoning = if (thinkEnabled) {
+                                listOf(
+                                    explicitReasoningBuilder.toString().trim(),
+                                    sections.reasoning.trim(),
+                                ).filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
+                            } else {
+                                ""
+                            }
+                            val liveStatus = when {
+                                sections.isSkippingHiddenThinking && sections.answer.isBlank() -> "Answering directly..."
+                                thinkEnabled && combinedReasoning.isNotBlank() && sections.answer.isBlank() -> "Thinking..."
+                                sections.answer.isBlank() -> initialWaitLabel
+                                else -> null
+                            }
                             _liveState.value = LiveStreamingMessageState(
                                 isGenerating = true,
                                 sessionId = sessionId,
                                 rawText = raw,
-                                reasoningText = sections.reasoning,
+                                reasoningText = combinedReasoning,
                                 answerText = sections.answer,
-                                isThinkingOpen = sections.isThinkingOpen,
+                                isThinkingOpen = thinkEnabled && (
+                                    sections.isThinkingOpen ||
+                                        (combinedReasoning.isNotBlank() && sections.answer.isBlank())
+                                    ),
+                                isSkippingHiddenThinking = sections.isSkippingHiddenThinking,
                                 metrics = lastMetrics,
+                                statusLabel = liveStatus,
+                                startedAtMs = startedAtMs,
+                                providerLabel = providerLabel,
                             )
                         }
 
@@ -190,6 +289,7 @@ class SmileClawInferenceService : Service() {
                 }
 
                 val rawFinal = rawBuilder.toString().trim()
+                val explicitReasoning = explicitReasoningBuilder.toString().takeIf { thinkEnabled && it.isNotBlank() }
                 if (rawFinal.isEmpty() && errorMessage != null) {
                     repo.insertSmileClawMessage(
                         SmileClawMessageEntity(
@@ -199,8 +299,20 @@ class SmileClawInferenceService : Service() {
                         ),
                     )
                 } else if (rawFinal.isNotEmpty()) {
-                    val parsed = SmileClawToolParser.parseCompletedResponse(rawFinal, thinkEnabled)
-                    val badges = executeAgentCommands(parsed.commands)
+                    val parsed = SmileClawToolParser.parseCompletedResponse(
+                        rawText = rawFinal,
+                        thinkModeEnabled = thinkEnabled,
+                        explicitReasoning = explicitReasoning,
+                    )
+                    val commandsToRun = parsed.commands.toMutableList()
+                    // Guaranteed fallback for relative reminder phrases (e.g. "after 1 minute") even when
+                    // lightweight offline models answer conversationally without emitting tool JSON.
+                    if (commandsToRun.none { it is SmileClawToolCommand.ScheduleTask }) {
+                        SmileClawToolParser.extractFallbackScheduleFromUserPrompt(userPrompt)?.let { fallback ->
+                            commandsToRun += fallback
+                        }
+                    }
+                    val badges = executeAgentCommands(commandsToRun)
 
                     repo.insertSmileClawMessage(
                         SmileClawMessageEntity(
@@ -224,7 +336,10 @@ class SmileClawInferenceService : Service() {
             } catch (_: CancellationException) {
                 val partial = rawTextOrNull()
                 if (!partial.isNullOrBlank()) {
-                    val parsed = SmileClawToolParser.parseCompletedResponse(partial, thinkEnabled)
+                    val parsed = SmileClawToolParser.parseCompletedResponse(
+                        rawText = partial,
+                        thinkModeEnabled = thinkEnabled,
+                    )
                     repo.insertSmileClawMessage(
                         SmileClawMessageEntity(
                             sessionId = sessionId,
@@ -269,7 +384,7 @@ class SmileClawInferenceService : Service() {
                     repo.updateSmileClawTaskWorkId(taskId, workId)
                     badges += ToolConfirmationBadge(
                         type = "schedule_task",
-                        label = "Task Scheduled for ${SmileClawToolParser.formatFriendlyTime(cmd.scheduledAtMs)}",
+                        label = "Reminder set for ${SmileClawToolParser.formatFriendlyTime(cmd.scheduledAtMs)}",
                     )
                 }
 
@@ -311,6 +426,7 @@ class SmileClawInferenceService : Service() {
 
     override fun onDestroy() {
         generationJob?.cancel()
+        OpenRouterClient.cancelGeneration()
         releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
@@ -325,6 +441,8 @@ class SmileClawInferenceService : Service() {
         const val EXTRA_MODEL_NAME = "extra_model_name"
         const val EXTRA_MODEL_PATH = "extra_model_path"
         const val EXTRA_THINK_ENABLED = "extra_think_enabled"
+        const val EXTRA_PROVIDER_MODE = "extra_provider_mode"
+        const val EXTRA_OPENROUTER_MODEL_ID = "extra_openrouter_model_id"
 
         @Volatile
         var isAppInForeground: Boolean = true
@@ -340,6 +458,8 @@ class SmileClawInferenceService : Service() {
             modelName: String,
             modelPath: String,
             thinkEnabled: Boolean,
+            providerMode: SmileClawProviderMode = SmileClawProviderMode.OFFLINE,
+            openRouterModelId: String = DEFAULT_OPENROUTER_MODEL_ID,
         ) {
             val intent = Intent(context, SmileClawInferenceService::class.java).apply {
                 action = ACTION_START_GENERATION
@@ -349,6 +469,8 @@ class SmileClawInferenceService : Service() {
                 putExtra(EXTRA_MODEL_NAME, modelName)
                 putExtra(EXTRA_MODEL_PATH, modelPath)
                 putExtra(EXTRA_THINK_ENABLED, thinkEnabled)
+                putExtra(EXTRA_PROVIDER_MODE, providerMode.name)
+                putExtra(EXTRA_OPENROUTER_MODEL_ID, openRouterModelId)
             }
             ContextCompat.startForegroundService(context, intent)
         }

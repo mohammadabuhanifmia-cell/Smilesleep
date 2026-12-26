@@ -126,17 +126,29 @@ import com.example.util.AppIconManager
 import com.example.util.AppIconOption
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import android.content.Intent
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import com.example.claw.DEFAULT_OPENROUTER_MODEL_ID
 import com.example.claw.EngineState
 import com.example.claw.InstalledModelStatus
 import com.example.claw.ModelDownloadState
+import com.example.claw.OpenRouterKeyInfo
 import com.example.claw.SmileClawModelVariant
+import com.example.claw.SmileClawProviderMode
 import com.example.claw.formatByteSize
 import com.example.update.UpdateDownloadState
 import com.example.update.VersionHelper
@@ -202,6 +214,14 @@ fun SettingsScreen(
     onClawCancelDownload: () -> Unit = {},
     onClawDeleteModel: (SmileClawModelVariant) -> Unit = {},
     onClawImportLocalGguf: (Uri) -> Unit = {},
+    clawProviderMode: SmileClawProviderMode = SmileClawProviderMode.OFFLINE,
+    clawOpenRouterModelId: String = DEFAULT_OPENROUTER_MODEL_ID,
+    clawOpenRouterKeyInfo: OpenRouterKeyInfo = OpenRouterKeyInfo(),
+    clawIsVerifyingKey: Boolean = false,
+    clawKeyError: String? = null,
+    onClawVerifyAndSaveKey: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
+    onClawClearOpenRouterKey: () -> Unit = {},
+    onClawSetProviderMode: (SmileClawProviderMode) -> Unit = {},
     openOfflineAiInitially: Boolean = false,
     onConsumedOpenOfflineAi: () -> Unit = {},
 ) {
@@ -1309,20 +1329,19 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Offline AI Model (Smile Claw) Accordion
+            // 6. Smile Claw AI Models (Offline & Online) Accordion
             item {
                 val installedCount = clawModelStatuses.count { it.isInstalled }
                 val activeLabel = clawModelStatuses.firstOrNull { it.variant.id == clawActiveModelId }?.variant?.fileName
                     ?: "No model selected"
-                val offlineAiSummary = when (clawEngineState) {
-                    is EngineState.Ready -> "Ready • ${clawEngineState.modelName}"
-                    is EngineState.Loading -> "Loading ${clawEngineState.modelName}..."
-                    is EngineState.Error -> "Load issue • Tap to manage or retry"
-                    EngineState.Unloaded -> if (installedCount > 0) {
-                        "$installedCount installed • $activeLabel"
-                    } else {
-                        "Download LFM3-1.7B or import .gguf"
-                    }
+                val offlineAiSummary = when {
+                    clawProviderMode == SmileClawProviderMode.OPENROUTER && clawOpenRouterKeyInfo.hasKey ->
+                        "Online • ${clawOpenRouterModelId.substringAfter('/')}"
+                    clawEngineState is EngineState.Ready -> "Offline Ready • ${(clawEngineState as EngineState.Ready).modelName}"
+                    clawEngineState is EngineState.Loading -> "Loading ${(clawEngineState as EngineState.Loading).modelName}..."
+                    clawEngineState is EngineState.Error -> "Load issue • Tap to manage or retry"
+                    installedCount > 0 -> "$installedCount offline installed • $activeLabel"
+                    else -> "Offline LFM2.5/LFM3 or OpenRouter online"
                 }
                 val ggufPickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
@@ -1331,11 +1350,14 @@ fun SettingsScreen(
                         onClawImportLocalGguf(uri)
                     }
                 }
+                var apiKeyDraft by remember { mutableStateOf("") }
+                var showApiKey by remember { mutableStateOf(false) }
+
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.Memory,
                     iconTint = MaterialTheme.colorScheme.primary,
                     iconBg = smile.blueSoft,
-                    title = "Offline AI Model (Smile Claw)",
+                    title = "Smile Claw AI Models (Offline & Online)",
                     subtitle = offlineAiSummary,
                     expanded = expandedGroup == "offline_ai",
                     onToggle = { expandedGroup = if (expandedGroup == "offline_ai") null else "offline_ai" },
@@ -1350,6 +1372,231 @@ fun SettingsScreen(
                         modifier = Modifier.padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        SettingsSectionCard(title = "OpenRouter Online AI (Free & Paid Models)") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (clawOpenRouterKeyInfo.hasKey) {
+                                                "Connected (${clawOpenRouterKeyInfo.maskedKey})"
+                                            } else {
+                                                "Connect OpenRouter API Key"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = if (clawOpenRouterKeyInfo.hasKey) {
+                                                buildString {
+                                                    append(if (clawOpenRouterKeyInfo.isVerified) "Verified" else "Saved")
+                                                    append(
+                                                        if (clawOpenRouterKeyInfo.syncedToAccount) {
+                                                            " • Synced to Google account"
+                                                        } else {
+                                                            " • Encrypted on device"
+                                                        },
+                                                    )
+                                                    clawOpenRouterKeyInfo.limitRemainingText?.takeIf { it.isNotBlank() }?.let {
+                                                        append(" • $it")
+                                                    }
+                                                }
+                                            } else {
+                                                "Access free online models like liquid/lfm-3-1.7b:free directly in Smile Claw."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (clawOpenRouterKeyInfo.hasKey) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (clawOpenRouterKeyInfo.hasKey) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = smile.successSoft,
+                                        ) {
+                                            Text(
+                                                text = "READY",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = smile.successIcon,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = smile.blueSoft.copy(alpha = 0.7f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "How to get your free OpenRouter API key:",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "1. Tap \"Get Free API Key\" below and sign in to OpenRouter.\n2. Tap \"Create Key\", name it Smile Claw, and copy it (starts with sk-or-).\n3. Paste it below and tap \"Verify & Save Key\". Your key is encrypted on your device and saved privately to your account only.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))
+                                            context.startActivity(openIntent)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_get_openrouter_key_button"),
+                                ) {
+                                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Get Free API Key (openrouter.ai/keys)", fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedTextField(
+                                    value = apiKeyDraft,
+                                    onValueChange = { apiKeyDraft = it },
+                                    label = { Text("OpenRouter API Key") },
+                                    placeholder = { Text("sk-or-v1-...") },
+                                    leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                                            Icon(
+                                                imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (showApiKey) "Hide API key" else "Show API key",
+                                            )
+                                        }
+                                    },
+                                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_openrouter_key_input"),
+                                )
+
+                                if (!clawKeyError.isNullOrBlank()) {
+                                    Text(
+                                        text = clawKeyError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = smile.coralIcon,
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            onClawVerifyAndSaveKey(apiKeyDraft) { ok ->
+                                                if (ok) {
+                                                    apiKeyDraft = ""
+                                                    showApiKey = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !clawIsVerifyingKey && apiKeyDraft.isNotBlank(),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("settings_verify_openrouter_key_button"),
+                                    ) {
+                                        if (clawIsVerifyingKey) {
+                                            androidx.compose.material3.CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White,
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Checking...")
+                                        } else {
+                                            Text("Verify & Save Key", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    if (clawOpenRouterKeyInfo.hasKey) {
+                                        OutlinedButton(
+                                            onClick = onClawClearOpenRouterKey,
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("settings_remove_openrouter_key_button"),
+                                        ) {
+                                            Text("Remove", color = smile.coralIcon)
+                                        }
+                                    }
+                                }
+
+                                if (clawOpenRouterKeyInfo.hasKey) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        val isOnline = clawProviderMode == SmileClawProviderMode.OPENROUTER
+                                        OutlinedButton(
+                                            onClick = { onClawSetProviderMode(SmileClawProviderMode.OPENROUTER) },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(
+                                                if (isOnline) 1.6.dp else 1.dp,
+                                                if (isOnline) MaterialTheme.colorScheme.primary else smile.divider,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("settings_use_online_mode_button"),
+                                        ) {
+                                            Text(
+                                                text = if (isOnline) "Online Active" else "Use Online",
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onClawSetProviderMode(SmileClawProviderMode.OFFLINE) },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(
+                                                if (!isOnline) 1.6.dp else 1.dp,
+                                                if (!isOnline) MaterialTheme.colorScheme.primary else smile.divider,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("settings_use_offline_mode_button"),
+                                        ) {
+                                            Text(
+                                                text = if (!isOnline) "Offline Active" else "Use Offline",
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Selected online model: $clawOpenRouterModelId",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
                         SettingsSectionCard(title = "Local GGUF Engine & Import") {
                             val activeStatus = clawModelStatuses.firstOrNull { it.variant.id == clawActiveModelId }
                             Row(
@@ -1586,7 +1833,7 @@ fun SettingsScreen(
                         }
 
                         if (clawModelStatuses.isNotEmpty()) {
-                            SettingsSectionCard(title = "LiquidAI LFM3-1.7B & Installed Models") {
+                            SettingsSectionCard(title = "Offline GGUF Models (LFM2.5-1.2B & LFM3-1.7B)") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     clawModelStatuses.forEach { status ->
                                         val variant = status.variant
@@ -1646,6 +1893,19 @@ fun SettingsScreen(
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )
+                                                        if (variant.isLighter) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = smile.successSoft,
+                                                            ) {
+                                                                Text(
+                                                                    text = "Lighter",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                                    color = smile.successIcon,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
                                                         if (variant.isRecommended) {
                                                             Surface(
                                                                 shape = RoundedCornerShape(50),

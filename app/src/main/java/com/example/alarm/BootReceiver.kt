@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.SmilesleepApplication
+import com.example.claw.SmileClawTaskScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,9 @@ class BootReceiver : BroadcastReceiver() {
                     }
                     repo?.getActiveAiTasks()?.forEach { task ->
                         AiTaskScheduler.scheduleTask(context, task)
+                    }
+                    repo?.getScheduledSmileClawTasks()?.forEach { task ->
+                        SmileClawTaskScheduler.scheduleTask(context, task)
                     }
                     repo?.preferencesFlow?.first()?.let { prefs ->
                         ReminderScheduler.scheduleBedtimeReminder(

@@ -38,10 +38,13 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = app.repository
     val prefs = SmileClawPrefs(application)
     val ttsController = SmileClawTtsController(application)
+    val secureStore = SmileClawSecureStore(application)
 
     val hasSeenExploreHubNotice: StateFlow<Boolean> = prefs.hasSeenExploreHubNotice
     val isSmileClawPinned: StateFlow<Boolean> = prefs.isSmileClawPinned
     val activeModelId: StateFlow<String> = prefs.activeModelId
+    val providerMode: StateFlow<SmileClawProviderMode> = prefs.providerMode
+    val openRouterModelId: StateFlow<String> = prefs.openRouterModelId
     val thinkEnabled: StateFlow<Boolean> = prefs.thinkEnabled
     val ttsAutoSpeak: StateFlow<Boolean> = prefs.ttsAutoSpeak
     val ttsLocaleTag: StateFlow<String> = prefs.ttsLocaleTag
@@ -60,6 +63,24 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isImportingModel = MutableStateFlow(false)
     val isImportingModel: StateFlow<Boolean> = _isImportingModel.asStateFlow()
+
+    private val _openRouterModels = MutableStateFlow<List<OpenRouterModelInfo>>(OpenRouterClient.fallbackFreeModels)
+    val openRouterModels: StateFlow<List<OpenRouterModelInfo>> = _openRouterModels.asStateFlow()
+
+    private val _openRouterModelsLoading = MutableStateFlow(false)
+    val openRouterModelsLoading: StateFlow<Boolean> = _openRouterModelsLoading.asStateFlow()
+
+    private val _openRouterModelsError = MutableStateFlow<String?>(null)
+    val openRouterModelsError: StateFlow<String?> = _openRouterModelsError.asStateFlow()
+
+    private val _openRouterKeyInfo = MutableStateFlow(secureStore.getLocalKeyInfo())
+    val openRouterKeyInfo: StateFlow<OpenRouterKeyInfo> = _openRouterKeyInfo.asStateFlow()
+
+    private val _isVerifyingOpenRouterKey = MutableStateFlow(false)
+    val isVerifyingOpenRouterKey: StateFlow<Boolean> = _isVerifyingOpenRouterKey.asStateFlow()
+
+    private val _openRouterKeyError = MutableStateFlow<String?>(null)
+    val openRouterKeyError: StateFlow<String?> = _openRouterKeyError.asStateFlow()
 
     private val _fileRefreshTick = MutableStateFlow(0)
 
@@ -142,9 +163,17 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        // Auto-load the active installed model if ready on startup
+        // Auto-load the active installed model if ready on startup (when in OFFLINE mode)
         viewModelScope.launch {
-            autoLoadActiveModelIfInstalled()
+            if (providerMode.value == SmileClawProviderMode.OFFLINE) {
+                autoLoadActiveModelIfInstalled()
+            }
+        }
+
+        // Sync OpenRouter key from signed-in account and fetch live OpenRouter model catalog
+        viewModelScope.launch {
+            refreshOpenRouterAccountSync()
+            refreshOpenRouterModels()
         }
 
         // Auto-speak latest assistant reply when TTS Auto-Speak is enabled
@@ -176,11 +205,18 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         }
         val newId = repository.createSmileClawSession(
             title = "New Chat",
-            modelName = activeModelVariant().fileName,
+            modelName = currentSessionModelLabel(),
         )
         _currentSessionId.value = newId
         return newId
     }
+
+    private fun currentSessionModelLabel(): String =
+        if (providerMode.value == SmileClawProviderMode.OPENROUTER) {
+            openRouterModelId.value.substringAfter('/')
+        } else {
+            activeModelVariant().fileName
+        }
 
     fun activeModelVariant(): SmileClawModelVariant {
         val id = activeModelId.value
@@ -285,7 +321,95 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.toggleBookmarkedModel(modelId)
     }
 
+    fun setProviderMode(mode: SmileClawProviderMode) {
+        prefs.setProviderMode(mode)
+        if (mode == SmileClawProviderMode.OFFLINE) {
+            autoLoadActiveModelIfInstalled()
+        } else if (!_openRouterKeyInfo.value.hasKey) {
+            _uiNotice.value = "Add your OpenRouter API key in Settings to chat online"
+        }
+    }
+
+    fun selectOpenRouterModel(modelId: String) {
+        val clean = modelId.trim().ifBlank { DEFAULT_OPENROUTER_MODEL_ID }
+        prefs.setOpenRouterModelId(clean)
+        prefs.setProviderMode(SmileClawProviderMode.OPENROUTER)
+        _uiNotice.value = "Switched to ${clean.substringAfter('/')}"
+    }
+
+    fun refreshOpenRouterModels() {
+        if (_openRouterModelsLoading.value) return
+        viewModelScope.launch {
+            _openRouterModelsLoading.value = true
+            _openRouterModelsError.value = null
+            val res = OpenRouterClient.fetchModels(secureStore.getLocalApiKey())
+            res.onSuccess { list ->
+                if (list.isNotEmpty()) {
+                    _openRouterModels.value = list
+                }
+            }.onFailure { err ->
+                _openRouterModelsError.value = err.message ?: "Could not load live models list"
+            }
+            _openRouterModelsLoading.value = false
+        }
+    }
+
+    fun refreshOpenRouterAccountSync() {
+        viewModelScope.launch {
+            val info = secureStore.syncFromAccountIfSignedIn()
+            _openRouterKeyInfo.value = info
+        }
+    }
+
+    fun verifyAndSaveOpenRouterKey(rawKey: String, onDone: (Boolean) -> Unit = {}) {
+        val clean = rawKey.trim()
+        if (clean.isBlank()) {
+            _openRouterKeyError.value = "Paste your OpenRouter API key first."
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            _isVerifyingOpenRouterKey.value = true
+            _openRouterKeyError.value = null
+            val verify = OpenRouterClient.verifyApiKey(clean)
+            if (!verify.valid) {
+                _openRouterKeyError.value = verify.errorMessage ?: "Invalid OpenRouter API key."
+                _isVerifyingOpenRouterKey.value = false
+                onDone(false)
+                return@launch
+            }
+            val saved = secureStore.saveAndSyncApiKey(
+                apiKey = clean,
+                label = verify.label,
+                verified = true,
+                limitRemainingText = verify.limitRemainingText,
+            )
+            _openRouterKeyInfo.value = saved
+            _isVerifyingOpenRouterKey.value = false
+            _uiNotice.value = if (saved.syncedToAccount) {
+                "OpenRouter key verified & saved to your account"
+            } else {
+                "OpenRouter key verified & encrypted on this device"
+            }
+            refreshOpenRouterModels()
+            onDone(true)
+        }
+    }
+
+    fun clearOpenRouterKey() {
+        viewModelScope.launch {
+            secureStore.clearApiKey()
+            _openRouterKeyInfo.value = OpenRouterKeyInfo()
+            _openRouterKeyError.value = null
+            if (providerMode.value == SmileClawProviderMode.OPENROUTER) {
+                prefs.setProviderMode(SmileClawProviderMode.OFFLINE)
+            }
+            _uiNotice.value = "OpenRouter key removed"
+        }
+    }
+
     fun selectOrDownloadModel(variant: SmileClawModelVariant) {
+        prefs.setProviderMode(SmileClawProviderMode.OFFLINE)
         val file = variant.resolveFile(app)
         if (SmileClawDownloadService.isValidCompleteModelFile(file, variant)) {
             prefs.setActiveModelId(variant.id)
@@ -303,6 +427,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun startDefaultModelDownload() {
         val target = LFM3_DEFAULT_CATALOG.firstOrNull { it.id == activeModelId.value }
+            ?: LFM3_DEFAULT_CATALOG.firstOrNull { it.isLighter }
             ?: LFM3_DEFAULT_CATALOG.first { it.isRecommended }
         selectOrDownloadModel(target)
     }
@@ -373,7 +498,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
             ttsController.stop()
             val newId = repository.createSmileClawSession(
                 title = "New Chat",
-                modelName = activeModelVariant().fileName,
+                modelName = currentSessionModelLabel(),
             )
             _currentSessionId.value = newId
         }
@@ -403,11 +528,20 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         if (clean.isEmpty()) return
         if (liveStreamingState.value.isGenerating) return
 
+        val mode = providerMode.value
         val variant = activeModelVariant()
         val modelFile = variant.resolveFile(app)
-        if (!SmileClawDownloadService.isValidCompleteModelFile(modelFile, variant)) {
-            _uiNotice.value = "Download ${variant.fileName} first or import a .gguf model in Settings"
-            return
+
+        if (mode == SmileClawProviderMode.OPENROUTER) {
+            if (!_openRouterKeyInfo.value.hasKey || secureStore.getLocalApiKey().isNullOrBlank()) {
+                _uiNotice.value = "Add & verify your OpenRouter API key in Settings first"
+                return
+            }
+        } else {
+            if (!SmileClawDownloadService.isValidCompleteModelFile(modelFile, variant)) {
+                _uiNotice.value = "Download ${variant.fileName} first, import a .gguf, or switch to OpenRouter online"
+                return
+            }
         }
 
         viewModelScope.launch {
@@ -433,6 +567,8 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                 modelName = variant.fileName,
                 modelPath = modelFile.absolutePath,
                 thinkEnabled = thinkEnabled.value,
+                providerMode = mode,
+                openRouterModelId = openRouterModelId.value,
             )
         }
     }

@@ -242,6 +242,10 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
+            android:name=".claw.SmileClawTaskReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".update.AppUpdateReminderReceiver"
             android:exported="false" />
     </application>

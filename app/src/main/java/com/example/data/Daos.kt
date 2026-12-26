@@ -197,3 +197,115 @@ interface ArenaOutboxDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface SmileClawSessionDao {
+    @Query("SELECT * FROM smile_claw_sessions ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<SmileClawSessionEntity>>
+
+    @Query("SELECT * FROM smile_claw_sessions ORDER BY updatedAt DESC, id DESC LIMIT 1")
+    suspend fun getLatest(): SmileClawSessionEntity?
+
+    @Query("SELECT * FROM smile_claw_sessions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SmileClawSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(session: SmileClawSessionEntity): Long
+
+    @Update
+    suspend fun update(session: SmileClawSessionEntity)
+
+    @Query("UPDATE smile_claw_sessions SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateTitleAndTime(id: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE smile_claw_sessions SET updatedAt = :updatedAt WHERE id = :id")
+    suspend fun touch(id: Long, updatedAt: Long)
+
+    @Query("DELETE FROM smile_claw_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SmileClawMessageDao {
+    @Query("SELECT * FROM smile_claw_messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, id ASC")
+    fun observeBySession(sessionId: Long): Flow<List<SmileClawMessageEntity>>
+
+    @Query("SELECT * FROM smile_claw_messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, id ASC")
+    suspend fun getBySessionOnce(sessionId: Long): List<SmileClawMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(message: SmileClawMessageEntity): Long
+
+    @Update
+    suspend fun update(message: SmileClawMessageEntity)
+
+    @Query("DELETE FROM smile_claw_messages WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM smile_claw_messages WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SmileClawNoteDao {
+    @Query("SELECT * FROM smile_claw_notes ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<SmileClawNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(note: SmileClawNoteEntity): Long
+
+    @Update
+    suspend fun update(note: SmileClawNoteEntity)
+
+    @Delete
+    suspend fun delete(note: SmileClawNoteEntity)
+
+    @Query("DELETE FROM smile_claw_notes WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SmileClawTaskDao {
+    @Query("SELECT * FROM smile_claw_tasks ORDER BY CASE WHEN status = 'SCHEDULED' THEN 0 ELSE 1 END, scheduledAtMs ASC, id DESC")
+    fun observeAll(): Flow<List<SmileClawTaskEntity>>
+
+    @Query("SELECT * FROM smile_claw_tasks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SmileClawTaskEntity?
+
+    @Query("SELECT * FROM smile_claw_tasks WHERE status = 'SCHEDULED' ORDER BY scheduledAtMs ASC")
+    suspend fun getScheduledOnce(): List<SmileClawTaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(task: SmileClawTaskEntity): Long
+
+    @Update
+    suspend fun update(task: SmileClawTaskEntity)
+
+    @Query("UPDATE smile_claw_tasks SET status = :status, lastResultPreview = :preview WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, preview: String?)
+
+    @Query("UPDATE smile_claw_tasks SET workRequestId = :workRequestId WHERE id = :id")
+    suspend fun updateWorkRequestId(id: Long, workRequestId: String?)
+
+    @Query("DELETE FROM smile_claw_tasks WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SmileClawMemoryDao {
+    @Query("SELECT * FROM smile_claw_memories ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<SmileClawMemoryEntity>>
+
+    @Query("SELECT * FROM smile_claw_memories ORDER BY createdAt ASC, id ASC")
+    suspend fun getAllOnce(): List<SmileClawMemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(memory: SmileClawMemoryEntity): Long
+
+    @Update
+    suspend fun update(memory: SmileClawMemoryEntity)
+
+    @Query("DELETE FROM smile_claw_memories WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+

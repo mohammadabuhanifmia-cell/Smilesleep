@@ -137,6 +137,12 @@ import com.example.ui.screens.SleepModeScreen
 import com.example.ui.screens.SmilesleepAiScreen
 import com.example.ui.screens.SoundsScreen
 import com.example.ui.screens.SplashLoadingScreen
+import com.example.claw.ExploreHubLaunchAction
+import com.example.claw.ExploreHubScreen
+import com.example.claw.SmileClawInferenceService
+import com.example.claw.SmileClawNotificationHelper
+import com.example.claw.SmileClawScreen
+import com.example.claw.SmileClawViewModel
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.util.AppIconManager
@@ -154,6 +160,9 @@ class MainActivity : ComponentActivity() {
     private val pendingNavTarget = mutableStateOf<String?>(null)
     private val pendingArenaChatId = mutableStateOf<String?>(null)
     private val pendingOpenUpdate = mutableStateOf(false)
+    private val pendingOpenSmileClaw = mutableStateOf(false)
+    private val pendingSmileClawSessionId = mutableStateOf(-1L)
+    private val pendingSmileClawSchedule = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,15 +170,24 @@ class MainActivity : ComponentActivity() {
         pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
         pendingOpenUpdate.value = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true
+        pendingOpenSmileClaw.value = intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false) == true
+        pendingSmileClawSessionId.value = intent?.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L) ?: -1L
+        pendingSmileClawSchedule.value = intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false) == true
         setContent {
             SmilesleepRootApp(
                 pendingNavTarget = pendingNavTarget.value,
                 pendingArenaChatId = pendingArenaChatId.value,
                 pendingOpenUpdate = pendingOpenUpdate.value,
+                pendingOpenSmileClaw = pendingOpenSmileClaw.value,
+                pendingSmileClawSessionId = pendingSmileClawSessionId.value,
+                pendingSmileClawSchedule = pendingSmileClawSchedule.value,
                 onConsumedNavTarget = {
                     pendingNavTarget.value = null
                     pendingArenaChatId.value = null
                     pendingOpenUpdate.value = false
+                    pendingOpenSmileClaw.value = false
+                    pendingSmileClawSessionId.value = -1L
+                    pendingSmileClawSchedule.value = false
                 },
             )
         }
@@ -183,6 +201,11 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             pendingOpenUpdate.value = true
         }
+        if (intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false)) {
+            pendingOpenSmileClaw.value = true
+            pendingSmileClawSessionId.value = intent.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L)
+            pendingSmileClawSchedule.value = intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false)
+        }
     }
 }
 
@@ -191,6 +214,9 @@ private fun SmilesleepRootApp(
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
     pendingOpenUpdate: Boolean = false,
+    pendingOpenSmileClaw: Boolean = false,
+    pendingSmileClawSessionId: Long = -1L,
+    pendingSmileClawSchedule: Boolean = false,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -299,6 +325,9 @@ private fun SmilesleepRootApp(
             pendingNavTarget = pendingNavTarget,
             pendingArenaChatId = pendingArenaChatId,
             pendingOpenUpdate = pendingOpenUpdate,
+            pendingOpenSmileClaw = pendingOpenSmileClaw,
+            pendingSmileClawSessionId = pendingSmileClawSessionId,
+            pendingSmileClawSchedule = pendingSmileClawSchedule,
             onConsumedNavTarget = onConsumedNavTarget,
         )
     }
@@ -316,8 +345,13 @@ private fun SmilesleepMainApp(
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
     pendingOpenUpdate: Boolean = false,
+    pendingOpenSmileClaw: Boolean = false,
+    pendingSmileClawSessionId: Long = -1L,
+    pendingSmileClawSchedule: Boolean = false,
     onConsumedNavTarget: () -> Unit = {},
 ) {
+    val clawVm: SmileClawViewModel = viewModel()
+    val isSmileClawPinned by clawVm.isSmileClawPinned.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -457,6 +491,10 @@ private fun SmilesleepMainApp(
     var showCredits by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
+    var showExploreHub by remember { mutableStateOf(false) }
+    var showSmileClaw by remember { mutableStateOf(false) }
+    var smileClawLaunchAction by remember { mutableStateOf(ExploreHubLaunchAction.SMILE_CLAW_CHAT) }
+    var smileClawOpenSchedule by remember { mutableStateOf(false) }
     var showPrayerAdhan by remember { mutableStateOf(false) }
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
@@ -602,6 +640,22 @@ private fun SmilesleepMainApp(
         }
     }
 
+    LaunchedEffect(pendingOpenSmileClaw, pendingSmileClawSessionId, pendingSmileClawSchedule) {
+        if (pendingOpenSmileClaw) {
+            if (pendingSmileClawSessionId > 0L) {
+                clawVm.openSession(pendingSmileClawSessionId)
+            }
+            smileClawOpenSchedule = pendingSmileClawSchedule
+            smileClawLaunchAction = if (pendingSmileClawSchedule) {
+                ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
+            } else {
+                ExploreHubLaunchAction.SMILE_CLAW_CHAT
+            }
+            showSmileClaw = true
+            onConsumedNavTarget()
+        }
+    }
+
     val favoriteIds = remember(tracks, exploreState.tracks, exploreState.favoriteIds) {
         val localFavs = tracks.filter { it.isFavorite }.map { it.id }
         val exploreFavs = exploreState.tracks
@@ -620,6 +674,7 @@ private fun SmilesleepMainApp(
                 Lifecycle.Event.ON_START -> {
                     vm.refreshNetworkConnectivityState()
                     vm.setAppForegroundState(true)
+                    SmileClawInferenceService.isAppInForeground = true
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     vm.refreshNetworkConnectivityState()
@@ -627,9 +682,11 @@ private fun SmilesleepMainApp(
                     vm.refreshMediaVolume()
                     vm.evaluateSleepActivityOnResume()
                     vm.setAppForegroundState(true)
+                    SmileClawInferenceService.isAppInForeground = true
                 }
                 Lifecycle.Event.ON_STOP -> {
                     vm.setAppForegroundState(false)
+                    SmileClawInferenceService.isAppInForeground = false
                 }
                 else -> Unit
             }
@@ -754,6 +811,13 @@ private fun SmilesleepMainApp(
                                 hasEnabledAlarm = nextAlarm != null,
                                 hasArenaAlert = arenaOutbox.isNotEmpty(),
                                 arenaUnreadCount = totalArenaUnreadCount,
+                                showPinnedSmileClaw = isSmileClawPinned,
+                                isSmileClawSelected = showSmileClaw,
+                                onOpenSmileClaw = {
+                                    smileClawLaunchAction = ExploreHubLaunchAction.SMILE_CLAW_CHAT
+                                    smileClawOpenSchedule = false
+                                    showSmileClaw = true
+                                },
                                 onNavigate = { currentTab = it },
                             )
                         }
@@ -770,6 +834,13 @@ private fun SmilesleepMainApp(
                             current = currentTab,
                             hasPermissionAlert = !permissions.allCriticalReady,
                             arenaUnreadCount = totalArenaUnreadCount,
+                            showPinnedSmileClaw = isSmileClawPinned,
+                            isSmileClawSelected = showSmileClaw,
+                            onOpenSmileClaw = {
+                                smileClawLaunchAction = ExploreHubLaunchAction.SMILE_CLAW_CHAT
+                                smileClawOpenSchedule = false
+                                showSmileClaw = true
+                            },
                             onNavigate = { currentTab = it },
                         )
                     }
@@ -860,6 +931,7 @@ private fun SmilesleepMainApp(
                                 weather = localWeather,
                                 onOpenSkyLanterns = { showSkyLanterns = true },
                                 onOpenSleepMode = { showSleepMode = true },
+                                onOpenExploreHub = { showExploreHub = true },
                                 countryMemberCounts = countryMemberCounts,
                                 onOpenChangeHomeServer = { showServerSwitcher = true },
                                 onToggleAmbientAtmosphereMusic = vm::setAmbientAtmosphereMusicEnabled,
@@ -1526,6 +1598,40 @@ private fun SmilesleepMainApp(
                 )
             }
 
+            // Explore Hub (Standalone Smart Utilities Launcher)
+            AnimatedVisibility(
+                visible = showExploreHub,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                ExploreHubScreen(
+                    viewModel = clawVm,
+                    onBack = { showExploreHub = false },
+                    onOpenSmileClaw = { action ->
+                        smileClawLaunchAction = action
+                        smileClawOpenSchedule = action == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
+                        showSmileClaw = true
+                    },
+                )
+            }
+
+            // Smile Claw Offline Agentic AI Overlay
+            AnimatedVisibility(
+                visible = showSmileClaw,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                SmileClawScreen(
+                    viewModel = clawVm,
+                    initialAction = smileClawLaunchAction,
+                    openScheduleImmediately = smileClawOpenSchedule,
+                    onBack = {
+                        smileClawOpenSchedule = false
+                        showSmileClaw = false
+                    },
+                )
+            }
+
             // Prayer & Adhan Times + Reminder Overlay
             AnimatedVisibility(
                 visible = showPrayerAdhan,
@@ -1672,6 +1778,7 @@ private fun SmilesleepMainApp(
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenSleepAnalytics = { showSleepAnalytics = true },
                 onOpenSkyLanterns = { showSkyLanterns = true },
+                onOpenExploreHub = { showExploreHub = true },
                 onOpenAi = { showAiAssistant = true },
                 onOpenNightlyReads = {
                     currentTab = AppDestination.EXPLORE
@@ -1942,6 +2049,8 @@ private fun SmilesleepMainApp(
                 !showSkyLanterns &&
                 !showAppIcons &&
                 !showAiAssistant &&
+                !showExploreHub &&
+                !showSmileClaw &&
                 !showAdmin &&
                 !showCredits &&
                 !showBedsideClock &&

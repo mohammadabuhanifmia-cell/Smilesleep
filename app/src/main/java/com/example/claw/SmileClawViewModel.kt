@@ -1,0 +1,492 @@
+package com.example.claw
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.SmilesleepApplication
+import com.example.data.SmileClawMemoryEntity
+import com.example.data.SmileClawMessageEntity
+import com.example.data.SmileClawNoteEntity
+import com.example.data.SmileClawSessionEntity
+import com.example.data.SmileClawTaskEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class InstalledModelStatus(
+    val variant: SmileClawModelVariant,
+    val isInstalled: Boolean,
+    val isBookmarked: Boolean,
+    val actualSizeBytes: Long,
+    val partialBytes: Long,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SmileClawViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as SmilesleepApplication
+    private val repository = app.repository
+    val prefs = SmileClawPrefs(application)
+    val ttsController = SmileClawTtsController(application)
+
+    val hasSeenExploreHubNotice: StateFlow<Boolean> = prefs.hasSeenExploreHubNotice
+    val isSmileClawPinned: StateFlow<Boolean> = prefs.isSmileClawPinned
+    val activeModelId: StateFlow<String> = prefs.activeModelId
+    val thinkEnabled: StateFlow<Boolean> = prefs.thinkEnabled
+    val ttsAutoSpeak: StateFlow<Boolean> = prefs.ttsAutoSpeak
+    val ttsLocaleTag: StateFlow<String> = prefs.ttsLocaleTag
+    val bookmarkedModelIds: StateFlow<Set<String>> = prefs.bookmarkedModelIds
+
+    val downloadState: StateFlow<ModelDownloadState> = SmileClawDownloadService.state
+    val engineState: StateFlow<EngineState> = SmileClawEngine.engineState
+    val liveStreamingState: StateFlow<LiveStreamingMessageState> = SmileClawInferenceService.liveState
+    val speakingMessageId: StateFlow<Long?> = ttsController.speakingMessageId
+
+    private val _currentSessionId = MutableStateFlow<Long?>(null)
+    val currentSessionId: StateFlow<Long?> = _currentSessionId.asStateFlow()
+
+    private val _uiNotice = MutableStateFlow<String?>(null)
+    val uiNotice: StateFlow<String?> = _uiNotice.asStateFlow()
+
+    private val _isImportingModel = MutableStateFlow(false)
+    val isImportingModel: StateFlow<Boolean> = _isImportingModel.asStateFlow()
+
+    private val _fileRefreshTick = MutableStateFlow(0)
+
+    val sessions: StateFlow<List<SmileClawSessionEntity>> = repository.smileClawSessionsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notes: StateFlow<List<SmileClawNoteEntity>> = repository.smileClawNotesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val tasks: StateFlow<List<SmileClawTaskEntity>> = repository.smileClawTasksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memories: StateFlow<List<SmileClawMemoryEntity>> = repository.smileClawMemoriesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val messages: StateFlow<List<SmileClawMessageEntity>> = _currentSessionId
+        .flatMapLatest { sid ->
+            if (sid == null || sid <= 0L) flowOf(emptyList())
+            else repository.observeSmileClawMessages(sid)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val modelVariantsStatus: StateFlow<List<InstalledModelStatus>> = combine(
+        prefs.importedModels,
+        prefs.bookmarkedModelIds,
+        downloadState,
+        _fileRefreshTick,
+    ) { imported, bookmarks, dlState, _ ->
+        val importedVariants = imported.map {
+            SmileClawModelVariant(
+                id = it.id,
+                fileName = it.fileName,
+                displayLabel = it.fileName,
+                sizeLabel = formatByteSize(it.sizeBytes),
+                approxSizeBytes = it.sizeBytes,
+                downloadUrl = "",
+                isImported = true,
+                customFilePath = it.filePath,
+            )
+        }
+        (LFM3_DEFAULT_CATALOG + importedVariants).map { variant ->
+            val file = variant.resolveFile(app)
+            val part = variant.resolvePartFile(app)
+            val installed = file.exists() && SmileClawDownloadService.isValidGgufHeader(file)
+            val partBytes = if (part.exists()) part.length() else 0L
+            InstalledModelStatus(
+                variant = variant,
+                isInstalled = installed,
+                isBookmarked = variant.id in bookmarks,
+                actualSizeBytes = if (installed) file.length() else variant.approxSizeBytes,
+                partialBytes = if (dlState is ModelDownloadState.Downloading && dlState.modelId == variant.id) {
+                    dlState.bytesDownloaded
+                } else {
+                    partBytes
+                },
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var lastAutoSpokenMessageId: Long = -1L
+
+    init {
+        viewModelScope.launch {
+            ensureActiveSession()
+        }
+
+        // Auto-load downloaded model into memory when download reaches 100%
+        viewModelScope.launch {
+            downloadState.collect { dl ->
+                if (dl is ModelDownloadState.Completed) {
+                    _fileRefreshTick.value++
+                    prefs.setActiveModelId(dl.modelId)
+                    SmileClawEngine.ensureModelLoaded(
+                        modelId = dl.modelId,
+                        modelName = dl.fileName,
+                        modelPath = dl.filePath,
+                    )
+                    SmileClawDownloadService.resetCompletedOrError()
+                }
+            }
+        }
+
+        // Auto-load the active installed model if ready on startup
+        viewModelScope.launch {
+            autoLoadActiveModelIfInstalled()
+        }
+
+        // Auto-speak latest assistant reply when TTS Auto-Speak is enabled
+        viewModelScope.launch {
+            messages.collect { list ->
+                val latest = list.lastOrNull() ?: return@collect
+                if (ttsAutoSpeak.value &&
+                    latest.role == "assistant" &&
+                    latest.id != lastAutoSpokenMessageId &&
+                    !liveStreamingState.value.isGenerating &&
+                    SmileClawInferenceService.isAppInForeground
+                ) {
+                    lastAutoSpokenMessageId = latest.id
+                    ttsController.speak(latest.id, latest.content, ttsLocaleTag.value)
+                }
+            }
+        }
+    }
+
+    private suspend fun ensureActiveSession(): Long {
+        val existingId = _currentSessionId.value
+        if (existingId != null && existingId > 0L) {
+            if (repository.getSmileClawSessionById(existingId) != null) return existingId
+        }
+        val latest = repository.getLatestSmileClawSession()
+        if (latest != null) {
+            _currentSessionId.value = latest.id
+            return latest.id
+        }
+        val newId = repository.createSmileClawSession(
+            title = "New Chat",
+            modelName = activeModelVariant().fileName,
+        )
+        _currentSessionId.value = newId
+        return newId
+    }
+
+    fun activeModelVariant(): SmileClawModelVariant {
+        val id = activeModelId.value
+        val fromStatuses = modelVariantsStatus.value.firstOrNull { it.variant.id == id }?.variant
+        if (fromStatuses != null) return fromStatuses
+        val fromImported = prefs.importedModels.value.firstOrNull { it.id == id }?.let {
+            SmileClawModelVariant(
+                id = it.id,
+                fileName = it.fileName,
+                displayLabel = it.fileName,
+                sizeLabel = formatByteSize(it.sizeBytes),
+                approxSizeBytes = it.sizeBytes,
+                downloadUrl = "",
+                isImported = true,
+                customFilePath = it.filePath,
+            )
+        }
+        return fromImported ?: LFM3_DEFAULT_CATALOG.first { it.isRecommended }
+    }
+
+    fun isActiveModelInstalled(): Boolean {
+        val file = activeModelVariant().resolveFile(app)
+        return file.exists() && SmileClawDownloadService.isValidGgufHeader(file)
+    }
+
+    fun autoLoadActiveModelIfInstalled() {
+        viewModelScope.launch {
+            val variant = activeModelVariant()
+            val file = variant.resolveFile(app)
+            if (file.exists() && SmileClawDownloadService.isValidGgufHeader(file)) {
+                SmileClawEngine.ensureModelLoaded(
+                    modelId = variant.id,
+                    modelName = variant.fileName,
+                    modelPath = file.absolutePath,
+                )
+            }
+        }
+    }
+
+    fun markExploreHubNoticeSeen() {
+        prefs.setHasSeenExploreHubNotice(true)
+    }
+
+    fun toggleSmileClawFavorite(): Boolean {
+        val pinned = prefs.toggleSmileClawPinned()
+        _uiNotice.value = if (pinned) {
+            "Smile Claw pinned to navigation bar"
+        } else {
+            "Smile Claw unpinned from navigation bar"
+        }
+        return pinned
+    }
+
+    fun setThinkEnabled(enabled: Boolean) {
+        prefs.setThinkEnabled(enabled)
+    }
+
+    fun toggleTtsAutoSpeak() {
+        val next = !ttsAutoSpeak.value
+        prefs.setTtsAutoSpeak(next)
+        if (!next) ttsController.stop()
+    }
+
+    fun setTtsLocaleTag(tag: String) {
+        prefs.setTtsLocaleTag(tag)
+    }
+
+    fun toggleSpeakMessage(message: SmileClawMessageEntity) {
+        ttsController.speak(message.id, message.content, ttsLocaleTag.value)
+    }
+
+    fun toggleBookmarkModel(modelId: String) {
+        prefs.toggleBookmarkedModel(modelId)
+    }
+
+    fun selectOrDownloadModel(variant: SmileClawModelVariant) {
+        val file = variant.resolveFile(app)
+        if (file.exists() && SmileClawDownloadService.isValidGgufHeader(file)) {
+            prefs.setActiveModelId(variant.id)
+            viewModelScope.launch {
+                val res = SmileClawEngine.ensureModelLoaded(variant.id, variant.fileName, file.absolutePath)
+                if (res.isFailure) {
+                    _uiNotice.value = res.exceptionOrNull()?.message ?: "Failed to load model"
+                }
+            }
+        } else {
+            prefs.setActiveModelId(variant.id)
+            SmileClawDownloadService.startDownload(app, variant)
+        }
+    }
+
+    fun startDefaultModelDownload() {
+        val target = LFM3_DEFAULT_CATALOG.firstOrNull { it.id == activeModelId.value }
+            ?: LFM3_DEFAULT_CATALOG.first { it.isRecommended }
+        selectOrDownloadModel(target)
+    }
+
+    fun pauseDownload() = SmileClawDownloadService.pauseDownload(app)
+
+    fun resumeDownload() {
+        val dl = downloadState.value
+        val modelId = when (dl) {
+            is ModelDownloadState.Paused -> dl.modelId
+            is ModelDownloadState.Error -> dl.modelId
+            else -> activeModelId.value
+        }
+        SmileClawDownloadService.resumeDownload(app, modelId)
+    }
+
+    fun cancelDownload() {
+        SmileClawDownloadService.cancelDownload(app)
+        _fileRefreshTick.value++
+    }
+
+    fun deleteInstalledModel(variant: SmileClawModelVariant) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val file = variant.resolveFile(app)
+            val part = variant.resolvePartFile(app)
+            val engine = engineState.value
+            if (engine is EngineState.Ready && engine.modelId == variant.id) {
+                SmileClawEngine.unloadModel()
+            }
+            runCatching { if (file.exists()) file.delete() }
+            runCatching { if (part.exists()) part.delete() }
+            if (variant.isImported) {
+                prefs.removeImportedModel(variant.id)
+            }
+            _fileRefreshTick.value++
+            _uiNotice.value = "Removed ${variant.fileName}"
+        }
+    }
+
+    fun importLocalGguf(uri: Uri) {
+        viewModelScope.launch {
+            _isImportingModel.value = true
+            val result = withContext(Dispatchers.IO) {
+                SmileClawDownloadService.importGgufFromUri(app, uri)
+            }
+            _isImportingModel.value = false
+            result.onSuccess { imported ->
+                prefs.addImportedModel(imported)
+                prefs.setActiveModelId(imported.id)
+                _fileRefreshTick.value++
+                SmileClawEngine.ensureModelLoaded(
+                    modelId = imported.id,
+                    modelName = imported.fileName,
+                    modelPath = imported.filePath,
+                )
+                _uiNotice.value = "Imported ${imported.fileName}"
+            }.onFailure { err ->
+                _uiNotice.value = err.message ?: "Could not import GGUF file"
+            }
+        }
+    }
+
+    fun createNewChat() {
+        viewModelScope.launch {
+            if (liveStreamingState.value.isGenerating) {
+                SmileClawInferenceService.stopGeneration(app)
+            }
+            ttsController.stop()
+            val newId = repository.createSmileClawSession(
+                title = "New Chat",
+                modelName = activeModelVariant().fileName,
+            )
+            _currentSessionId.value = newId
+        }
+    }
+
+    fun openSession(sessionId: Long) {
+        if (sessionId <= 0L) return
+        viewModelScope.launch {
+            if (repository.getSmileClawSessionById(sessionId) != null) {
+                _currentSessionId.value = sessionId
+            }
+        }
+    }
+
+    fun deleteSession(sessionId: Long) {
+        viewModelScope.launch {
+            repository.deleteSmileClawSession(sessionId)
+            if (_currentSessionId.value == sessionId) {
+                _currentSessionId.value = null
+                ensureActiveSession()
+            }
+        }
+    }
+
+    fun sendUserMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        if (liveStreamingState.value.isGenerating) return
+
+        val variant = activeModelVariant()
+        val modelFile = variant.resolveFile(app)
+        if (!modelFile.exists() || !SmileClawDownloadService.isValidGgufHeader(modelFile)) {
+            _uiNotice.value = "Download or import ${variant.fileName} first"
+            return
+        }
+
+        viewModelScope.launch {
+            val sid = ensureActiveSession()
+            val session = repository.getSmileClawSessionById(sid)
+            if (session != null && (session.title == "New Chat" || session.title.isBlank())) {
+                repository.updateSmileClawSessionTitle(sid, clean.take(42))
+            }
+
+            repository.insertSmileClawMessage(
+                SmileClawMessageEntity(
+                    sessionId = sid,
+                    role = "user",
+                    content = clean,
+                ),
+            )
+
+            SmileClawInferenceService.startGeneration(
+                context = app,
+                sessionId = sid,
+                userPrompt = clean,
+                modelId = variant.id,
+                modelName = variant.fileName,
+                modelPath = modelFile.absolutePath,
+                thinkEnabled = thinkEnabled.value,
+            )
+        }
+    }
+
+    fun stopGeneration() {
+        SmileClawInferenceService.stopGeneration(app)
+    }
+
+    fun deleteMessage(messageId: Long) {
+        viewModelScope.launch {
+            repository.deleteSmileClawMessage(messageId)
+        }
+    }
+
+    fun saveNote(id: Long = 0L, title: String, content: String) {
+        val cleanTitle = title.trim().ifBlank { "Untitled Note" }
+        val cleanContent = content.trim()
+        if (cleanContent.isBlank()) return
+        viewModelScope.launch {
+            repository.upsertSmileClawNote(
+                SmileClawNoteEntity(
+                    id = id,
+                    title = cleanTitle,
+                    content = cleanContent,
+                ),
+            )
+        }
+    }
+
+    fun deleteNote(noteId: Long) {
+        viewModelScope.launch {
+            repository.deleteSmileClawNote(noteId)
+        }
+    }
+
+    fun saveScheduledTask(id: Long = 0L, title: String, prompt: String, scheduledAtMs: Long) {
+        val cleanTitle = title.trim().ifBlank { "Scheduled Task" }
+        val cleanPrompt = prompt.trim().ifBlank { cleanTitle }
+        val safeTime = scheduledAtMs.coerceAtLeast(System.currentTimeMillis() + 10_000L)
+        viewModelScope.launch {
+            val entity = SmileClawTaskEntity(
+                id = id,
+                title = cleanTitle,
+                prompt = cleanPrompt,
+                isoDatetime = SmileClawToolParser.formatIso8601(safeTime),
+                scheduledAtMs = safeTime,
+                status = "SCHEDULED",
+            )
+            val savedId = repository.upsertSmileClawTask(entity)
+            val workId = SmileClawTaskScheduler.scheduleTask(app, entity.copy(id = savedId))
+            repository.updateSmileClawTaskWorkId(savedId, workId)
+        }
+    }
+
+    fun deleteScheduledTask(task: SmileClawTaskEntity) {
+        viewModelScope.launch {
+            SmileClawTaskScheduler.cancelTask(app, task.id, task.workRequestId)
+            repository.deleteSmileClawTask(task.id)
+        }
+    }
+
+    fun saveMemoryFact(id: Long = 0L, fact: String) {
+        val clean = fact.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            repository.upsertSmileClawMemory(
+                SmileClawMemoryEntity(id = id, fact = clean),
+            )
+        }
+    }
+
+    fun deleteMemoryFact(memoryId: Long) {
+        viewModelScope.launch {
+            repository.deleteSmileClawMemory(memoryId)
+        }
+    }
+
+    fun clearNotice() {
+        _uiNotice.value = null
+    }
+
+    override fun onCleared() {
+        ttsController.shutdown()
+        super.onCleared()
+    }
+}

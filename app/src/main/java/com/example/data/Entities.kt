@@ -1270,5 +1270,55 @@ data class UserSurveySubmission(
 const val HOME_SERVER_SWITCH_COOLDOWN_MS = 5L * 24L * 60L * 60L * 1000L
 const val AUTO_REPLY_COOLDOWN_MS = 4L * 60L * 60L * 1000L
 
+@Entity(tableName = "smile_claw_sessions")
+data class SmileClawSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String = "New Chat",
+    val modelName: String = "LFM3-1.7B-Q4_K_M.gguf",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "smile_claw_messages")
+data class SmileClawMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val role: String, // "user" or "assistant"
+    val content: String,
+    val reasoning: String? = null,
+    val toolSummaryJson: String? = null,
+    val metricsText: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "smile_claw_notes")
+data class SmileClawNoteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val content: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "smile_claw_tasks")
+data class SmileClawTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val prompt: String,
+    val isoDatetime: String,
+    val scheduledAtMs: Long,
+    val status: String = "SCHEDULED", // SCHEDULED, COMPLETED, FAILED, CANCELLED
+    val workRequestId: String? = null,
+    val lastResultPreview: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "smile_claw_memories")
+data class SmileClawMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fact: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+
 
 

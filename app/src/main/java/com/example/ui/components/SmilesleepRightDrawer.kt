@@ -102,6 +102,7 @@ fun SmilesleepRightDrawer(
     onOpenPrayerAdhan: () -> Unit,
     onOpenSleepAnalytics: () -> Unit = {},
     onOpenSkyLanterns: () -> Unit = {},
+    onOpenExploreHub: () -> Unit = {},
     onOpenCredits: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -433,6 +434,25 @@ fun SmilesleepRightDrawer(
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    )
+
+                    DrawerItemRow(
+                        title = "Explore Hub",
+                        subtitle = "Standalone utilities & Smile Claw offline AI",
+                        accentTint = primary,
+                        leadingContent = {
+                            CachedLogoImage(
+                                url = com.example.claw.SMILE_CLAW_ICON_URL,
+                                contentDescription = "Explore Hub",
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
+                        testTag = "nav_menu_explore_hub",
+                        onClick = {
+                            onDismiss()
+                            onOpenExploreHub()
+                        },
                     )
 
                     DrawerItemRow(

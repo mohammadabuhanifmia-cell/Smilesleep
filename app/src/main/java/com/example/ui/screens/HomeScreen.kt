@@ -193,6 +193,7 @@ fun HomeScreen(
     weather: LocalWeatherSnapshot? = null,
     onOpenSkyLanterns: () -> Unit = {},
     onOpenSleepMode: () -> Unit = {},
+    onOpenExploreHub: () -> Unit = {},
     countryMemberCounts: Map<String, Int> = emptyMap(),
     onOpenChangeHomeServer: () -> Unit = {},
     onToggleAmbientAtmosphereMusic: (Boolean) -> Unit = {},
@@ -764,9 +765,82 @@ fun HomeScreen(
                 }
             }
 
+            // 0B. Explore Hub Shortcut Card (Standalone Utilities & Smile Claw Offline AI)
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = smile.cardSurface,
+                    border = BorderStroke(1.2.dp, primaryColor.copy(alpha = 0.25f)),
+                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onOpenExploreHub() }
+                        .testTag("home_explore_hub_shortcut"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CachedLogoImage(
+                            url = com.example.claw.SMILE_CLAW_ICON_URL,
+                            contentDescription = "Explore Hub",
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.size(46.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Explore Hub",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = smile.blueSoft,
+                                ) {
+                                    Text(
+                                        text = "AI & Tools",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                        ),
+                                        color = primaryColor,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Smile Claw offline agent, notes & scheduled tasks",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Explore Hub",
+                            tint = primaryColor,
+                        )
+                    }
+                }
+            }
+
             // 1. Explore Card — Latest Uploads
             item {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = smile.cardSurface,

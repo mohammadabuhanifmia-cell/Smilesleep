@@ -21,8 +21,13 @@ import kotlinx.coroutines.launch
         AiChatMessageEntity::class,
         ArenaOutboxEntity::class,
         CallReminderEntity::class,
+        SmileClawSessionEntity::class,
+        SmileClawMessageEntity::class,
+        SmileClawNoteEntity::class,
+        SmileClawTaskEntity::class,
+        SmileClawMemoryEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +40,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiChatMessageDao(): AiChatMessageDao
     abstract fun arenaOutboxDao(): ArenaOutboxDao
     abstract fun callReminderDao(): CallReminderDao
+    abstract fun smileClawSessionDao(): SmileClawSessionDao
+    abstract fun smileClawMessageDao(): SmileClawMessageDao
+    abstract fun smileClawNoteDao(): SmileClawNoteDao
+    abstract fun smileClawTaskDao(): SmileClawTaskDao
+    abstract fun smileClawMemoryDao(): SmileClawMemoryDao
 
     companion object {
         @Volatile
@@ -57,7 +67,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -175,6 +185,70 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaName` TEXT")
                 db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaMime` TEXT")
                 db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaSizeBytes` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `smile_claw_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `modelName` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `smile_claw_messages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `sessionId` INTEGER NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `reasoning` TEXT,
+                        `toolSummaryJson` TEXT,
+                        `metricsText` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `smile_claw_notes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `smile_claw_tasks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `prompt` TEXT NOT NULL,
+                        `isoDatetime` TEXT NOT NULL,
+                        `scheduledAtMs` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `workRequestId` TEXT,
+                        `lastResultPreview` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `smile_claw_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `fact` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
             }
         }
 

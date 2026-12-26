@@ -44,6 +44,8 @@ media3 = "1.5.1"
 playServicesAds = "23.6.0"
 penfeizhouAnimation = "3.0.5"
 vectordrawable = "1.2.0"
+workRuntimeKtx = "2.10.1"
+llamatik = "1.10.1"
 
 
 [libraries]
@@ -107,6 +109,8 @@ penfeizhou-apng = { group = "com.github.penfeizhou.android.animation", name = "a
 penfeizhou-awebp = { group = "com.github.penfeizhou.android.animation", name = "awebp", version.ref = "penfeizhouAnimation" }
 penfeizhou-gif = { group = "com.github.penfeizhou.android.animation", name = "gif", version.ref = "penfeizhouAnimation" }
 androidx-vectordrawable = { group = "androidx.vectordrawable", name = "vectordrawable-animated", version.ref = "vectordrawable" }
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
+llamatik-android = { group = "com.llamatik", name = "library-android", version.ref = "llamatik" }
 
 
 [plugins]

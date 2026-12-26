@@ -29,6 +29,10 @@ class SmilesleepRepository(
     val arenaOutboxFlow: Flow<List<ArenaOutboxEntity>> = db.arenaOutboxDao().observeAllPending()
     val preferencesFlow: Flow<UserPreferences> = preferencesStore.preferencesFlow
     val downloadStateFlow: StateFlow<DownloadState> = downloadManager.state
+    val smileClawSessionsFlow: Flow<List<SmileClawSessionEntity>> = db.smileClawSessionDao().observeAll()
+    val smileClawNotesFlow: Flow<List<SmileClawNoteEntity>> = db.smileClawNoteDao().observeAll()
+    val smileClawTasksFlow: Flow<List<SmileClawTaskEntity>> = db.smileClawTaskDao().observeAll()
+    val smileClawMemoriesFlow: Flow<List<SmileClawMemoryEntity>> = db.smileClawMemoryDao().observeAll()
 
     suspend fun getTrackById(id: Long): TrackEntity? = db.trackDao().getById(id)
 
@@ -855,5 +859,81 @@ class SmilesleepRepository(
         cloudArena.markSurveyReviewed(surveyId, reviewed)
     suspend fun deleteUserSurvey(surveyId: String) =
         cloudArena.deleteUserSurvey(surveyId)
+
+    // --- Smile Claw Offline Agentic AI (Sessions, Messages, Notes, Scheduled Tasks, Memory) ---
+    fun observeSmileClawMessages(sessionId: Long): Flow<List<SmileClawMessageEntity>> =
+        db.smileClawMessageDao().observeBySession(sessionId)
+
+    suspend fun getSmileClawMessagesOnce(sessionId: Long): List<SmileClawMessageEntity> =
+        db.smileClawMessageDao().getBySessionOnce(sessionId)
+
+    suspend fun getLatestSmileClawSession(): SmileClawSessionEntity? =
+        db.smileClawSessionDao().getLatest()
+
+    suspend fun getSmileClawSessionById(id: Long): SmileClawSessionEntity? =
+        db.smileClawSessionDao().getById(id)
+
+    suspend fun createSmileClawSession(title: String, modelName: String): Long =
+        db.smileClawSessionDao().insert(
+            SmileClawSessionEntity(
+                title = title.ifBlank { "New Chat" },
+                modelName = modelName,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+
+    suspend fun updateSmileClawSessionTitle(sessionId: Long, title: String) =
+        db.smileClawSessionDao().updateTitleAndTime(sessionId, title.take(60), System.currentTimeMillis())
+
+    suspend fun touchSmileClawSession(sessionId: Long) =
+        db.smileClawSessionDao().touch(sessionId, System.currentTimeMillis())
+
+    suspend fun deleteSmileClawSession(sessionId: Long) {
+        db.smileClawMessageDao().deleteBySession(sessionId)
+        db.smileClawSessionDao().deleteById(sessionId)
+    }
+
+    suspend fun insertSmileClawMessage(message: SmileClawMessageEntity): Long {
+        val id = db.smileClawMessageDao().insert(message)
+        db.smileClawSessionDao().touch(message.sessionId, message.createdAt)
+        return id
+    }
+
+    suspend fun deleteSmileClawMessage(messageId: Long) =
+        db.smileClawMessageDao().deleteById(messageId)
+
+    suspend fun upsertSmileClawNote(note: SmileClawNoteEntity): Long =
+        db.smileClawNoteDao().insert(note.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteSmileClawNote(noteId: Long) =
+        db.smileClawNoteDao().deleteById(noteId)
+
+    suspend fun upsertSmileClawTask(task: SmileClawTaskEntity): Long =
+        db.smileClawTaskDao().insert(task)
+
+    suspend fun getSmileClawTaskById(taskId: Long): SmileClawTaskEntity? =
+        db.smileClawTaskDao().getById(taskId)
+
+    suspend fun getScheduledSmileClawTasks(): List<SmileClawTaskEntity> =
+        db.smileClawTaskDao().getScheduledOnce()
+
+    suspend fun updateSmileClawTaskStatus(taskId: Long, status: String, preview: String? = null) =
+        db.smileClawTaskDao().updateStatus(taskId, status, preview)
+
+    suspend fun updateSmileClawTaskWorkId(taskId: Long, workRequestId: String?) =
+        db.smileClawTaskDao().updateWorkRequestId(taskId, workRequestId)
+
+    suspend fun deleteSmileClawTask(taskId: Long) =
+        db.smileClawTaskDao().deleteById(taskId)
+
+    suspend fun getSmileClawMemoriesOnce(): List<SmileClawMemoryEntity> =
+        db.smileClawMemoryDao().getAllOnce()
+
+    suspend fun upsertSmileClawMemory(memory: SmileClawMemoryEntity): Long =
+        db.smileClawMemoryDao().insert(memory)
+
+    suspend fun deleteSmileClawMemory(memoryId: Long) =
+        db.smileClawMemoryDao().deleteById(memoryId)
 }
 

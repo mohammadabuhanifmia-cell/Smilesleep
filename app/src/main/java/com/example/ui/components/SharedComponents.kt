@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
@@ -131,6 +132,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -305,6 +307,9 @@ fun SmilesleepTopBar(
     onOpenNavDrawer: (() -> Unit)? = null,
     onBrandLogoClick: (() -> Unit)? = null,
     onServerHomeClick: (() -> Unit)? = null,
+    homeServerCode: String = "",
+    homeServerMemberCount: Int = 0,
+    trailingAccessory: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
@@ -317,99 +322,16 @@ fun SmilesleepTopBar(
         }
     }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Circular Swipeable Pill: Smilesleep Brand Logo <-> Server Home Icon
-        if (onServerHomeClick != null) {
-            val logoPagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 2 })
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .testTag("top_logo_swipe_pill"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.foundation.pager.HorizontalPager(
-                        state = logoPagerState,
-                        modifier = Modifier.size(52.dp),
-                    ) { page ->
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (page == 0) {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clickable { onBrandLogoClick?.invoke() }
-                                        .testTag("top_logo_button"),
-                                    shape = CircleShape,
-                                    color = Color.White,
-                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                                    shadowElevation = 1.dp,
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.smilesleep_logo),
-                                        contentDescription = "Smilesleep logo",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(5.dp),
-                                    )
-                                }
-                                AnimatedCosmeticImage(
-                                    source = "https://elwey.fr/assets/collectibles/avatar_decorations/a_12f29d895aaa3c570f342d481ebc86cf.png",
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(48.dp),
-                                )
-                            } else {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clickable { onServerHomeClick() }
-                                        .testTag("top_server_home_button"),
-                                    shape = CircleShape,
-                                    color = smile.blueSoft,
-                                    border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                    shadowElevation = 1.dp,
-                                ) {
-                                    CachedLogoImage(
-                                        url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqDbsfR9GdqRdQWoSINE4JCxMgh8PZrOft5HsF",
-                                        contentDescription = "Home Server",
-                                        shape = CircleShape,
-                                        modifier = Modifier.fillMaxSize().padding(3.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    repeat(2) { dot ->
-                        Box(
-                            modifier = Modifier
-                                .size(if (logoPagerState.currentPage == dot) 5.dp else 4.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (logoPagerState.currentPage == dot) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                                    },
-                                ),
-                        )
-                    }
-                }
-            }
-        } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier.size(52.dp),
                 contentAlignment = Alignment.Center,
@@ -440,9 +362,8 @@ fun SmilesleepTopBar(
                     modifier = Modifier.size(48.dp),
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
         Box(modifier = Modifier.weight(1f)) {
             Column(
@@ -787,6 +708,78 @@ fun SmilesleepTopBar(
                         ),
                         color = Color.White,
                     )
+                }
+            }
+        }
+        }
+
+        if (onServerHomeClick != null || trailingAccessory != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (onServerHomeClick != null) {
+                    val resolvedCode = homeServerCode.ifBlank { "BD" }.uppercase()
+                    val context = LocalContext.current
+                    val serverName = remember(resolvedCode, context) {
+                        com.example.util.CountryCatalog.nameForCode(resolvedCode, context)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = smile.blueSoft,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onServerHomeClick() }
+                            .testTag("top_server_home_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CountryIllustrationBadge(
+                                countryCode = resolvedCode,
+                                size = 20.dp,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Home • $serverName",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (homeServerMemberCount > 0) {
+                                Text(
+                                    text = "($homeServerMemberCount)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Open home server details",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                if (trailingAccessory != null) {
+                    Spacer(Modifier.width(8.dp))
+                    trailingAccessory()
                 }
             }
         }

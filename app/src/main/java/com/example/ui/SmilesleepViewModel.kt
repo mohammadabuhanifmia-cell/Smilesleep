@@ -120,12 +120,14 @@ import com.example.update.GitHubReleasesClient
 import com.example.update.AppUpdateDraft
 import com.example.ui.components.CelebrationEvent
 import com.example.util.AsrSchool
+import com.example.util.CountryCatalog
 import com.example.util.FormatUtils
 import com.example.util.SubscriptionPricingHelper
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -151,6 +153,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -446,25 +449,35 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var notifBaselineMs: Long = 0L
     private val notifSeenKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var notifSeedCompleted = false
+    private var lastAutoReplySaveMs: Long = 0L
 
     private val arenaOutboxMutex = Mutex()
     private val connectivityManager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private var networkCallbackRegistered = false
     private val arenaNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            _isDeviceOnline.value = true
-            viewModelScope.launch { flushArenaOutbox() }
+            refreshNetworkConnectivityState()
         }
 
         override fun onLost(network: Network) {
-            _isDeviceOnline.value = checkCurrentOnlineState()
+            val online = checkCurrentOnlineState()
+            _isDeviceOnline.value = online
+            if (!online) stopAtmosphereMusic()
+        }
+
+        override fun onUnavailable() {
+            _isDeviceOnline.value = false
+            stopAtmosphereMusic()
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val online = checkCurrentOnlineState()
             _isDeviceOnline.value = online
             if (online) {
                 viewModelScope.launch { flushArenaOutbox() }
+                evaluateAtmosphereMusic()
+            } else {
+                stopAtmosphereMusic()
             }
         }
     }
@@ -473,7 +486,24 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val cm = connectivityManager ?: return true
         val net = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(net) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    fun refreshNetworkConnectivityState() {
+        val online = checkCurrentOnlineState()
+        _isDeviceOnline.value = online
+        if (online) {
+            viewModelScope.launch { flushArenaOutbox() }
+            evaluateAtmosphereMusic()
+        } else {
+            stopAtmosphereMusic()
+        }
     }
 
     private val _isDeviceOnline = MutableStateFlow(checkCurrentOnlineState())
@@ -744,9 +774,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     val adhanCacheVersion: StateFlow<Int> = _adhanCacheVersion.asStateFlow()
 
     private var previewPlayer: MediaPlayer? = null
+    private var atmospherePlayer: MediaPlayer? = null
+    private var atmosphereUrl: String? = null
+    private var atmospherePreparing: Boolean = false
+    private var atmosphereMonitorJob: Job? = null
 
     init {
         viewModelScope.launch {
+            CountryCatalog.ensureLoaded(app)
             ReminderScheduler.ensureChannel(app)
             ArenaNotificationHelper.ensureChannel(app)
             registerArenaNetworkMonitor()
@@ -796,6 +831,24 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 _isAuthSignedIn.value = false
                 repo.clearEntitlementForLogout()
+            }
+        }
+
+        // Soft Morning (4-11 AM) & Night (8 PM-4 AM) ambient background music while idle
+        viewModelScope.launch {
+            combine(
+                preferences.map { it.ambientAtmosphereMusicEnabled }.distinctUntilChanged(),
+                playback.map { it.isPlaying || it.isAmbientPlaying }.distinctUntilChanged(),
+                _prayerPreviewReciterId.map { it != null }.distinctUntilChanged(),
+                _isDeviceOnline,
+            ) { _, _, _, _ -> Unit }.collect {
+                evaluateAtmosphereMusic()
+            }
+        }
+        atmosphereMonitorJob = viewModelScope.launch {
+            while (true) {
+                delay(30_000L)
+                evaluateAtmosphereMusic()
             }
         }
 
@@ -1978,6 +2031,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         val prefsSnap = repo.preferencesFlow.first()
                         val scopeMatchesUser = prefsSnap.activeAccountScope == user.uid
                         if (scopeMatchesUser &&
+                            System.currentTimeMillis() - lastAutoReplySaveMs > 5_000L &&
+                            (prefsSnap.autoReplyEnabled != profile.autoReplyEnabled ||
+                                prefsSnap.autoReplyText != profile.autoReplyText ||
+                                prefsSnap.autoReplyImageUrl != profile.autoReplyImageUrl)
+                        ) {
+                            repo.preferencesStore.setAutoReplyConfig(
+                                enabled = profile.autoReplyEnabled,
+                                message = profile.autoReplyText,
+                                imageUrl = profile.autoReplyImageUrl,
+                            )
+                        }
+                        if (scopeMatchesUser &&
                             profile.arenaUnblockApprovedAtMs > 0L &&
                             profile.arenaUnblockApprovedAtMs > prefsSnap.arenaModLastBlockedAtMs &&
                             (prefsSnap.arenaModPermBlocked || prefsSnap.arenaModBlockUntilMs > 0L || prefsSnap.arenaModUnblockRequested)
@@ -2098,7 +2163,6 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     syncUnreadListenersForRooms(user.uid, rooms.map { it.id })
                     rooms.forEach { room ->
                         maybeNotifyIncomingArenaRoom(user.uid, room)
-                        maybeTriggerAutoReplyForIncomingRoom(user.uid, room)
                     }
                 }
             }
@@ -3455,6 +3519,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         stopReciterPreview()
+        stopAtmosphereMusic()
         val prefsNow = preferences.value
         if (reciterId == AdhanReciters.CHIME_RECITER_ID) {
             testPrayerAdhanNow()
@@ -3871,12 +3936,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         if (networkCallbackRegistered) return
         val cm = connectivityManager ?: return
         runCatching {
-            val req = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-            cm.registerNetworkCallback(req, arenaNetworkCallback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(arenaNetworkCallback)
+            } else {
+                val req = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(req, arenaNetworkCallback)
+            }
             networkCallbackRegistered = true
         }
+        _isDeviceOnline.value = checkCurrentOnlineState()
     }
 
     private suspend fun maybeNotifyIncomingArenaRoom(myUid: String, room: ArenaChatRoom) {
@@ -3938,9 +4008,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun loungeTitleForCountry(countryCode: String): String {
         val cc = normalizeLoungeCountryCode(countryCode).uppercase()
-        val match = SubscriptionPricingHelper.SUPPORTED_COUNTRIES.firstOrNull { it.countryCode == cc }
-        return if (match != null) {
-            "${match.countryName} Lounge"
+        val name = com.example.util.CountryCatalog.nameForCode(cc, app)
+        return if (name.isNotBlank() && !name.equals(cc, ignoreCase = true)) {
+            "$name Lounge"
         } else {
             "$cc Lounge"
         }
@@ -4420,6 +4490,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         isAppInForeground = inForeground
         val uid = activeCloudUid ?: Firebase.auth.currentUser?.uid
         if (inForeground) {
+            refreshNetworkConnectivityState()
+            evaluateAtmosphereMusic()
             if (uid != null) {
                 touchArenaPresence(force = true)
                 presenceHeartbeatJob?.cancel()
@@ -4434,6 +4506,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         } else {
+            stopAtmosphereMusic()
             presenceHeartbeatJob?.cancel()
             presenceHeartbeatJob = null
             lastTypingPingMs = 0L
@@ -4537,22 +4610,58 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
         }
+        val nowMs = System.currentTimeMillis()
+        val safeDuration = durationSec.coerceIn(1, 35)
         viewModelScope.launch {
-            repo.cloudArena.sendMessage(
-                messageId = msgId,
-                chatId = chatId,
-                memberUids = members,
-                roomTitle = roomTitle,
-                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
-                text = "Voice note",
-                messageType = "VOICE",
-                replyToId = replyTo?.id,
-                replyToText = replyTo?.text?.take(120),
-                replyToSenderName = replyTo?.senderName,
-                voiceBase64 = voiceBase64,
-                voiceDurationSec = durationSec.coerceIn(1, 35),
-            ).onFailure { err ->
-                showMessage(err.message ?: "Could not send voice note.")
+            repo.markArenaChatRead(chatId, nowMs)
+            val sentRes = if (checkCurrentOnlineState()) {
+                repo.cloudArena.sendMessage(
+                    messageId = msgId,
+                    chatId = chatId,
+                    memberUids = members,
+                    roomTitle = roomTitle,
+                    senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                    text = "Voice note",
+                    messageType = "VOICE",
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    voiceBase64 = voiceBase64,
+                    voiceDurationSec = safeDuration,
+                )
+            } else {
+                Result.failure(IllegalStateException("Offline"))
+            }
+            if (sentRes.isSuccess) {
+                maybeSendOfflinePeerAutoReply(chatId, members, roomTitle, myUid)
+            } else {
+                val outboxItem = ArenaOutboxEntity(
+                    id = msgId,
+                    chatId = chatId,
+                    memberUidsCsv = members.joinToString(","),
+                    senderUid = myProfile.userId,
+                    senderName = myProfile.displayName,
+                    senderHandle = myProfile.handle,
+                    senderAvatarBase64 = null,
+                    senderIsPro = myProfile.isPro || entitlement.value.isProActive(),
+                    text = "Voice note",
+                    messageType = "VOICE",
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    voiceBase64 = voiceBase64,
+                    voiceDurationSec = safeDuration,
+                    createdAt = nowMs,
+                )
+                runCatching { repo.enqueueArenaOutbox(outboxItem) }
+                    .onSuccess {
+                        if (!checkCurrentOnlineState()) {
+                            showMessage("Voice note saved offline — will send when reconnected")
+                        }
+                    }
+                    .onFailure {
+                        showMessage(sentRes.exceptionOrNull()?.message ?: "Could not queue voice note.")
+                    }
             }
         }
     }
@@ -4591,21 +4700,50 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
         }
+        val nowMs = System.currentTimeMillis()
         viewModelScope.launch {
-            repo.cloudArena.sendMessage(
-                messageId = msgId,
-                chatId = chatId,
-                memberUids = members,
-                roomTitle = roomTitle,
-                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
-                text = sticker.altEmoji,
-                messageType = "STICKER",
-                replyToId = replyTo?.id,
-                replyToText = replyTo?.text?.take(120),
-                replyToSenderName = replyTo?.senderName,
-                stickerUrl = sticker.url,
-            ).onFailure { err ->
-                showMessage(err.message ?: "Could not send sticker.")
+            repo.markArenaChatRead(chatId, nowMs)
+            val sentRes = if (checkCurrentOnlineState()) {
+                repo.cloudArena.sendMessage(
+                    messageId = msgId,
+                    chatId = chatId,
+                    memberUids = members,
+                    roomTitle = roomTitle,
+                    senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                    text = sticker.altEmoji,
+                    messageType = "STICKER",
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    stickerUrl = sticker.url,
+                )
+            } else {
+                Result.failure(IllegalStateException("Offline"))
+            }
+            if (sentRes.isSuccess) {
+                maybeSendOfflinePeerAutoReply(chatId, members, roomTitle, myUid)
+            } else {
+                val outboxItem = ArenaOutboxEntity(
+                    id = msgId,
+                    chatId = chatId,
+                    memberUidsCsv = members.joinToString(","),
+                    senderUid = myProfile.userId,
+                    senderName = myProfile.displayName,
+                    senderHandle = myProfile.handle,
+                    senderAvatarBase64 = null,
+                    senderIsPro = myProfile.isPro || entitlement.value.isProActive(),
+                    text = sticker.altEmoji,
+                    messageType = "STICKER",
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    stickerUrl = sticker.url,
+                    createdAt = nowMs,
+                )
+                runCatching { repo.enqueueArenaOutbox(outboxItem) }
+                    .onFailure {
+                        showMessage(sentRes.exceptionOrNull()?.message ?: "Could not queue sticker.")
+                    }
             }
         }
     }
@@ -4870,31 +5008,155 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             repo.markArenaChatRead(chatId, modNow)
-            repo.cloudArena.sendMessage(
-                messageId = msgId,
-                chatId = chatId,
-                memberUids = members,
-                roomTitle = roomTitle,
-                senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
-                text = cleanCaption,
-                messageType = cleanType,
-                replyToId = replyTo?.id,
-                replyToText = replyTo?.text?.take(120),
-                replyToSenderName = replyTo?.senderName,
-                mediaBase64 = mediaBase64,
-                mediaName = mediaName,
-                mediaMime = mediaMime,
-                mediaSizeBytes = mediaSizeBytes,
-            ).onFailure { err ->
-                showMessage(err.message ?: "Could not send attachment.")
+            val sentRes = if (checkCurrentOnlineState()) {
+                repo.cloudArena.sendMessage(
+                    messageId = msgId,
+                    chatId = chatId,
+                    memberUids = members,
+                    roomTitle = roomTitle,
+                    senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
+                    text = cleanCaption,
+                    messageType = cleanType,
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    mediaBase64 = mediaBase64,
+                    mediaName = mediaName,
+                    mediaMime = mediaMime,
+                    mediaSizeBytes = mediaSizeBytes,
+                )
+            } else {
+                Result.failure(IllegalStateException("Offline"))
+            }
+            if (sentRes.isSuccess) {
+                maybeSendOfflinePeerAutoReply(chatId, members, roomTitle, myUid)
+            } else {
+                val outboxItem = ArenaOutboxEntity(
+                    id = msgId,
+                    chatId = chatId,
+                    memberUidsCsv = members.joinToString(","),
+                    senderUid = myProfile.userId,
+                    senderName = myProfile.displayName,
+                    senderHandle = myProfile.handle,
+                    senderAvatarBase64 = null,
+                    senderIsPro = myProfile.isPro || entitlement.value.isProActive(),
+                    text = cleanCaption,
+                    messageType = cleanType,
+                    replyToId = replyTo?.id,
+                    replyToText = replyTo?.text?.take(120),
+                    replyToSenderName = replyTo?.senderName,
+                    mediaBase64 = mediaBase64,
+                    mediaName = mediaName,
+                    mediaMime = mediaMime,
+                    mediaSizeBytes = mediaSizeBytes,
+                    createdAt = modNow,
+                )
+                runCatching { repo.enqueueArenaOutbox(outboxItem) }
+                    .onSuccess {
+                        if (!checkCurrentOnlineState()) {
+                            showMessage("Attachment saved offline — will send when reconnected")
+                        }
+                    }
+                    .onFailure {
+                        showMessage(sentRes.exceptionOrNull()?.message ?: "Could not queue attachment.")
+                    }
             }
         }
     }
 
-    // --- Weather Animation, Pre-Sleep Routine Tasks & Sleep Mode ---
+    // --- Weather Animation, Ambient Atmosphere Audio, Pre-Sleep Routine Tasks & Sleep Mode ---
     fun setHomeWeatherAnimationEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setHomeWeatherAnimationEnabled(enabled)
+        }
+    }
+
+    fun setAmbientAtmosphereMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAmbientAtmosphereMusicEnabled(enabled)
+            if (!enabled) {
+                stopAtmosphereMusic()
+            } else {
+                evaluateAtmosphereMusic()
+            }
+        }
+    }
+
+    private fun desiredAtmosphereMusicUrl(): String? {
+        if (!isAppInForeground) return null
+        if (!preferences.value.ambientAtmosphereMusicEnabled) return null
+        val snap = playback.value
+        if (snap.isPlaying || snap.isAmbientPlaying) return null
+        if (_prayerPreviewReciterId.value != null || previewPlayer != null) return null
+        if (!checkCurrentOnlineState()) return null
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return when {
+            hour in 4..10 -> URL_ATMOSPHERE_MORNING_MUSIC
+            hour in 20..23 || hour in 0..3 -> URL_ATMOSPHERE_NIGHT_MUSIC
+            else -> null
+        }
+    }
+
+    private fun stopAtmosphereMusic() {
+        atmospherePreparing = false
+        atmosphereUrl = null
+        atmospherePlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+            }
+            runCatching { mp.release() }
+        }
+        atmospherePlayer = null
+    }
+
+    private fun evaluateAtmosphereMusic() {
+        val targetUrl = desiredAtmosphereMusicUrl()
+        if (targetUrl == null) {
+            if (atmospherePlayer != null || atmospherePreparing) {
+                stopAtmosphereMusic()
+            }
+            return
+        }
+        if (atmosphereUrl == targetUrl && (atmospherePreparing || atmospherePlayer != null)) {
+            val existing = atmospherePlayer
+            if (existing != null && !atmospherePreparing) {
+                runCatching {
+                    if (!existing.isPlaying) existing.start()
+                }
+            }
+            return
+        }
+        stopAtmosphereMusic()
+        atmosphereUrl = targetUrl
+        atmospherePreparing = true
+        runCatching {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                isLooping = true
+                setVolume(0.15f, 0.15f)
+                setDataSource(targetUrl)
+                setOnPreparedListener { player ->
+                    atmospherePreparing = false
+                    if (desiredAtmosphereMusicUrl() == targetUrl && atmospherePlayer === player) {
+                        runCatching { player.start() }
+                    } else {
+                        stopAtmosphereMusic()
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    stopAtmosphereMusic()
+                    true
+                }
+                prepareAsync()
+            }
+            atmospherePlayer = mp
+        }.onFailure {
+            stopAtmosphereMusic()
         }
     }
 
@@ -5217,46 +5479,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 repo.enqueueArenaOutbox(outboxItem)
             }
 
-            // Offline-capable Auto-Responder: when messaging another user in a DM, check their
-            // Firestore profile and post their verified auto-reply (enforced by firestore.rules)
-            // with a 4-hour per-sender cooldown — works even when the recipient is completely offline.
-            if (!isGlobalLounge && !isEventRoom && !isChallenge && checkCurrentOnlineState()) {
-                val peerUid = members.firstOrNull { it != myUid }
-                if (!peerUid.isNullOrBlank() && !RoboModerator.isRoboUid(peerUid)) {
-                    runCatching {
-                        val peerProfile = repo.getArenaProfile(peerUid).getOrNull()
-                        val peerEnabled = peerProfile?.autoReplyEnabled == true
-                        val peerHasContent = peerProfile != null && (
-                            peerProfile.autoReplyText.isNotBlank() ||
-                                peerProfile.autoReplyImageUrl.startsWith("https://")
-                            )
-                        if (peerProfile != null && peerEnabled && peerHasContent) {
-                            val nowCheck = System.currentTimeMillis()
-                            val cooldownKey = "in_$peerUid"
-                            val prefsNow = repo.preferencesFlow.first()
-                            val cooldownMap = runCatching {
-                                val obj = org.json.JSONObject(prefsNow.autoReplyCooldownsJson)
-                                buildMap { obj.keys().forEach { k -> put(k, obj.optLong(k, 0L)) } }
-                            }.getOrDefault(emptyMap())
-                            val lastLocal = cooldownMap[cooldownKey] ?: 0L
-                            val lastInRoom = _cloudArenaMessages.value
-                                .filter { it.senderUid == peerUid && it.isAutoReply }
-                                .maxOfOrNull { it.createdAt } ?: 0L
-                            val lastAutoAt = maxOf(lastLocal, lastInRoom)
-                            if (nowCheck - lastAutoAt >= AUTO_REPLY_COOLDOWN_MS) {
-                                val arRes = repo.sendPeerAutoReply(
-                                    chatId = chatId,
-                                    memberUids = members,
-                                    roomTitle = roomTitle,
-                                    peerProfile = peerProfile,
-                                )
-                                if (arRes.isSuccess) {
-                                    repo.preferencesStore.recordAutoReplySent(cooldownKey, nowCheck)
-                                }
-                            }
-                        }
-                    }
-                }
+            // Offline-only Auto-Responder: when messaging another user in a DM, check their
+            // Firestore profile and ONLY auto-reply when the recipient is genuinely OFFLINE
+            // (with a 4-hour per-sender cooldown).
+            if (!isChallenge) {
+                maybeSendOfflinePeerAutoReply(chatId, members, roomTitle, myUid)
             }
 
             // Only respond to explicit @robo mentions in Global/Event rooms (unsafe messages were already deleted above)
@@ -5300,16 +5527,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     val other = rest.replace(uid, "").trim('_')
                     if (other.isNotBlank()) members = listOf(uid, other).sorted()
                 }
+                val resolvedRoomTitle = if (isRegionalLoungeChatId(item.chatId)) {
+                    val cc = if (item.chatId.startsWith("lounge_")) item.chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
+                    loungeTitleForCountry(cc)
+                } else {
+                    _arenaDmRooms.value.firstOrNull { it.id == item.chatId }?.title
+                        ?: _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
+                }
                 val res = repo.cloudArena.sendMessage(
                     messageId = item.id,
                     chatId = item.chatId,
                     memberUids = members,
-                    roomTitle = if (isRegionalLoungeChatId(item.chatId)) {
-                        val cc = if (item.chatId.startsWith("lounge_")) item.chatId.removePrefix("lounge_").uppercase() else _activeLoungeCountryCode.value
-                        loungeTitleForCountry(cc)
-                    } else {
-                        _activeArenaRoomTitle.value.ifBlank { myProfile.displayName }
-                    },
+                    roomTitle = resolvedRoomTitle,
                     senderProfile = myProfile.copy(isPro = myProfile.isPro || entitlement.value.isProActive()),
                     text = item.text,
                     messageType = item.messageType,
@@ -5319,9 +5548,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     challengeTitle = item.challengeTitle,
                     challengeReward = item.challengeReward,
                     challengeStatus = item.challengeStatus,
+                    voiceBase64 = item.voiceBase64,
+                    voiceDurationSec = item.voiceDurationSec,
+                    stickerUrl = item.stickerUrl,
+                    mediaBase64 = item.mediaBase64,
+                    mediaName = item.mediaName,
+                    mediaMime = item.mediaMime,
+                    mediaSizeBytes = item.mediaSizeBytes,
                 )
                 if (res.isSuccess) {
                     repo.removeArenaOutbox(item.id)
+                    if (!isRegionalLoungeChatId(item.chatId) && !isEventChatId(item.chatId) && item.messageType != "CHALLENGE") {
+                        maybeSendOfflinePeerAutoReply(item.chatId, members, resolvedRoomTitle, uid)
+                    }
                 }
                 // Do NOT break on one bad/stale item — continue flushing all remaining messages!
             }
@@ -6413,6 +6652,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         stopReciterPreview()
+        stopAtmosphereMusic()
+        atmosphereMonitorJob?.cancel()
         homeBannersListenerJob?.cancel()
         appUpdateListenerJob?.cancel()
         appUpdateHistoryListenerJob?.cancel()
@@ -6484,6 +6725,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             onDone(false, "Image URL must start with https://")
             return
         }
+        lastAutoReplySaveMs = System.currentTimeMillis()
         viewModelScope.launch {
             repo.preferencesStore.setAutoReplyConfig(enabled, cleanMsg, cleanImg)
             val currentProf = _arenaProfile.value
@@ -6496,6 +6738,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 repo.updateMyAutoResponder(enabled, cleanMsg, cleanImg)
                     .onSuccess {
+                        lastAutoReplySaveMs = System.currentTimeMillis()
                         showMessage(if (enabled) "Auto-responder enabled" else "Auto-responder turned off")
                         onDone(true, "Saved!")
                     }
@@ -6508,44 +6751,48 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun maybeTriggerAutoReplyForIncomingRoom(myUid: String, room: ArenaChatRoom) {
-        if (room.isGlobal || room.isEvent || RoboModerator.isRoboChatId(room.id)) return
-        val senderUid = room.lastMessageSenderUid
-        if (senderUid.isBlank() || senderUid == myUid || RoboModerator.isRoboUid(senderUid)) return
-        if (room.lastMessageId.isBlank() || room.lastMessageAtMs <= 0L) return
-        val now = System.currentTimeMillis()
-        // Only respond to fresh incoming messages (within 5 minutes)
-        if (now - room.lastMessageAtMs > 5L * 60L * 1000L) return
-        val prefs = preferences.value
-        val profile = _arenaProfile.value ?: return
-        val enabled = prefs.autoReplyEnabled || profile.autoReplyEnabled
-        if (!enabled) return
-        val replyText = prefs.autoReplyText.ifBlank { profile.autoReplyText }.trim()
-        val replyImg = prefs.autoReplyImageUrl.ifBlank { profile.autoReplyImageUrl }.trim()
-        if (replyText.isBlank() && replyImg.isBlank()) return
-        val cooldowns = runCatching {
-            val obj = org.json.JSONObject(prefs.autoReplyCooldownsJson)
-            buildMap {
-                obj.keys().forEach { k -> put(k, obj.optLong(k, 0L)) }
-            }
-        }.getOrDefault(emptyMap())
-        val lastSent = cooldowns[senderUid] ?: 0L
-        if (now - lastSent < AUTO_REPLY_COOLDOWN_MS) return
-        viewModelScope.launch {
-            repo.preferencesStore.recordAutoReplySent(senderUid, now)
-            val msgId = "auto_${now}_${java.util.UUID.randomUUID().toString().take(6)}"
-            val hasImg = replyImg.startsWith("https://")
-            repo.cloudArena.sendMessage(
-                messageId = msgId,
-                chatId = room.id,
-                memberUids = room.memberUids.distinct().take(2),
-                roomTitle = room.title,
-                senderProfile = profile,
-                text = replyText.ifBlank { "Auto-reply" },
-                messageType = if (hasImg) "IMAGE" else "TEXT",
-                mediaUrl = replyImg.takeIf { hasImg },
-                mediaName = if (hasImg) "auto_reply.jpg" else null,
+    private suspend fun maybeSendOfflinePeerAutoReply(
+        chatId: String,
+        members: List<String>,
+        roomTitle: String,
+        myUid: String,
+    ) {
+        if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId) || RoboModerator.isRoboChatId(chatId)) return
+        if (!checkCurrentOnlineState()) return
+        val peerUid = members.firstOrNull { it != myUid } ?: return
+        if (peerUid.isBlank() || RoboModerator.isRoboUid(peerUid)) return
+        runCatching {
+            val peerProfile = repo.getArenaProfile(peerUid).getOrNull() ?: return@runCatching
+            // Strictly only send auto-reply when the recipient is genuinely offline and not suspended
+            if (peerProfile.suspended || peerProfile.isOnline() || !peerProfile.autoReplyEnabled) return@runCatching
+            val hasContent = peerProfile.autoReplyText.isNotBlank() ||
+                peerProfile.autoReplyImageUrl.startsWith("https://")
+            if (!hasContent) return@runCatching
+
+            val nowCheck = System.currentTimeMillis()
+            val cooldownKey = "in_$peerUid"
+            val prefsNow = repo.preferencesFlow.first()
+            val cooldownMap = runCatching {
+                val obj = org.json.JSONObject(prefsNow.autoReplyCooldownsJson)
+                buildMap { obj.keys().forEach { k -> put(k, obj.optLong(k, 0L)) } }
+            }.getOrDefault(emptyMap())
+            val lastLocal = cooldownMap[cooldownKey] ?: 0L
+            val roomMsgs = _roomMessagesByChatId.value[chatId] ?: _cloudArenaMessages.value
+            val lastInRoom = roomMsgs
+                .filter { it.senderUid == peerUid && it.isAutoReply }
+                .maxOfOrNull { it.createdAt } ?: 0L
+            val lastAutoAt = maxOf(lastLocal, lastInRoom)
+            if (nowCheck - lastAutoAt < AUTO_REPLY_COOLDOWN_MS) return@runCatching
+
+            val arRes = repo.sendPeerAutoReply(
+                chatId = chatId,
+                memberUids = members,
+                roomTitle = roomTitle,
+                peerProfile = peerProfile,
             )
+            if (arRes.isSuccess) {
+                repo.preferencesStore.recordAutoReplySent(cooldownKey, nowCheck)
+            }
         }
     }
 
@@ -6604,7 +6851,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val recentSwitches = recentWeeklyServerSwitches(now)
         val adsWatched = serverSwitchAdsWatchedCount()
 
-        if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code) {
+        val normalizedExisting = normalizeLoungeCountryCode(existingCode).uppercase()
+        if (!isInitialSetup && existingCode.isNotBlank() && normalizedExisting == code) {
+            val countryName = CountryCatalog.nameForCode(code, app)
+            _snackbarMessage.value = "Welcome back to your home, $countryName!"
+            onDone(true, "SAME_SERVER")
+            return
+        }
+
+        if (!isInitialSetup && existingCode.isNotBlank() && normalizedExisting != code) {
             if (isPro) {
                 if (recentSwitches.size >= 5) {
                     val oldest = recentSwitches.minOrNull() ?: now
@@ -6721,6 +6976,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 .onSuccess { showMessage("Survey removed") }
                 .onFailure { err -> showMessage(err.message ?: "Could not delete survey.") }
         }
+    }
+
+    private companion object {
+        const val URL_ATMOSPHERE_MORNING_MUSIC =
+            "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqIALdZeSynNtYA69iCpvsOgex5GBwqaLl01uZ"
+        const val URL_ATMOSPHERE_NIGHT_MUSIC =
+            "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqNDwG6mAr4FwgSu2jPvp5IXYLyRmxBEH0KZ6U"
     }
 }
 

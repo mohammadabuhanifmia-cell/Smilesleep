@@ -97,6 +97,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.ArenaAnnouncement
+import com.example.util.CountryCatalog
 import com.example.util.FormatUtils
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaContact
@@ -1993,58 +1994,81 @@ fun ChatArenaScreen(
     }
 
     if (showRegionPickerDialog) {
+        val context = LocalContext.current
+        val allCountries = remember(context) { CountryCatalog.all(context) }
         val myHomeCountry = myProfile?.countryCode.orEmpty().uppercase()
-        val smartCountries = remember(countryMemberCounts, activeLoungeCountryCode, myHomeCountry) {
-            SubscriptionPricingHelper.SUPPORTED_COUNTRIES.filter { c ->
-                val code = c.countryCode.uppercase()
-                (countryMemberCounts[code] ?: 0) > 0 ||
-                    code == activeLoungeCountryCode.uppercase() ||
-                    (myHomeCountry.isNotBlank() && code == myHomeCountry)
-            }.sortedByDescending { countryMemberCounts[it.countryCode.uppercase()] ?: 0 }
+        var loungeSearchQuery by remember { mutableStateOf("") }
+        val priorityList = remember(myHomeCountry, activeLoungeCountryCode) {
+            listOfNotNull(
+                activeLoungeCountryCode.takeIf { it.isNotBlank() },
+                myHomeCountry.takeIf { it.isNotBlank() },
+            )
+        }
+        val smartCountries = remember(allCountries, loungeSearchQuery, countryMemberCounts, priorityList) {
+            CountryCatalog.smartSearch(
+                countries = allCountries,
+                query = loungeSearchQuery,
+                regionFilter = "All",
+                priorityCodes = priorityList,
+                memberCounts = countryMemberCounts,
+            )
         }
         AlertDialog(
             onDismissRequest = { showRegionPickerDialog = false },
-            title = { Text("Active Regional Lounges", fontWeight = FontWeight.Bold) },
+            title = { Text("Regional Lounges (${allCountries.size})", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Showing only regions with active Smilesleep members plus your home region.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = loungeSearchQuery,
+                        onValueChange = { loungeSearchQuery = it },
+                        placeholder = { Text("Search country, code, or city...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (loungeSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { loungeSearchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lounge_country_search_input"),
                     )
                     LazyColumn(
-                        modifier = Modifier.height(260.dp),
+                        modifier = Modifier.height(275.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(smartCountries, key = { it.countryCode }) { country ->
-                            val isSelected = country.countryCode.equals(activeLoungeCountryCode, ignoreCase = true)
-                            val cnt = countryMemberCounts[country.countryCode.uppercase()] ?: 0
+                        items(smartCountries, key = { it.code }) { country ->
+                            val isSelected = country.code.equals(activeLoungeCountryCode, ignoreCase = true)
+                            val cnt = countryMemberCounts[country.code.uppercase()] ?: 0
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (isSelected) smile.blueSoft else smile.mutedPill.copy(alpha = 0.55f),
                                 border = BorderStroke(1.dp, if (isSelected) primary else smile.divider),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(54.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
-                                        onSwitchLoungeCountry(country.countryCode)
+                                        onSwitchLoungeCountry(country.code)
                                         showRegionPickerDialog = false
                                     }
-                                    .testTag("lounge_country_${country.countryCode.lowercase()}"),
+                                    .testTag("lounge_country_${country.code.lowercase()}"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     CountryIllustrationBadge(
-                                        countryCode = country.countryCode,
-                                        size = 28.dp,
+                                        countryCode = country.code,
+                                        size = 30.dp,
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${country.countryName} Lounge",
+                                            text = "${country.name} Lounge",
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                             ),
@@ -2052,7 +2076,7 @@ fun ChatArenaScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "$cnt active member${if (cnt == 1) "" else "s"}",
+                                            text = "${country.region} • $cnt member${if (cnt == 1) "" else "s"}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

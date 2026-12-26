@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -72,6 +73,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,6 +195,7 @@ fun HomeScreen(
     onOpenSleepMode: () -> Unit = {},
     countryMemberCounts: Map<String, Int> = emptyMap(),
     onOpenChangeHomeServer: () -> Unit = {},
+    onToggleAmbientAtmosphereMusic: (Boolean) -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -379,6 +382,11 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 110.dp),
         ) {
             item {
+                val activeHomeCode = preferences.homeServerCode
+                    .ifBlank { preferences.preferredCountryCode }
+                    .ifBlank { java.util.Locale.getDefault().country }
+                    .ifBlank { "BD" }
+                    .uppercase()
                 SmilesleepTopBar(
                     displayTitle = "Smilesleep",
                     subtitle = when {
@@ -400,6 +408,48 @@ fun HomeScreen(
                     onOpenNavDrawer = onOpenNavDrawer,
                     onBrandLogoClick = { easterEggTrigger++ },
                     onServerHomeClick = { showServerLoadingGif = true },
+                    homeServerCode = activeHomeCode,
+                    homeServerMemberCount = countryMemberCounts[activeHomeCode] ?: 0,
+                    trailingAccessory = {
+                        val audioEnabled = preferences.ambientAtmosphereMusicEnabled
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (audioEnabled) smile.blueSoft else smile.mutedPill,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (audioEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else smile.divider,
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onToggleAmbientAtmosphereMusic(!audioEnabled) }
+                                .testTag("home_ambient_music_toggle"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (audioEnabled) Icons.Rounded.MusicNote else Icons.Rounded.MusicOff,
+                                    contentDescription = if (audioEnabled) {
+                                        "Mute morning and night ambient music"
+                                    } else {
+                                        "Enable morning and night ambient music"
+                                    },
+                                    tint = if (audioEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (audioEnabled) "Calm Audio" else "Muted",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (audioEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    },
                 )
             }
 
@@ -1401,7 +1451,7 @@ fun HomeScreen(
 
         if (showServerInfoSheet) {
             val code = preferences.homeServerCode.ifBlank { "BD" }.uppercase()
-            val serverName = remember(code) { serverCountryName(code) }
+            val serverName = remember(code, context) { com.example.util.CountryCatalog.nameForCode(code, context) }
             val members = countryMemberCounts[code] ?: 0
             val adsWatched = preferences.homeServerSwitchAdsWatched.coerceIn(0, 3)
             val weeklySwitchesUsed = remember(preferences.homeServerSwitchTimestampsJson) {

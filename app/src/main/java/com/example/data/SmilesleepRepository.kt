@@ -254,6 +254,7 @@ class SmilesleepRepository(
     suspend fun setBedtimeTime(hour: Int, minute: Int) = preferencesStore.setBedtimeTime(hour, minute)
     suspend fun setFajrReminderEnabled(enabled: Boolean) = preferencesStore.setFajrReminderEnabled(enabled)
     suspend fun setHomeWeatherAnimationEnabled(enabled: Boolean) = preferencesStore.setHomeWeatherAnimationEnabled(enabled)
+    suspend fun setAmbientAtmosphereMusicEnabled(enabled: Boolean) = preferencesStore.setAmbientAtmosphereMusicEnabled(enabled)
     suspend fun setPreSleepTasksJson(json: String) = preferencesStore.setPreSleepTasksJson(json)
     suspend fun setSleepModeState(
         active: Boolean,

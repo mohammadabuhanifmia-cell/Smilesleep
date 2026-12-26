@@ -129,6 +129,7 @@ data class UserPreferences(
     val surveyVisitedPages: Set<String> = emptySet(),
     val surveyCompleted: Boolean = false,
     val surveyDismissed: Boolean = false,
+    val ambientAtmosphereMusicEnabled: Boolean = true,
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -270,6 +271,7 @@ class PreferencesStore(private val context: Context) {
         fun surveyVisitedPagesKey(scope: String) = stringPreferencesKey("survey_visited_pages_${sanitizeScope(scope)}")
         fun surveyCompletedKey(scope: String) = booleanPreferencesKey("survey_completed_${sanitizeScope(scope)}")
         fun surveyDismissedKey(scope: String) = booleanPreferencesKey("survey_dismissed_${sanitizeScope(scope)}")
+        val AMBIENT_ATMOSPHERE_MUSIC_ENABLED = booleanPreferencesKey("ambient_atmosphere_music_enabled")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -529,6 +531,7 @@ class PreferencesStore(private val context: Context) {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.surveyDismissedKey(scope)] ?: false
             },
+            ambientAtmosphereMusicEnabled = prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] ?: true,
         )
     }
 
@@ -1215,6 +1218,12 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             prefs[Keys.surveyDismissedKey(scope)] = dismissed
+        }
+    }
+
+    suspend fun setAmbientAtmosphereMusicEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] = enabled
         }
     }
 }

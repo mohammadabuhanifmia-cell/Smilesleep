@@ -2458,44 +2458,74 @@ private fun ArenaMessageBubble(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSenderClick() }
                             .padding(bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = primary.copy(alpha = 0.14f),
-                            border = BorderStroke(0.8.dp, primary.copy(alpha = 0.30f)),
+                        ArenaAvatar(
+                            displayName = senderDisplayName,
+                            avatarBase64 = senderAvatarBase64,
+                            isPro = senderIsPro,
+                            ringStyleId = senderRingStyle,
+                            animStyleId = senderAnimStyle,
+                            decorationUrl = "https://elwey.fr/assets/collectibles/avatar_decorations/a_c9b84ee80a335a9d59b69352e34574f6.png",
+                            avatarUrl = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq0ysrTqCnd5jorZ9esaYGluc4JEPVk8Btf0q6",
+                            size = 34.dp,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = primary,
-                                    modifier = Modifier.size(13.dp),
-                                )
                                 Text(
-                                    text = "Auto-Reply",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.3.sp,
-                                    ),
-                                    color = primary,
+                                    text = senderDisplayName.ifBlank { "Member" },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = primary.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.8.dp, primary.copy(alpha = 0.30f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = primary,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = "Auto Message",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.3.sp,
+                                            ),
+                                            color = primary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
                             }
+                            Text(
+                                text = "Offline auto-reply",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
-                        Text(
-                            text = "Away message",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
                     }
                 } else if (!isOwn && showSenderHeader) {
                     Row(

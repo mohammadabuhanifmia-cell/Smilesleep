@@ -197,13 +197,13 @@ fun ArenaProfileSetupDialog(
         mutableStateOf(if (isMandatoryFirstSetup) "identity" else "")
     }
     var arEnabled by remember(existingProfile?.userId) {
-        mutableStateOf(autoReplyEnabled || existingProfile?.autoReplyEnabled == true)
+        mutableStateOf(existingProfile?.autoReplyEnabled ?: autoReplyEnabled)
     }
     var arMessage by remember(existingProfile?.userId) {
-        mutableStateOf(autoReplyText.ifBlank { existingProfile?.autoReplyText.orEmpty() })
+        mutableStateOf(existingProfile?.autoReplyText?.ifBlank { autoReplyText } ?: autoReplyText)
     }
     var arImageUrl by remember(existingProfile?.userId) {
-        mutableStateOf(autoReplyImageUrl.ifBlank { existingProfile?.autoReplyImageUrl.orEmpty() })
+        mutableStateOf(existingProfile?.autoReplyImageUrl?.ifBlank { autoReplyImageUrl } ?: autoReplyImageUrl)
     }
     var arFeedback by remember { mutableStateOf<String?>(null) }
     var arFeedbackOk by remember { mutableStateOf(true) }
@@ -646,7 +646,7 @@ fun ArenaProfileSetupDialog(
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 )
                                 Text(
-                                    text = "Sends once per person every 4 hours when they message you in DM.",
+                                    text = "Sends once per person every 4 hours when they message you while you are offline.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -654,7 +654,19 @@ fun ArenaProfileSetupDialog(
                             Spacer(Modifier.width(12.dp))
                             Switch(
                                 checked = arEnabled,
-                                onCheckedChange = { arEnabled = it },
+                                onCheckedChange = { next ->
+                                    arEnabled = next
+                                    arFeedback = null
+                                    if (!next || arMessage.isNotBlank() || arImageUrl.startsWith("https://")) {
+                                        onSaveAutoResponder(next, arMessage, arImageUrl) { ok, msg ->
+                                            arFeedbackOk = ok
+                                            arFeedback = msg
+                                        }
+                                    } else {
+                                        arFeedbackOk = true
+                                        arFeedback = "Enter an auto-reply message or image URL below, then tap Save."
+                                    }
+                                },
                                 modifier = Modifier.testTag("arena_auto_reply_switch"),
                             )
                         }

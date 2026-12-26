@@ -121,7 +121,7 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY createdAt DESC LIMIT 60")
     fun observeAll(): Flow<List<AppNotificationEntity>>
 
-    @Query("SELECT COUNT(*) FROM notifications WHERE isRead = 0")
+    @Query("SELECT COUNT(*) FROM notifications WHERE isRead = 0 AND type NOT IN ('FAJR', 'PRAYER', 'PRAYER_ADHAN', 'SILENT')")
     fun observeUnreadCount(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

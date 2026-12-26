@@ -34,8 +34,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.WavingHand
@@ -44,9 +45,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,11 +72,17 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.AppNotificationEntity
 import com.example.data.NotificationTarget
+import com.example.ui.components.CachedLogoImage
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val URL_NOTIFICATIONS_HEADER_ICON =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq8yBy0KX3JHnGuyUwQ91lBfoW5vit0a2eYRm7"
+
+private val SILENT_NOTIFICATION_TYPES = setOf("FAJR", "PRAYER", "PRAYER_ADHAN", "SILENT")
 
 @Composable
 fun NotificationsScreen(
@@ -82,7 +95,16 @@ fun NotificationsScreen(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
-    val unreadCount = notifications.count { !it.isRead }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = General (default), 1 = Silent
+    val generalNotifications = remember(notifications) {
+        notifications.filter { it.type.uppercase(Locale.US) !in SILENT_NOTIFICATION_TYPES }
+    }
+    val silentNotifications = remember(notifications) {
+        notifications.filter { it.type.uppercase(Locale.US) in SILENT_NOTIFICATION_TYPES }
+    }
+    val visibleNotifications = if (selectedTab == 0) generalNotifications else silentNotifications
+    val unreadGeneralCount = generalNotifications.count { !it.isRead }
+    val anyUnreadCount = notifications.count { !it.isRead }
 
     BackHandler { onDismiss() }
 
@@ -110,24 +132,12 @@ fun NotificationsScreen(
                         .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(primary, primary.copy(alpha = 0.72f)),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (unreadCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    CachedLogoImage(
+                        url = URL_NOTIFICATIONS_HEADER_ICON,
+                        contentDescription = "Notifications icon",
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.size(44.dp),
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -143,13 +153,13 @@ fun NotificationsScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                             )
-                            if (unreadCount > 0) {
+                            if (unreadGeneralCount > 0) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = primary,
                                 ) {
                                     Text(
-                                        text = "$unreadCount",
+                                        text = "$unreadGeneralCount",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -158,14 +168,18 @@ fun NotificationsScreen(
                             }
                         }
                         Text(
-                            text = if (unreadCount > 0) "$unreadCount unread alert${if (unreadCount == 1) "" else "s"}" else "Bedtime, Fajr, updates & Arena activity",
+                            text = if (unreadGeneralCount > 0) {
+                                "$unreadGeneralCount unread alert${if (unreadGeneralCount == 1) "" else "s"}"
+                            } else {
+                                "General alerts & silent prayer notices"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (unreadCount > 0) {
+                    if (anyUnreadCount > 0) {
                         IconButton(
                             onClick = onMarkAllRead,
                             modifier = Modifier.testTag("notifications_mark_all_read"),
@@ -211,7 +225,72 @@ fun NotificationsScreen(
                 }
             }
 
-            if (notifications.isEmpty()) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = smile.cardSurface,
+                contentColor = primary,
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "General",
+                                fontWeight = if (selectedTab == 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            )
+                            if (generalNotifications.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selectedTab == 0) primary else smile.mutedPill,
+                                ) {
+                                    Text(
+                                        text = "${generalNotifications.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("notifications_tab_general"),
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Silent",
+                                fontWeight = if (selectedTab == 1) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            )
+                            if (silentNotifications.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selectedTab == 1) primary else smile.mutedPill,
+                                ) {
+                                    Text(
+                                        text = "${silentNotifications.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("notifications_tab_silent"),
+                )
+            }
+
+            if (visibleNotifications.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -240,7 +319,7 @@ fun NotificationsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.NotificationsNone,
+                                    imageVector = if (selectedTab == 1) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsNone,
                                     contentDescription = null,
                                     tint = primary,
                                     modifier = Modifier.size(40.dp),
@@ -248,13 +327,17 @@ fun NotificationsScreen(
                             }
                             Spacer(Modifier.height(16.dp))
                             Text(
-                                text = "You're all caught up",
+                                text = if (selectedTab == 1) "No silent alerts" else "You're all caught up",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "New app updates, bedtime & prayer reminders, Arena replies, and approved requests will appear right here.",
+                                text = if (selectedTab == 1) {
+                                    "Quiet prayer, Fajr, and low-priority notices appear here without increasing your unread badge."
+                                } else {
+                                    "New app updates, bedtime reminders, Arena replies, and approved requests will appear right here."
+                                },
                                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -278,7 +361,7 @@ fun NotificationsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(notifications, key = { it.id }) { item ->
+                    items(visibleNotifications, key = { it.id }) { item ->
                         NotificationCard(
                             notification = item,
                             onClick = { onNotificationClick(item) },
@@ -301,10 +384,12 @@ private fun NotificationCard(
     val primary = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
 
-    val (icon, iconBg, iconTint) = when (notification.type) {
+    val (icon, iconBg, iconTint) = when (notification.type.uppercase(Locale.US)) {
         "WELCOME" -> Triple(Icons.Rounded.WavingHand, smile.blueSoft, primary)
         "BEDTIME" -> Triple(Icons.Rounded.Bedtime, smile.infoBg, smile.infoBadge)
         "FAJR" -> Triple(Icons.Rounded.WbTwilight, smile.amberSoft, smile.amberIcon)
+        "PRAYER", "PRAYER_ADHAN" -> Triple(Icons.Rounded.Mosque, smile.successSoft, smile.successIcon)
+        "SILENT" -> Triple(Icons.Rounded.NotificationsOff, smile.mutedPill, MaterialTheme.colorScheme.onSurfaceVariant)
         "EXPLORE_NEW" -> Triple(Icons.Rounded.Explore, smile.successSoft, smile.successIcon)
         "AI_TASK" -> Triple(Icons.Rounded.AutoAwesome, smile.blueSoft, primary)
         "BUG_APPROVED" -> Triple(Icons.Rounded.BugReport, smile.coralSoft, smile.coralIcon)

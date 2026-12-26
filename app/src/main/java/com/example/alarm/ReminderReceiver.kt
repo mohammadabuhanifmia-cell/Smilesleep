@@ -61,6 +61,7 @@ class ReminderReceiver : BroadcastReceiver() {
                                 title = title,
                                 body = body,
                                 target = NotificationTarget.ALARMS,
+                                silent = true,
                             )
                             repo.insertNotification(
                                 AppNotificationEntity(

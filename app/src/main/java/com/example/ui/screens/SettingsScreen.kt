@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Timer
@@ -167,6 +168,7 @@ fun SettingsScreen(
     onSetBedtimeReminderEnabled: (Boolean) -> Unit,
     onSetBedtimeTime: (Int, Int) -> Unit,
     onSetFajrReminderEnabled: (Boolean) -> Unit,
+    onSetAmbientAtmosphereMusicEnabled: (Boolean) -> Unit = {},
     onOpenCredits: () -> Unit,
     onOpenAdmin: () -> Unit,
     onVersionTapHint: (String) -> Unit,
@@ -1156,6 +1158,27 @@ fun SettingsScreen(
                                 Text("Automatically respect Android audio focus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = preferences.pauseOnCall, onCheckedChange = onSetPauseOnCall)
+                        }
+                        HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Morning & Night Ambient Music", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Soft background melody in early morning (4–11 AM) and night (8 PM–4 AM) while idle",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = preferences.ambientAtmosphereMusicEnabled,
+                                onCheckedChange = onSetAmbientAtmosphereMusicEnabled,
+                                modifier = Modifier.testTag("settings_ambient_atmosphere_switch"),
+                            )
                         }
                     }
                     }

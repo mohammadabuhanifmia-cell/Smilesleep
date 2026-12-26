@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
         ArenaOutboxEntity::class,
         CallReminderEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,7 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -163,6 +163,18 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent(),
                 )
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `voiceBase64` TEXT")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `voiceDurationSec` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `stickerUrl` TEXT")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaBase64` TEXT")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaName` TEXT")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaMime` TEXT")
+                db.execSQL("ALTER TABLE `arena_outbox` ADD COLUMN `mediaSizeBytes` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

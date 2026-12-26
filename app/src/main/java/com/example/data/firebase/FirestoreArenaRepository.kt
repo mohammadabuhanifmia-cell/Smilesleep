@@ -42,6 +42,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
@@ -295,6 +296,8 @@ data class ArenaMessageDoc(
     val mediaName: String? = null,
     val mediaMime: String? = null,
     val mediaSizeBytes: Long = 0L,
+    @get:PropertyName("isAutoReply")
+    @field:PropertyName("isAutoReply")
     val isAutoReply: Boolean = false,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,
@@ -557,6 +560,7 @@ class FirestoreArenaRepository(context: Context) {
             mediaName = getString("mediaName"),
             mediaMime = getString("mediaMime"),
             mediaSizeBytes = (getLong("mediaSizeBytes") ?: 0L).coerceAtLeast(0L),
+            isAutoReply = boolAny("isAutoReply", "autoReply") || id.startsWith("auto_"),
             isEdited = boolAny("isEdited", "edited"),
             deletedForEveryone = boolAny("deletedForEveryone"),
             deletedForUids = stringList("deletedForUids"),

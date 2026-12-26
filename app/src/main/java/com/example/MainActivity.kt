@@ -618,9 +618,11 @@ private fun SmilesleepMainApp(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    vm.refreshNetworkConnectivityState()
                     vm.setAppForegroundState(true)
                 }
                 Lifecycle.Event.ON_RESUME -> {
+                    vm.refreshNetworkConnectivityState()
                     vm.refreshPermissions()
                     vm.refreshMediaVolume()
                     vm.evaluateSleepActivityOnResume()
@@ -860,6 +862,7 @@ private fun SmilesleepMainApp(
                                 onOpenSleepMode = { showSleepMode = true },
                                 countryMemberCounts = countryMemberCounts,
                                 onOpenChangeHomeServer = { showServerSwitcher = true },
+                                onToggleAmbientAtmosphereMusic = vm::setAmbientAtmosphereMusicEnabled,
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
                                 alarms = alarms,
@@ -1276,6 +1279,7 @@ private fun SmilesleepMainApp(
                                 onSetBedtimeReminderEnabled = vm::setBedtimeReminderEnabled,
                                 onSetBedtimeTime = vm::setBedtimeTime,
                                 onSetFajrReminderEnabled = vm::setFajrReminderEnabled,
+                                onSetAmbientAtmosphereMusicEnabled = vm::setAmbientAtmosphereMusicEnabled,
                                 onOpenCredits = { showCredits = true },
                                 onOpenAdmin = { showAdmin = true },
                                 onVersionTapHint = vm::showMessage,

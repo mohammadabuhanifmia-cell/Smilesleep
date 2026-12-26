@@ -13,6 +13,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,11 +26,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.ui.theme.SmileTheme
+import com.example.util.CountryCatalog
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,45 +43,11 @@ import kotlin.math.sin
 const val MEMBER_COUNT_ICON_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqonO7oXTDI9gpPCKZY2vnb3oVdhOiW7LmEeGQ"
 
-private val SERVER_COUNTRY_NAMES = mapOf(
-    "BD" to "Bangladesh",
-    "IN" to "India",
-    "PK" to "Pakistan",
-    "SA" to "Saudi Arabia",
-    "AE" to "United Arab Emirates",
-    "QA" to "Qatar",
-    "KW" to "Kuwait",
-    "OM" to "Oman",
-    "TR" to "Turkey",
-    "ID" to "Indonesia",
-    "MY" to "Malaysia",
-    "SG" to "Singapore",
-    "JP" to "Japan",
-    "KR" to "South Korea",
-    "GB" to "United Kingdom",
-    "UK" to "United Kingdom",
-    "EU" to "European Union",
-    "US" to "United States",
-    "CA" to "Canada",
-    "BR" to "Brazil",
-    "MA" to "Morocco",
-    "NG" to "Nigeria",
-    "ZA" to "South Africa",
-    "EG" to "Egypt",
-    "DE" to "Germany",
-    "RU" to "Russia",
-    "FR" to "France",
-    "IT" to "Italy",
-)
-
-fun serverCountryName(code: String?): String {
-    val cc = code?.trim()?.uppercase().orEmpty()
-    if (cc.isBlank()) return "Global"
-    return SERVER_COUNTRY_NAMES[cc] ?: cc
-}
+fun serverCountryName(code: String?): String = CountryCatalog.nameForCode(code)
 
 /**
- * Crisp custom-drawn illustrated country emblem (replaces inconsistent Unicode flag emojis).
+ * Crisp country emblem loading high-res flag artwork from CountryCatalog with
+ * custom Canvas artwork fallback when loading or offline.
  */
 @Composable
 fun CountryIllustrationBadge(
@@ -82,7 +55,21 @@ fun CountryIllustrationBadge(
     size: Dp = 28.dp,
     modifier: Modifier = Modifier,
 ) {
-    val cc = countryCode.trim().uppercase()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        CountryCatalog.ensureLoaded(context)
+    }
+    val rawCc = countryCode.trim().uppercase()
+    val cc = if (rawCc == "UK") "GB" else rawCc
+    val imageUrl = remember(cc) { CountryCatalog.imageUrlFor(cc) }
+    val imageRequest = remember(imageUrl, context) {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(140)
+            .build()
+    }
     val borderColor = if (SmileTheme.colors.isNight) {
         Color.White.copy(alpha = 0.22f)
     } else {
@@ -101,13 +88,27 @@ fun CountryIllustrationBadge(
                 .fillMaxSize()
                 .clip(CircleShape),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = this.size.width
-                val h = this.size.height
-                val cx = w / 2f
-                val cy = h / 2f
+            SubcomposeAsyncImage(
+                model = imageRequest,
+                contentDescription = "${serverCountryName(cc)} flag",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = { CountryCanvasEmblem(cc = cc) },
+                error = { CountryCanvasEmblem(cc = cc) },
+            )
+        }
+    }
+}
 
-                when (cc) {
+@Composable
+private fun CountryCanvasEmblem(cc: String) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+
+        when (cc) {
                     "BD" -> {
                         drawRect(color = Color(0xFF006A4E), size = this.size)
                         drawCircle(
@@ -369,8 +370,6 @@ fun CountryIllustrationBadge(
                     topLeft = Offset(w * 0.12f, h * 0.04f),
                     size = Size(w * 0.76f, h * 0.38f),
                 )
-            }
-        }
     }
 }
 

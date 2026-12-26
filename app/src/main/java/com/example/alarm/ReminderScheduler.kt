@@ -22,6 +22,7 @@ import java.util.Calendar
 
 object ReminderScheduler {
     const val CHANNEL_REMINDERS = "smilesleep_reminders"
+    const val CHANNEL_PRAYER_SILENT = "smilesleep_prayer_silent"
     const val ACTION_BEDTIME_REMINDER = "com.example.smilesleep.ACTION_BEDTIME_REMINDER"
     const val ACTION_FAJR_REMINDER = "com.example.smilesleep.ACTION_FAJR_REMINDER"
     const val EXTRA_OPEN_TARGET = "extra_open_target"
@@ -38,13 +39,26 @@ object ReminderScheduler {
             if (nm.getNotificationChannel(CHANNEL_REMINDERS) == null) {
                 val ch = NotificationChannel(
                     CHANNEL_REMINDERS,
-                    "Sleep & Fajr Reminders",
+                    "Sleep Reminders & Updates",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "Daily bedtime reminders, Fajr wake-up alerts, and welcome updates."
+                    description = "Daily bedtime reminders, welcome alerts, and app updates."
                     enableVibration(true)
                 }
                 nm.createNotificationChannel(ch)
+            }
+            if (nm.getNotificationChannel(CHANNEL_PRAYER_SILENT) == null) {
+                val silentCh = NotificationChannel(
+                    CHANNEL_PRAYER_SILENT,
+                    "Silent Prayer Notices",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Quiet Fajr and prayer reminders shown without sound or badge alerts."
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(silentCh)
             }
         }
     }
@@ -56,6 +70,7 @@ object ReminderScheduler {
         body: String,
         target: NotificationTarget,
         @DrawableRes imageRes: Int? = null,
+        silent: Boolean = false,
     ) {
         ensureChannel(context)
         if (!PermissionHelper.hasNotificationsPermission(context)) return
@@ -71,11 +86,13 @@ object ReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+        val channelId = if (silent) CHANNEL_PRAYER_SILENT else CHANNEL_REMINDERS
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_smilesleep)
             .setContentTitle(title)
             .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(silent)
             .setAutoCancel(true)
             .setContentIntent(pi)
 

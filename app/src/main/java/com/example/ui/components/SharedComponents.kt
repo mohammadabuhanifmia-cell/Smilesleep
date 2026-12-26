@@ -1260,13 +1260,13 @@ fun SmilesleepBottomBar(
                     icon = {
                         Icon(
                             imageVector = if (isSmileClawSelected) Icons.Rounded.Psychology else Icons.Outlined.Psychology,
-                            contentDescription = "Smile Claw",
+                            contentDescription = "Smile Offline Assistant",
                             modifier = Modifier.size(22.dp),
                         )
                     },
                     label = {
                         Text(
-                            text = "Claw",
+                            text = "Offline AI",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = if (isSmileClawSelected) FontWeight.SemiBold else FontWeight.Medium,
@@ -1385,10 +1385,10 @@ fun SmilesleepNavRail(
                 icon = {
                     Icon(
                         imageVector = if (isSmileClawSelected) Icons.Rounded.Psychology else Icons.Outlined.Psychology,
-                        contentDescription = "Smile Claw",
+                        contentDescription = "Smile Offline Assistant",
                     )
                 },
-                label = { Text("Smile Claw", style = MaterialTheme.typography.labelSmall) },
+                label = { Text("Offline AI", style = MaterialTheme.typography.labelSmall) },
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     selectedTextColor = MaterialTheme.colorScheme.primary,

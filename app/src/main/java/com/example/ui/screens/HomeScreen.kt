@@ -822,7 +822,7 @@ fun HomeScreen(
                                 }
                             }
                             Text(
-                                text = "Smile Claw offline agent, notes & scheduled tasks",
+                                text = "Smile Offline Assistant & Share Knowledge videos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

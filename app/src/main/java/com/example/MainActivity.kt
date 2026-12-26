@@ -144,6 +144,8 @@ import com.example.claw.SmileClawNotificationHelper
 import com.example.claw.SmileClawScreen
 import com.example.claw.SmileClawShortcutHelper
 import com.example.claw.SmileClawViewModel
+import com.example.knowledge.ShareKnowledgeScreen
+import com.example.knowledge.ShareKnowledgeViewModel
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.SmilesleepTheme
 import com.example.util.AppIconManager
@@ -355,6 +357,7 @@ private fun SmilesleepMainApp(
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val clawVm: SmileClawViewModel = viewModel()
+    val shareKnowledgeVm: ShareKnowledgeViewModel = viewModel()
     val isSmileClawPinned by clawVm.isSmileClawPinned.collectAsStateWithLifecycle()
     val clawModelStatuses by clawVm.modelVariantsStatus.collectAsStateWithLifecycle()
     val clawActiveModelId by clawVm.activeModelId.collectAsStateWithLifecycle()
@@ -509,6 +512,7 @@ private fun SmilesleepMainApp(
     var showAdmin by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
     var showExploreHub by remember { mutableStateOf(false) }
+    var showShareKnowledge by remember { mutableStateOf(false) }
     var showSmileClaw by remember { mutableStateOf(false) }
     var smileClawLaunchAction by remember { mutableStateOf(ExploreHubLaunchAction.SMILE_CLAW_CHAT) }
     var smileClawOpenSchedule by remember { mutableStateOf(false) }
@@ -1647,14 +1651,35 @@ private fun SmilesleepMainApp(
                     viewModel = clawVm,
                     onBack = { showExploreHub = false },
                     onOpenSmileClaw = { action ->
-                        smileClawLaunchAction = action
-                        smileClawOpenSchedule = action == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
-                        showSmileClaw = true
+                        if (action == ExploreHubLaunchAction.SHARE_KNOWLEDGE) {
+                            showShareKnowledge = true
+                        } else {
+                            smileClawLaunchAction = action
+                            smileClawOpenSchedule = action == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
+                            showSmileClaw = true
+                        }
                     },
                 )
             }
 
-            // Smile Claw Offline Agentic AI Overlay
+            // Share Knowledge (Curated YouTube Videos & Shorts) Overlay
+            AnimatedVisibility(
+                visible = showShareKnowledge,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                ShareKnowledgeScreen(
+                    viewModel = shareKnowledgeVm,
+                    currentUser = currentUser,
+                    myProfile = arenaProfile,
+                    isAdmin = isAdminUser,
+                    arenaDirectory = arenaDirectory,
+                    onSignInClick = onSignInClick,
+                    onBack = { showShareKnowledge = false },
+                )
+            }
+
+            // Smile Offline Assistant Overlay
             AnimatedVisibility(
                 visible = showSmileClaw,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -2096,6 +2121,7 @@ private fun SmilesleepMainApp(
                 !showAppIcons &&
                 !showAiAssistant &&
                 !showExploreHub &&
+                !showShareKnowledge &&
                 !showSmileClaw &&
                 !showAdmin &&
                 !showCredits &&

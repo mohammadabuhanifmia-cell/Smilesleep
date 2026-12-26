@@ -118,6 +118,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                 approxSizeBytes = it.sizeBytes,
                 downloadUrl = "",
                 isImported = true,
+                supportsReasoning = inferGgufSupportsReasoning(it.fileName),
                 customFilePath = it.filePath,
             )
         }
@@ -139,6 +140,26 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeModelSupportsThink: StateFlow<Boolean> = combine(
+        providerMode,
+        openRouterModelId,
+        _openRouterModels,
+        activeModelId,
+        prefs.importedModels,
+    ) { mode, orModelId, orModels, localModelId, imported ->
+        if (mode == SmileClawProviderMode.OPENROUTER) {
+            orModels.firstOrNull { it.id.equals(orModelId, ignoreCase = true) }?.supportsReasoning == true
+        } else {
+            val fromCatalog = LFM3_DEFAULT_CATALOG.firstOrNull { it.id == localModelId }
+            if (fromCatalog != null) {
+                fromCatalog.supportsReasoning
+            } else {
+                val fromImported = imported.firstOrNull { it.id == localModelId }
+                if (fromImported != null) inferGgufSupportsReasoning(fromImported.fileName) else false
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private var lastAutoSpokenMessageId: Long = -1L
 
@@ -231,6 +252,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                 approxSizeBytes = it.sizeBytes,
                 downloadUrl = "",
                 isImported = true,
+                supportsReasoning = inferGgufSupportsReasoning(it.fileName),
                 customFilePath = it.filePath,
             )
         }
@@ -264,18 +286,18 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
     fun setSmileClawPinned(pinned: Boolean) {
         prefs.setSmileClawPinned(pinned)
         _uiNotice.value = if (pinned) {
-            "Smile Claw pinned to navigation bar"
+            "Smile Offline Assistant pinned to navigation bar"
         } else {
-            "Smile Claw unpinned from navigation bar"
+            "Smile Offline Assistant unpinned from navigation bar"
         }
     }
 
     fun toggleSmileClawFavorite(): Boolean {
         val pinned = prefs.toggleSmileClawPinned()
         _uiNotice.value = if (pinned) {
-            "Smile Claw pinned to navigation bar"
+            "Smile Offline Assistant pinned to navigation bar"
         } else {
-            "Smile Claw unpinned from navigation bar"
+            "Smile Offline Assistant unpinned from navigation bar"
         }
         return pinned
     }
@@ -284,7 +306,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             when (val res = SmileClawShortcutHelper.pinSmileClawToHomeScreen(app)) {
                 PinShortcutResult.Requested -> {
-                    _uiNotice.value = "Confirm adding Smile Claw to your Home screen"
+                    _uiNotice.value = "Confirm adding Smile Offline Assistant to your Home screen"
                     onFinished(true)
                 }
                 PinShortcutResult.NotSupportedByLauncher -> {
@@ -559,6 +581,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                 ),
             )
 
+            val effectiveThink = thinkEnabled.value && activeModelSupportsThink.value
             SmileClawInferenceService.startGeneration(
                 context = app,
                 sessionId = sid,
@@ -566,7 +589,7 @@ class SmileClawViewModel(application: Application) : AndroidViewModel(applicatio
                 modelId = variant.id,
                 modelName = variant.fileName,
                 modelPath = modelFile.absolutePath,
-                thinkEnabled = thinkEnabled.value,
+                thinkEnabled = effectiveThink,
                 providerMode = mode,
                 openRouterModelId = openRouterModelId.value,
             )

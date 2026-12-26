@@ -50,31 +50,17 @@ object SmileClawToolParser {
     private val FENCED_TOOL_JSON_REGEX = Regex("""```(?:json)?\s*(\{[\s\S]*?"tool"[\s\S]*?\})\s*```""", RegexOption.IGNORE_CASE)
 
     fun buildSystemPrompt(
-        memories: List<SmileClawMemoryEntity>,
         thinkEnabled: Boolean,
     ): String {
-        val nowMs = System.currentTimeMillis()
-        val nowIso = formatIso8601(nowMs)
-        val inOneMinIso = formatIso8601(nowMs + 60_000L)
         val sb = StringBuilder()
-        sb.appendLine("You are Smile Claw, a fast, helpful personal AI agent.")
+        sb.appendLine("You are Smile Offline Assistant, a fast, helpful, friendly conversational AI assistant.")
         sb.appendLine("Reply in the same language as the user. Use clean Markdown.")
-        sb.appendLine("Current local time: $nowIso.")
+        sb.appendLine("Focus purely on answering questions and having a natural conversation.")
+        sb.appendLine("Do NOT emit JSON tool commands, and do NOT claim to save notes, memories, or scheduled reminders automatically.")
         if (thinkEnabled) {
             sb.appendLine("Think step-by-step inside <think>...</think> tags before giving your final answer.")
         } else {
             sb.appendLine("CRITICAL: Answer directly and concisely. DO NOT think step-by-step and DO NOT output <think> or </think> tags.")
-        }
-        sb.appendLine("Tools (ONLY append one strict JSON block at the end when explicitly asked):")
-        sb.appendLine("""- Schedule: {"tool":"schedule_task","title":"...","delay_seconds":60,"datetime":"$inOneMinIso","prompt":"..."}""")
-        sb.appendLine("""- Note: {"tool":"add_note","title":"...","content":"..."}""")
-        sb.appendLine("""- Memory: {"tool":"save_memory","fact":"..."}""")
-        sb.appendLine("Use delay_seconds for relative reminders (e.g. after 1 minute => 60, in 5 minutes => 300, in 1 hour => 3600).")
-        if (memories.isNotEmpty()) {
-            sb.appendLine("User memory:")
-            memories.takeLast(15).forEach { m ->
-                sb.appendLine("- ${m.fact}")
-            }
         }
         return sb.toString().trim()
     }

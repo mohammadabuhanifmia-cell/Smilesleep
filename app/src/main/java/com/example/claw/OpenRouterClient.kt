@@ -93,7 +93,7 @@ object OpenRouterClient {
             .url("$BASE_URL/auth/key")
             .header("Authorization", "Bearer $clean")
             .header("HTTP-Referer", "https://smilesleep.app")
-            .header("X-Title", "Smilesleep Smile Claw")
+            .header("X-Title", "Smilesleep Smile Offline Assistant")
             .get()
             .build()
 
@@ -142,7 +142,7 @@ object OpenRouterClient {
                 val builder = Request.Builder()
                     .url("$BASE_URL/models")
                     .header("HTTP-Referer", "https://smilesleep.app")
-                    .header("X-Title", "Smilesleep Smile Claw")
+                    .header("X-Title", "Smilesleep Smile Offline Assistant")
                     .get()
                 if (!apiKey.isNullOrBlank()) {
                     builder.header("Authorization", "Bearer ${apiKey.trim()}")
@@ -257,7 +257,7 @@ object OpenRouterClient {
             .header("Authorization", "Bearer ${apiKey.trim()}")
             .header("Content-Type", "application/json")
             .header("HTTP-Referer", "https://smilesleep.app")
-            .header("X-Title", "Smilesleep Smile Claw")
+            .header("X-Title", "Smilesleep Smile Offline Assistant")
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
 

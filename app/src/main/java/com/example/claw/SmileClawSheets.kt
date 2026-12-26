@@ -946,7 +946,7 @@ fun SmileClawWorkspaceSheet(
                     0 -> {
                         if (tasks.isEmpty()) {
                             item {
-                                WorkspaceEmptyState("No scheduled tasks yet. Ask Smile Claw to remind you or tap + New Task.")
+                                WorkspaceEmptyState("No scheduled tasks yet. Tap + New Task to add one manually.")
                             }
                         } else {
                             items(tasks, key = { it.id }) { task ->
@@ -1013,7 +1013,7 @@ fun SmileClawWorkspaceSheet(
                     1 -> {
                         if (notes.isEmpty()) {
                             item {
-                                WorkspaceEmptyState("No saved notes yet. Ask Smile Claw to save a note or tap + New Note.")
+                                WorkspaceEmptyState("No saved notes yet. Tap + New Note to add one manually.")
                             }
                         } else {
                             items(notes, key = { it.id }) { note ->
@@ -1254,7 +1254,7 @@ private fun EditMemoryDialog(
             OutlinedTextField(
                 value = fact,
                 onValueChange = { fact = it },
-                label = { Text("Fact for Smile Claw to remember") },
+                label = { Text("Saved fact note") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )

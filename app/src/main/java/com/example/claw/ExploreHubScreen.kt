@@ -72,6 +72,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
 import java.util.Locale
@@ -81,6 +83,7 @@ enum class ExploreHubLaunchAction {
     SMILE_CLAW_SCHEDULE_NOTES,
     SMILE_CLAW_MODELS,
     SMILE_CLAW_MEMORY,
+    SHARE_KNOWLEDGE,
 }
 
 private data class ExploreHubTool(
@@ -128,16 +131,29 @@ fun ExploreHubScreen(
         listOf(
             ExploreHubTool(
                 id = "smile_claw",
-                title = "Smile Claw",
-                subtitle = "Offline Reasoning & Agent AI",
+                title = "Smile Offline Assistant",
+                subtitle = "Offline & Online AI Chat",
                 keywords = listOf(
-                    "smile claw", "claw", "openclaw", "ai", "offline", "llm", "lfm3",
-                    "gguf", "reasoning", "think", "chat", "agent", "assistant",
+                    "smile offline assistant", "smile", "offline", "assistant", "ai", "llm", "lfm3",
+                    "lfm2.5", "gguf", "reasoning", "think", "chat", "openrouter",
                 ),
                 iconUrl = SMILE_CLAW_ICON_URL,
                 fallbackIcon = Icons.Rounded.AutoAwesome,
                 badge = if (isPinned) "Pinned" else modelStatusLabel,
                 action = ExploreHubLaunchAction.SMILE_CLAW_CHAT,
+            ),
+            ExploreHubTool(
+                id = "share_knowledge",
+                title = "Share Knowledge",
+                subtitle = "Useful Videos & Shorts",
+                keywords = listOf(
+                    "share", "knowledge", "videos", "shorts", "youtube", "learn", "education",
+                    "tips", "ideas", "useful", "tutorial", "community",
+                ),
+                iconUrl = SHARE_KNOWLEDGE_IDEA_GIF_URL,
+                fallbackIcon = Icons.Rounded.PlayCircleOutline,
+                badge = "Videos & Shorts",
+                action = ExploreHubLaunchAction.SHARE_KNOWLEDGE,
             ),
         )
     }
@@ -280,7 +296,7 @@ fun ExploreHubScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Try searching \"Smile Claw\", \"Offline\", or \"AI\"",
+                                        text = "Try searching \"Assistant\", \"Videos\", or \"Knowledge\"",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -415,12 +431,33 @@ private fun ExploreHubToolCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                ExploreToolRemoteIcon(
-                    url = tool.iconUrl.orEmpty(),
-                    fallbackIcon = tool.fallbackIcon,
-                    contentDescription = "${tool.title} icon",
-                    modifier = Modifier.size(54.dp),
-                )
+                if (tool.id == "share_knowledge") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = smile.blueSoft,
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.size(54.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AnimatedCosmeticImage(
+                                source = tool.iconUrl,
+                                contentDescription = "${tool.title} animated idea icon",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                            )
+                        }
+                    }
+                } else {
+                    ExploreToolRemoteIcon(
+                        url = tool.iconUrl.orEmpty(),
+                        fallbackIcon = tool.fallbackIcon,
+                        contentDescription = "${tool.title} icon",
+                        modifier = Modifier.size(54.dp),
+                    )
+                }
 
                 if (!tool.badge.isNullOrBlank()) {
                     Surface(

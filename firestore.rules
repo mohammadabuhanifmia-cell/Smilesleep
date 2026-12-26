@@ -1199,5 +1199,85 @@ service cloud.firestore {
         && (!('createdAt' in incoming()) || incoming().createdAt <= request.time);
       allow update, delete: if isAdmin();
     }
+
+    // Curated Share Knowledge YouTube videos & shorts (signed-in read/share; owner/admin edit & delete)
+    function isValidKnowledgeCategory(category) {
+      return category in [
+        'Learning',
+        'Science',
+        'Productivity',
+        'Tech',
+        'Health',
+        'Motivation',
+        'Finance',
+        'Other'
+      ];
+    }
+
+    function isValidSharedKnowledge(d) {
+      return d.keys().hasAll([
+          'videoId', 'youtubeUrl', 'isShort', 'title', 'valuableNote', 'category',
+          'authorUid', 'authorName', 'authorHandle', 'authorIsPro',
+          'viewCount', 'lovedByUids', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'videoId', 'youtubeUrl', 'isShort', 'title', 'valuableNote', 'category',
+          'authorUid', 'authorName', 'authorHandle', 'authorAvatarBase64',
+          'authorIsPro', 'authorProRingStyle', 'authorProAnimStyle',
+          'authorAvatarDecorationUrl', 'authorNameplateUrl',
+          'viewCount', 'lovedByUids', 'createdAt', 'updatedAt'
+        ])
+        && d.videoId is string && d.videoId.matches('^[A-Za-z0-9_\\-]{11}$')
+        && isHttpsUrl(d.youtubeUrl)
+        && d.isShort is bool
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.valuableNote is string && d.valuableNote.size() >= 1 && d.valuableNote.size() <= 600
+        && d.category is string && isValidKnowledgeCategory(d.category)
+        && d.authorUid is string && d.authorUid.size() >= 1 && d.authorUid.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.authorHandle is string && d.authorHandle.size() <= 40
+        && (!('authorAvatarBase64' in d) || (d.authorAvatarBase64 is string && d.authorAvatarBase64.size() <= 240000))
+        && d.authorIsPro is bool
+        && (!('authorProRingStyle' in d) || (d.authorProRingStyle is string && isValidArenaRing(d.authorProRingStyle)))
+        && (!('authorProAnimStyle' in d) || (d.authorProAnimStyle is string && isValidArenaAnim(d.authorProAnimStyle)))
+        && (!('authorAvatarDecorationUrl' in d) || isHttpsUrl(d.authorAvatarDecorationUrl))
+        && (!('authorNameplateUrl' in d) || isHttpsUrl(d.authorNameplateUrl))
+        && d.viewCount is number && d.viewCount >= 0 && d.viewCount <= 100000000
+        && d.lovedByUids is list && d.lovedByUids.size() <= 5000
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /shared_knowledge/{itemId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidSharedKnowledge(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().viewCount == 0
+        && incoming().lovedByUids.size() == 0
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isValidId(itemId)
+        && isValidSharedKnowledge(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isSignedIn()
+            && (existing().authorUid == request.auth.uid || isAdmin())
+            && incoming().updatedAt <= request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'valuableNote', 'category', 'updatedAt'])
+          ) || (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewCount'])
+            && incoming().viewCount == existing().viewCount + 1
+          ) || (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lovedByUids'])
+          )
+        );
+      allow delete: if isAdmin() || (isSignedIn() && existing().authorUid == request.auth.uid);
+    }
   }
 }

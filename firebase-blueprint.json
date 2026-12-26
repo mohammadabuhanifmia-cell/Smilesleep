@@ -439,6 +439,10 @@
     "/arena_chats/{chatId}/messages/{messageId}": {
       "schema": "ArenaMessage",
       "description": "Chat messages and interactive sleep challenge cards inside an Arena chat room."
+    },
+    "/shared_knowledge/{itemId}": {
+      "schema": "SharedKnowledgeItem",
+      "description": "Curated educational YouTube videos and shorts shared by signed-in users with their full customized profile, valuable takeaway note, view counts, and loves."
     }
   }
 }

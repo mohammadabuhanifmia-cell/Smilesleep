@@ -133,6 +133,7 @@ fun SmileClawScreen(
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
     val liveStreaming by viewModel.liveStreamingState.collectAsStateWithLifecycle()
     val thinkEnabled by viewModel.thinkEnabled.collectAsStateWithLifecycle()
+    val modelSupportsThink by viewModel.activeModelSupportsThink.collectAsStateWithLifecycle()
     val ttsAutoSpeak by viewModel.ttsAutoSpeak.collectAsStateWithLifecycle()
     val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
     val isPinned by viewModel.isSmileClawPinned.collectAsStateWithLifecycle()
@@ -141,16 +142,6 @@ fun SmileClawScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var showModelSheet by rememberSaveable { mutableStateOf(initialAction == ExploreHubLaunchAction.SMILE_CLAW_MODELS) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
-    var showWorkspaceSheet by rememberSaveable {
-        mutableStateOf(
-            openScheduleImmediately ||
-                initialAction == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES ||
-                initialAction == ExploreHubLaunchAction.SMILE_CLAW_MEMORY,
-        )
-    }
-    var workspaceInitialTab by rememberSaveable {
-        mutableIntStateOf(if (initialAction == ExploreHubLaunchAction.SMILE_CLAW_MEMORY) 2 else 0)
-    }
     var showFavoriteDialog by remember { mutableStateOf(false) }
     var isPinningShortcut by remember { mutableStateOf(false) }
     var showPlusMenu by remember { mutableStateOf(false) }
@@ -197,7 +188,7 @@ fun SmileClawScreen(
 
     val copyToClipboard: (String) -> Unit = { text ->
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Smile Claw", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Smile Offline Assistant", text))
         Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
@@ -242,7 +233,7 @@ fun SmileClawScreen(
                     )
                 }
 
-                // Smile Claw Icon + Title + Model Selector Pill
+                // Smile Offline Assistant Icon + Title + Model Selector Pill
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -257,16 +248,16 @@ fun SmileClawScreen(
                     ExploreToolRemoteIcon(
                         url = SMILE_CLAW_ICON_URL,
                         fallbackIcon = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Smile Claw avatar",
+                        contentDescription = "Smile Offline Assistant avatar",
                         modifier = Modifier.size(30.dp),
                         shape = RoundedCornerShape(9.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = activeSession?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Smile Claw",
+                            text = activeSession?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Smile Offline Assistant",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                             ),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
@@ -319,32 +310,6 @@ fun SmileClawScreen(
                         contentDescription = "New chat",
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
-                }
-
-                IconButton(
-                    onClick = {
-                        workspaceInitialTab = 0
-                        showWorkspaceSheet = true
-                    },
-                    modifier = Modifier.testTag("smile_claw_schedule_notes_button"),
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = Icons.Outlined.EventNote,
-                            contentDescription = "Schedule, Notes and Memory",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                        val activeCount = tasks.count { it.status == "SCHEDULED" } + notes.size
-                        if (activeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(primary),
-                            )
-                        }
-                    }
                 }
 
                 IconButton(
@@ -416,14 +381,11 @@ fun SmileClawScreen(
                                     onDelete = { viewModel.deleteMessage(msg.id) },
                                 )
                             } else {
-                                val badges = remember(msg.toolSummaryJson) {
-                                    SmileClawToolParser.decodeToolBadges(msg.toolSummaryJson)
-                                }
                                 SmileClawAssistantMessageBlock(
                                     messageId = msg.id,
                                     reasoning = msg.reasoning,
                                     content = msg.content,
-                                    toolBadges = badges,
+                                    toolBadges = emptyList(),
                                     metricsText = msg.metricsText,
                                     isStreaming = false,
                                     isThinkingLiveOpen = false,
@@ -500,6 +462,7 @@ fun SmileClawScreen(
                 inputText = inputText,
                 onInputTextChange = { inputText = it },
                 thinkEnabled = thinkEnabled,
+                supportsThink = modelSupportsThink,
                 onToggleThink = { viewModel.setThinkEnabled(!thinkEnabled) },
                 ttsAutoSpeak = ttsAutoSpeak,
                 onToggleTtsAutoSpeak = { viewModel.toggleTtsAutoSpeak() },
@@ -515,10 +478,6 @@ fun SmileClawScreen(
                 onShowPlusMenuChange = { showPlusMenu = it },
                 showPromptsMenu = showPromptsMenu,
                 onShowPromptsMenuChange = { showPromptsMenu = it },
-                onOpenWorkspace = { tab ->
-                    workspaceInitialTab = tab
-                    showWorkspaceSheet = true
-                },
                 onNewChat = { viewModel.createNewChat() },
                 onInsertPrompt = { prompt ->
                     inputText = prompt
@@ -582,22 +541,6 @@ fun SmileClawScreen(
             onDismiss = { showHistorySheet = false },
         )
     }
-
-    if (showWorkspaceSheet) {
-        SmileClawWorkspaceSheet(
-            initialTab = workspaceInitialTab,
-            tasks = tasks,
-            notes = notes,
-            memories = memories,
-            onSaveTask = { id, title, prompt, timeMs -> viewModel.saveScheduledTask(id, title, prompt, timeMs) },
-            onDeleteTask = { viewModel.deleteScheduledTask(it) },
-            onSaveNote = { id, title, content -> viewModel.saveNote(id, title, content) },
-            onDeleteNote = { viewModel.deleteNote(it) },
-            onSaveMemory = { id, fact -> viewModel.saveMemoryFact(id, fact) },
-            onDeleteMemory = { viewModel.deleteMemoryFact(it) },
-            onDismiss = { showWorkspaceSheet = false },
-        )
-    }
 }
 
 @Composable
@@ -618,14 +561,14 @@ private fun SmileClawFavoriteDialog(
             ExploreToolRemoteIcon(
                 url = SMILE_CLAW_ICON_URL,
                 fallbackIcon = Icons.Rounded.AutoAwesome,
-                contentDescription = "Smile Claw icon",
+                contentDescription = "Smile Offline Assistant icon",
                 modifier = Modifier.size(56.dp),
                 shape = RoundedCornerShape(16.dp),
             )
         },
         title = {
             Text(
-                text = "Smile Claw Quick Access",
+                text = "Quick Access",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
             )
         },
@@ -657,7 +600,7 @@ private fun SmileClawFavoriteDialog(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             )
                             Text(
-                                text = "Show Smile Claw directly in your bottom navigation bar",
+                                text = "Show Smile Offline Assistant directly in your bottom navigation bar",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -705,7 +648,7 @@ private fun SmileClawFavoriteDialog(
                                 color = primary,
                             )
                             Text(
-                                text = "Create a launcher shortcut with the Smile Claw icon",
+                                text = "Create a launcher shortcut with the Smile Offline Assistant icon",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = smile.infoText,
                             )
@@ -1005,10 +948,10 @@ private fun SmileClawEmptyState(
     val smile = SmileTheme.colors
     val suggestions = remember {
         listOf(
-            "Remind me in 1 minute to drink a glass of water",
-            "Save a note titled Weekend Plan with 3 priorities",
-            "Remember that I prefer concise answers",
-            "Summarize key ideas for better daily focus",
+            "Explain quantum computing in simple words",
+            "Write a short calm motivational paragraph",
+            "Give me 5 tips for staying focused while studying",
+            "Summarize how habits are formed",
         )
     }
 
@@ -1020,13 +963,13 @@ private fun SmileClawEmptyState(
         ExploreToolRemoteIcon(
             url = SMILE_CLAW_ICON_URL,
             fallbackIcon = Icons.Rounded.AutoAwesome,
-            contentDescription = "Smile Claw icon",
+            contentDescription = "Smile Offline Assistant icon",
             modifier = Modifier.size(72.dp),
             shape = RoundedCornerShape(22.dp),
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "Smile Claw",
+            text = "Smile Offline Assistant",
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -1034,9 +977,9 @@ private fun SmileClawEmptyState(
         Text(
             text = when {
                 isModelInstalled && providerMode == SmileClawProviderMode.OPENROUTER ->
-                    "Online OpenRouter chat with tasks, notes & persistent memory."
+                    "Fast online AI chat powered by OpenRouter."
                 isModelInstalled ->
-                    "Offline reasoning, persistent memory, notes & exact reminders."
+                    "Private, offline AI conversation directly on your device."
                 else ->
                     "Download LFM2.5-1.2B (696 MB) or connect OpenRouter in Settings."
             },
@@ -1076,6 +1019,7 @@ private fun SmileClawComposerBar(
     inputText: String,
     onInputTextChange: (String) -> Unit,
     thinkEnabled: Boolean,
+    supportsThink: Boolean,
     onToggleThink: () -> Unit,
     ttsAutoSpeak: Boolean,
     onToggleTtsAutoSpeak: () -> Unit,
@@ -1087,7 +1031,6 @@ private fun SmileClawComposerBar(
     onShowPlusMenuChange: (Boolean) -> Unit,
     showPromptsMenu: Boolean,
     onShowPromptsMenuChange: (Boolean) -> Unit,
-    onOpenWorkspace: (Int) -> Unit,
     onNewChat: () -> Unit,
     onInsertPrompt: (String) -> Unit,
 ) {
@@ -1147,7 +1090,7 @@ private fun SmileClawComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // + Chat & Agent Action Menu (no model import/settings clutter here)
+                    // + Chat Actions Menu (clean chat-only actions)
                     Box {
                         IconButton(
                             onClick = { onShowPlusMenuChange(true) },
@@ -1155,7 +1098,7 @@ private fun SmileClawComposerBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Chat and agent actions",
+                                contentDescription = "Chat actions",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1172,42 +1115,30 @@ private fun SmileClawComposerBar(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Schedule a task") },
-                                leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
+                                text = { Text("Explain a concept") },
                                 onClick = {
                                     onShowPlusMenuChange(false)
-                                    onInsertPrompt("Schedule a task for 9:00 AM tomorrow to ")
+                                    onInsertPrompt("Explain this clearly in simple terms: ")
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Save a note") },
-                                leadingIcon = { Icon(Icons.Rounded.NoteAdd, contentDescription = null) },
+                                text = { Text("Summarize text") },
                                 onClick = {
                                     onShowPlusMenuChange(false)
-                                    onInsertPrompt("Save a note titled ")
+                                    onInsertPrompt("Summarize the following clearly: ")
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Remember a fact") },
-                                leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, contentDescription = null) },
+                                text = { Text("Brainstorm ideas") },
                                 onClick = {
                                     onShowPlusMenuChange(false)
-                                    onInsertPrompt("Remember this about me: ")
-                                },
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Open Tasks, Notes & Memory") },
-                                leadingIcon = { Icon(Icons.Outlined.EventNote, contentDescription = null) },
-                                onClick = {
-                                    onShowPlusMenuChange(false)
-                                    onOpenWorkspace(0)
+                                    onInsertPrompt("Give me 5 creative ideas for ")
                                 },
                             )
                         }
                     }
 
-                    // ^ Quick Agent Prompts Chevron Button
+                    // ^ Quick Chat Prompts Chevron Button
                     Box {
                         Surface(
                             shape = CircleShape,
@@ -1222,7 +1153,7 @@ private fun SmileClawComposerBar(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowUp,
-                                    contentDescription = "Quick agent prompts",
+                                    contentDescription = "Quick prompts",
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp),
                                 )
@@ -1233,24 +1164,10 @@ private fun SmileClawComposerBar(
                             onDismissRequest = { onShowPromptsMenuChange(false) },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Schedule a reminder task") },
+                                text = { Text("Explain simply") },
                                 onClick = {
                                     onShowPromptsMenuChange(false)
-                                    onInsertPrompt("Schedule a task for 9:00 AM tomorrow to ")
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save a structured note") },
-                                onClick = {
-                                    onShowPromptsMenuChange(false)
-                                    onInsertPrompt("Save a note titled ")
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Remember a personal fact") },
-                                onClick = {
-                                    onShowPromptsMenuChange(false)
-                                    onInsertPrompt("Remember this about me: ")
+                                    onInsertPrompt("Explain this simply: ")
                                 },
                             )
                             DropdownMenuItem(
@@ -1260,41 +1177,57 @@ private fun SmileClawComposerBar(
                                     onInsertPrompt("Summarize the following clearly: ")
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Rewrite more clearly") },
+                                onClick = {
+                                    onShowPromptsMenuChange(false)
+                                    onInsertPrompt("Rewrite this clearly and politely: ")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Translate text") },
+                                onClick = {
+                                    onShowPromptsMenuChange(false)
+                                    onInsertPrompt("Translate this into English: ")
+                                },
+                            )
                         }
                     }
 
-                    // Think Pill Toggle
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (thinkEnabled) darkFill else Color.Transparent,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (thinkEnabled) darkFill else smile.divider,
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onToggleThink)
-                            .testTag("smile_claw_think_toggle"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    // Think Pill Toggle (shown ONLY when active model supports reasoning/thinking)
+                    if (supportsThink) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (thinkEnabled) darkFill else Color.Transparent,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (thinkEnabled) darkFill else smile.divider,
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onToggleThink)
+                                .testTag("smile_claw_think_toggle"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Psychology,
-                                contentDescription = null,
-                                tint = if (thinkEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Think",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = if (thinkEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Psychology,
+                                    contentDescription = null,
+                                    tint = if (thinkEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Think",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = if (thinkEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

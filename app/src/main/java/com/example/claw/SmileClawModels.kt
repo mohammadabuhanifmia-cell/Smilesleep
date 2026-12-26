@@ -24,6 +24,7 @@ data class SmileClawModelVariant(
     val isRecommended: Boolean = false,
     val isLighter: Boolean = false,
     val isImported: Boolean = false,
+    val supportsReasoning: Boolean = false,
     val customFilePath: String? = null,
 ) {
     fun resolveFile(context: Context): File {
@@ -36,6 +37,13 @@ data class SmileClawModelVariant(
         val target = resolveFile(context)
         return File(target.parentFile, "${target.name}.part")
     }
+}
+
+fun inferGgufSupportsReasoning(fileName: String): Boolean {
+    val lower = fileName.lowercase(Locale.US)
+    if (lower.contains("lfm2.5") || lower.contains("lfm-2.5")) return false
+    return listOf("lfm3", "lfm-3", "think", "reason", "deepseek-r1", "r1-", "-r1", "qwen3", "qwq")
+        .any { lower.contains(it) }
 }
 
 data class OpenRouterModelInfo(
@@ -89,6 +97,8 @@ const val EXPLORE_HUB_COVER_IMAGE_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3d5mmKlVzxfFWgkiHjIBqZXU6clO85yCtuAa"
 const val SMILE_CLAW_ICON_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMPCZZvT40p6d9ErxLCBP8JWK5f1GiwAeRYqT"
+const val SHARE_KNOWLEDGE_IDEA_GIF_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqDTOKj1dqRdQWoSINE4JCxMgh8PZrOft5HsF1"
 
 val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
     SmileClawModelVariant(
@@ -101,6 +111,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         familyLabel = "LFM2.5-1.2B-Instruct",
         isLighter = true,
         isRecommended = true,
+        supportsReasoning = false,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-Q4_K_M.gguf",
@@ -111,6 +122,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf",
         familyLabel = "LFM3-1.7B",
         isRecommended = true,
+        supportsReasoning = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-Q5_K_M.gguf",
@@ -120,6 +132,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         approxSizeBytes = 1_352_914_698L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q5_K_M.gguf",
         familyLabel = "LFM3-1.7B",
+        supportsReasoning = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-NVFP4.gguf",
@@ -129,6 +142,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         approxSizeBytes = 1_374_389_534L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-NVFP4.gguf",
         familyLabel = "LFM3-1.7B",
+        supportsReasoning = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-Q6_K.gguf",
@@ -138,6 +152,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         approxSizeBytes = 1_535_450_808L,
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q6_K.gguf",
         familyLabel = "LFM3-1.7B",
+        supportsReasoning = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-BF16.gguf",
@@ -148,6 +163,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-BF16.gguf",
         familyLabel = "LFM3-1.7B",
         isMemoryTight = true,
+        supportsReasoning = true,
     ),
     SmileClawModelVariant(
         id = "LFM3-1.7B-F16.gguf",
@@ -158,6 +174,7 @@ val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
         downloadUrl = "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-F16.gguf",
         familyLabel = "LFM3-1.7B",
         isMemoryTight = true,
+        supportsReasoning = true,
     ),
 )
 

@@ -1196,8 +1196,81 @@ test("private_keys/openrouter is strictly owner-only (blocks unauth, other users
   await assertSucceeds(docRef(alice).delete());
 });
 
+test("shared_knowledge enforces YouTube ID validation, signed-in reads, view increments, loves, and owner/admin deletes", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
 
+  const now = new Date(Date.now() - 2000);
+  const validItem = {
+    videoId: "dQw4w9WgXcQ",
+    youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    isShort: false,
+    title: "Useful Learning Video",
+    valuableNote: "Great explanation of core fundamentals.",
+    category: "Learning",
+    authorUid: "alice-1",
+    authorName: "Alice",
+    authorHandle: "alice",
+    authorIsPro: true,
+    viewCount: 0,
+    lovedByUids: [],
+    createdAt: now,
+    updatedAt: now,
+  };
 
+  // Unauthenticated denied
+  await assertFails(unauth.collection("shared_knowledge").doc("sk_1").get());
+  await assertFails(unauth.collection("shared_knowledge").doc("sk_1").set(validItem));
 
+  // Invalid videoId denied
+  await assertFails(
+    alice.collection("shared_knowledge").doc("sk_bad").set({
+      ...validItem,
+      videoId: "invalid!",
+    })
+  );
 
+  // Forged authorUid denied
+  await assertFails(
+    bob.collection("shared_knowledge").doc("sk_forge").set(validItem)
+  );
 
+  // Valid create succeeds
+  await assertSucceeds(alice.collection("shared_knowledge").doc("sk_1").set(validItem));
+
+  // Signed-in read & viewCount +1 succeed
+  await assertSucceeds(bob.collection("shared_knowledge").doc("sk_1").get());
+  await assertSucceeds(
+    bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 1 })
+  );
+
+  // Arbitrary viewCount jump denied
+  await assertFails(
+    bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 100 })
+  );
+
+  // Love toggle succeeds
+  await assertSucceeds(
+    bob.collection("shared_knowledge").doc("sk_1").update({ lovedByUids: ["bob-1"] })
+  );
+
+  // Non-owner edit & delete denied
+  await assertFails(
+    bob.collection("shared_knowledge").doc("sk_1").update({
+      title: "Hijacked",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.collection("shared_knowledge").doc("sk_1").delete());
+
+  // Admin can delete
+  await assertSucceeds(admin.collection("shared_knowledge").doc("sk_1").delete());
+});

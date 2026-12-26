@@ -87,7 +87,7 @@ private suspend fun executeScheduledTask(context: Context, taskId: Long) {
         val sb = StringBuilder()
         runCatching {
             SmileClawEngine.streamGeneration(
-                systemPrompt = "You are Smile Claw executing a scheduled reminder briefly. Reply in 1-2 short sentences without JSON or <think> tags.",
+                systemPrompt = "You are Smile Offline Assistant executing a scheduled reminder briefly. Reply in 1-2 short sentences without JSON or <think> tags.",
                 history = emptyList(),
                 userPrompt = task.prompt,
                 thinkEnabled = false,
@@ -112,7 +112,7 @@ private suspend fun executeScheduledTask(context: Context, taskId: Long) {
     runCatching {
         repo.insertNotification(
             AppNotificationEntity(
-                title = task.title.ifBlank { "Smile Claw Reminder" },
+                title = task.title.ifBlank { "Smile Offline Assistant Reminder" },
                 body = resultText,
                 type = "AI_TASK",
                 targetScreen = NotificationTarget.AI_ASSISTANT.name,

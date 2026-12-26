@@ -32,7 +32,7 @@ object SmileClawNotificationHelper {
 
         val downloadChannel = NotificationChannel(
             CHANNEL_DOWNLOAD,
-            "Smile Claw Model Downloads",
+            "Smile Offline Assistant Downloads",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = "Offline AI model download progress and completion status"
@@ -41,7 +41,7 @@ object SmileClawNotificationHelper {
 
         val aiAlertsChannel = NotificationChannel(
             CHANNEL_AI_ALERTS,
-            "Smile Claw Assistant & Tasks",
+            "Smile Offline Assistant Alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Background AI reply previews and scheduled assistant alerts"
@@ -147,7 +147,7 @@ object SmileClawNotificationHelper {
         ensureChannels(context)
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOAD)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Smile Claw is thinking...")
+            .setContentTitle("Smile Offline Assistant is thinking...")
             .setContentText("Running $modelName offline")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -166,7 +166,7 @@ object SmileClawNotificationHelper {
         val cleanPreview = previewText.trim().take(240).ifBlank { "Your offline AI reply is ready." }
         val notification = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Smile Claw replied")
+            .setContentTitle("Smile Offline Assistant replied")
             .setContentText(cleanPreview)
             .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
             .setAutoCancel(true)
@@ -187,7 +187,7 @@ object SmileClawNotificationHelper {
         val cleanBody = body.trim().take(280).ifBlank { title }
         val notification = NotificationCompat.Builder(context, CHANNEL_AI_ALERTS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title.ifBlank { "Smile Claw Scheduled Task" })
+            .setContentTitle(title.ifBlank { "Smile Offline Assistant Reminder" })
             .setContentText(cleanBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(cleanBody))
             .setAutoCancel(true)

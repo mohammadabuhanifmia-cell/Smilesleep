@@ -1357,7 +1357,7 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Memory,
                     iconTint = MaterialTheme.colorScheme.primary,
                     iconBg = smile.blueSoft,
-                    title = "Smile Claw AI Models (Offline & Online)",
+                    title = "Smile Offline Assistant Models",
                     subtitle = offlineAiSummary,
                     expanded = expandedGroup == "offline_ai",
                     onToggle = { expandedGroup = if (expandedGroup == "offline_ai") null else "offline_ai" },
@@ -1410,7 +1410,7 @@ fun SettingsScreen(
                                                     }
                                                 }
                                             } else {
-                                                "Access free online models like liquid/lfm-3-1.7b:free directly in Smile Claw."
+                                                "Access free online models like liquid/lfm-3-1.7b:free directly in Smile Offline Assistant."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (clawOpenRouterKeyInfo.hasKey) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1446,7 +1446,7 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = "1. Tap \"Get Free API Key\" below and sign in to OpenRouter.\n2. Tap \"Create Key\", name it Smile Claw, and copy it (starts with sk-or-).\n3. Paste it below and tap \"Verify & Save Key\". Your key is encrypted on your device and saved privately to your account only.",
+                                            text = "1. Tap \"Get Free API Key\" below and sign in to OpenRouter.\n2. Tap \"Create Key\", name it Smile Offline Assistant, and copy it (starts with sk-or-).\n3. Paste it below and tap \"Verify & Save Key\". Your key is encrypted on your device and saved privately to your account only.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

@@ -52,8 +52,8 @@ object SmileClawShortcutHelper {
         }
 
         val shortcut = ShortcutInfoCompat.Builder(appContext, SHORTCUT_ID)
-            .setShortLabel("Smile Claw")
-            .setLongLabel("Smile Claw Offline AI")
+            .setShortLabel("Smile Offline")
+            .setLongLabel("Smile Offline Assistant")
             .setIcon(icon)
             .setIntent(launchIntent)
             .build()

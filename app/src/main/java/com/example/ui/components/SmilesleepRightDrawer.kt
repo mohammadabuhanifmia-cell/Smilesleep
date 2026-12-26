@@ -438,7 +438,7 @@ fun SmilesleepRightDrawer(
 
                     DrawerItemRow(
                         title = "Explore Hub",
-                        subtitle = "Standalone utilities & Smile Claw offline AI",
+                        subtitle = "Smile Offline Assistant & Share Knowledge",
                         accentTint = primary,
                         leadingContent = {
                             CachedLogoImage(

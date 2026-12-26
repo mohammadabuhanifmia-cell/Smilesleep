@@ -9,10 +9,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.example.SmilesleepApplication
-import com.example.data.SmileClawMemoryEntity
 import com.example.data.SmileClawMessageEntity
-import com.example.data.SmileClawNoteEntity
-import com.example.data.SmileClawTaskEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,10 +177,9 @@ class SmileClawInferenceService : Service() {
                     }
                 }
 
-                val memories = repo.getSmileClawMemoriesOnce()
                 val history = repo.getSmileClawMessagesOnce(sessionId)
                     .dropLast(1) // Exclude just-inserted user message since we pass it explicitly
-                val systemPrompt = SmileClawToolParser.buildSystemPrompt(memories, thinkEnabled)
+                val systemPrompt = SmileClawToolParser.buildSystemPrompt(thinkEnabled)
 
                 val rawBuilder = StringBuilder()
                 val explicitReasoningBuilder = StringBuilder()
@@ -211,7 +207,7 @@ class SmileClawInferenceService : Service() {
                             SmileClawMessageEntity(
                                 sessionId = sessionId,
                                 role = "assistant",
-                                content = "OpenRouter API key is missing. Open Settings → Smile Claw AI Models to add and verify your key.",
+                                content = "OpenRouter API key is missing. Open Settings → Smile Offline Assistant Models to add and verify your key.",
                             ),
                         )
                         _liveState.value = LiveStreamingMessageState()
@@ -304,23 +300,13 @@ class SmileClawInferenceService : Service() {
                         thinkModeEnabled = thinkEnabled,
                         explicitReasoning = explicitReasoning,
                     )
-                    val commandsToRun = parsed.commands.toMutableList()
-                    // Guaranteed fallback for relative reminder phrases (e.g. "after 1 minute") even when
-                    // lightweight offline models answer conversationally without emitting tool JSON.
-                    if (commandsToRun.none { it is SmileClawToolCommand.ScheduleTask }) {
-                        SmileClawToolParser.extractFallbackScheduleFromUserPrompt(userPrompt)?.let { fallback ->
-                            commandsToRun += fallback
-                        }
-                    }
-                    val badges = executeAgentCommands(commandsToRun)
-
                     repo.insertSmileClawMessage(
                         SmileClawMessageEntity(
                             sessionId = sessionId,
                             role = "assistant",
                             content = parsed.visibleAnswer,
                             reasoning = parsed.reasoning,
-                            toolSummaryJson = SmileClawToolParser.encodeToolBadges(badges),
+                            toolSummaryJson = null,
                             metricsText = lastMetrics?.formatSummary(),
                         ),
                     )
@@ -359,61 +345,6 @@ class SmileClawInferenceService : Service() {
     }
 
     private fun rawTextOrNull(): String? = _liveState.value.rawText.takeIf { it.isNotBlank() }
-
-    private suspend fun executeAgentCommands(commands: List<SmileClawToolCommand>): List<ToolConfirmationBadge> {
-        if (commands.isEmpty()) return emptyList()
-        val app = application as SmilesleepApplication
-        val repo = app.repository
-        val badges = mutableListOf<ToolConfirmationBadge>()
-
-        for (cmd in commands) {
-            when (cmd) {
-                is SmileClawToolCommand.ScheduleTask -> {
-                    val entity = SmileClawTaskEntity(
-                        title = cmd.title,
-                        prompt = cmd.prompt,
-                        isoDatetime = cmd.isoDatetime,
-                        scheduledAtMs = cmd.scheduledAtMs,
-                        status = "SCHEDULED",
-                    )
-                    val taskId = repo.upsertSmileClawTask(entity)
-                    val workId = SmileClawTaskScheduler.scheduleTask(
-                        context = this@SmileClawInferenceService,
-                        task = entity.copy(id = taskId),
-                    )
-                    repo.updateSmileClawTaskWorkId(taskId, workId)
-                    badges += ToolConfirmationBadge(
-                        type = "schedule_task",
-                        label = "Reminder set for ${SmileClawToolParser.formatFriendlyTime(cmd.scheduledAtMs)}",
-                    )
-                }
-
-                is SmileClawToolCommand.AddNote -> {
-                    repo.upsertSmileClawNote(
-                        SmileClawNoteEntity(
-                            title = cmd.title,
-                            content = cmd.content,
-                        ),
-                    )
-                    badges += ToolConfirmationBadge(
-                        type = "add_note",
-                        label = "Saved to Notes: ${cmd.title}",
-                    )
-                }
-
-                is SmileClawToolCommand.SaveMemory -> {
-                    repo.upsertSmileClawMemory(
-                        SmileClawMemoryEntity(fact = cmd.fact),
-                    )
-                    badges += ToolConfirmationBadge(
-                        type = "save_memory",
-                        label = "Saved to Memory",
-                    )
-                }
-            }
-        }
-        return badges
-    }
 
     private fun stopForegroundCompat() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

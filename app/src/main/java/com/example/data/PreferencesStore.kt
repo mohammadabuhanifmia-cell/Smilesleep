@@ -130,6 +130,8 @@ data class UserPreferences(
     val surveyCompleted: Boolean = false,
     val surveyDismissed: Boolean = false,
     val ambientAtmosphereMusicEnabled: Boolean = false,
+    val arenaWisdomPromoDismissed: Boolean = false,
+    val dismissedAdIds: Set<String> = emptySet(),
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -272,6 +274,8 @@ class PreferencesStore(private val context: Context) {
         fun surveyCompletedKey(scope: String) = booleanPreferencesKey("survey_completed_${sanitizeScope(scope)}")
         fun surveyDismissedKey(scope: String) = booleanPreferencesKey("survey_dismissed_${sanitizeScope(scope)}")
         val AMBIENT_ATMOSPHERE_MUSIC_ENABLED = booleanPreferencesKey("ambient_atmosphere_music_enabled")
+        val ARENA_WISDOM_PROMO_DISMISSED = booleanPreferencesKey("arena_wisdom_promo_dismissed")
+        val DISMISSED_AD_IDS = stringPreferencesKey("dismissed_ad_ids")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -532,6 +536,12 @@ class PreferencesStore(private val context: Context) {
                 prefs[Keys.surveyDismissedKey(scope)] ?: false
             },
             ambientAtmosphereMusicEnabled = prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] ?: false,
+            arenaWisdomPromoDismissed = prefs[Keys.ARENA_WISDOM_PROMO_DISMISSED] ?: false,
+            dismissedAdIds = prefs[Keys.DISMISSED_AD_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
         )
     }
 
@@ -1224,6 +1234,26 @@ class PreferencesStore(private val context: Context) {
     suspend fun setAmbientAtmosphereMusicEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setArenaWisdomPromoDismissed(dismissed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ARENA_WISDOM_PROMO_DISMISSED] = dismissed
+        }
+    }
+
+    suspend fun dismissAdId(adId: String) {
+        val clean = adId.trim()
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.DISMISSED_AD_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(clean)
+            prefs[Keys.DISMISSED_AD_IDS] = current.toList().takeLast(100).joinToString(",")
         }
     }
 }

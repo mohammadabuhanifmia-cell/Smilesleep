@@ -882,6 +882,38 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function isValidAdvertisement(d) {
+      return d.keys().hasAll(['title', 'description', 'imageUrl', 'sourceLabel', 'colorHex', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'description', 'imageUrl', 'sourceLabel', 'colorHex', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 800
+        && d.imageUrl is string && (d.imageUrl.size() == 0 || isHttpsUrl(d.imageUrl))
+        && d.sourceLabel is string && d.sourceLabel.size() <= 60
+        && d.colorHex is string && d.colorHex.matches('^#[0-9A-Fa-f]{6}$')
+        && d.active is bool
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    // Admin Top Ticker Advertisements (public read; admin-only writes)
+    match /advertisements/{adId} {
+      allow get, list: if true;
+      allow create: if isAdmin()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin();
+    }
+
     // Safe Public Arena Member Directory (NO phone numbers or birthDates exposed!)
     match /arena_directory/{userId} {
       allow get, list: if isSignedIn();

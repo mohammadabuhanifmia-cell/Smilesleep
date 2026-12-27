@@ -195,6 +195,7 @@ fun HomeScreen(
     onOpenSleepMode: () -> Unit = {},
     onOpenExploreHub: () -> Unit = {},
     countryMemberCounts: Map<String, Int> = emptyMap(),
+    effectiveHomeServerCode: String = "",
     onOpenChangeHomeServer: () -> Unit = {},
     onToggleAmbientAtmosphereMusic: (Boolean) -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
@@ -382,10 +383,11 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 110.dp),
         ) {
             item {
-                val activeHomeCode = preferences.homeServerCode
+                val activeHomeCode = effectiveHomeServerCode
+                    .ifBlank { preferences.homeServerCode }
                     .ifBlank { preferences.preferredCountryCode }
                     .ifBlank { java.util.Locale.getDefault().country }
-                    .ifBlank { "BD" }
+                    .ifBlank { "US" }
                     .uppercase()
                 SmilesleepTopBar(
                     displayTitle = "Smilesleep",
@@ -1441,7 +1443,12 @@ fun HomeScreen(
         }
 
         if (showServerInfoSheet) {
-            val code = preferences.homeServerCode.ifBlank { "BD" }.uppercase()
+            val code = effectiveHomeServerCode
+                .ifBlank { preferences.homeServerCode }
+                .ifBlank { preferences.preferredCountryCode }
+                .ifBlank { java.util.Locale.getDefault().country }
+                .ifBlank { "US" }
+                .uppercase()
             val serverName = remember(code, context) { com.example.util.CountryCatalog.nameForCode(code, context) }
             val members = countryMemberCounts[code] ?: 0
             val adsWatched = preferences.homeServerSwitchAdsWatched.coerceIn(0, 3)

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ArenaUserProfile
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private class RetryPermissionException : RuntimeException()
 
 sealed interface ShareKnowledgeUiState {
     data object SignedOut : ShareKnowledgeUiState
@@ -99,15 +103,39 @@ class ShareKnowledgeViewModel(application: Application) : AndroidViewModel(appli
         observingSignedIn = true
         _uiState.value = ShareKnowledgeUiState.Loading
         observeJob = viewModelScope.launch {
-            repository.observeItems().collect { result ->
-                result.onSuccess { list ->
-                    _rawItems.value = list
-                    _uiState.value = ShareKnowledgeUiState.Success(list)
-                }.onFailure { err ->
-                    _uiState.value = ShareKnowledgeUiState.Error(
-                        err.message ?: "Unable to load shared videos right now.",
-                    )
+            var attempt = 0
+            while (true) {
+                val user = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser }.getOrNull()
+                if (user != null) {
+                    runCatching { user.getIdToken(attempt > 0).await() }
                 }
+                var shouldRetry = false
+                try {
+                    repository.observeItems().collect { result ->
+                        result.onSuccess { list ->
+                            attempt = 0
+                            _rawItems.value = list
+                            _uiState.value = ShareKnowledgeUiState.Success(list)
+                        }.onFailure { err ->
+                            val msg = err.message.orEmpty()
+                            val isPerm = msg.contains("permission", ignoreCase = true) ||
+                                msg.contains("PERMISSION_DENIED", ignoreCase = true)
+                            if (isPerm && attempt < 2 && user != null) {
+                                shouldRetry = true
+                                _uiState.value = ShareKnowledgeUiState.Loading
+                                throw RetryPermissionException()
+                            } else {
+                                _uiState.value = ShareKnowledgeUiState.Error(
+                                    err.message ?: "Unable to load shared videos right now.",
+                                )
+                            }
+                        }
+                    }
+                } catch (_: RetryPermissionException) {
+                    attempt += 1
+                    delay(if (attempt == 1) 450L else 950L)
+                }
+                if (!shouldRetry) break
             }
         }
     }

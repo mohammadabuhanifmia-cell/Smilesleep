@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -122,9 +123,24 @@ fun PortraitFitLoopingVideoPlayer(
         }
     }
 
+    val resolvedAspect = remember(videoWidth, videoHeight) {
+        if (videoWidth > 0f && videoHeight > 0f) {
+            (videoWidth / videoHeight).coerceIn(0.52f, 1.85f)
+        } else {
+            9f / 16f
+        }
+    }
+
     Box(
         modifier = modifier
-            .background(Color(0xFF0A0A0A))
+            .then(
+                if (videoWidth > 0f && videoHeight > 0f) {
+                    Modifier.aspectRatio(resolvedAspect)
+                } else {
+                    Modifier.aspectRatio(4f / 5f)
+                },
+            )
+            .background(Color(0xFF14171D))
             .clickable {
                 if (hasError) {
                     hasError = false

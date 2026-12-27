@@ -709,6 +709,26 @@ class SmilesleepRepository(
     ) = cloudArena.updateHomeBanner(bannerId, title, content, imageUrl, buttonText, actionRoute)
     suspend fun deleteHomeBanner(bannerId: String) = cloudArena.deleteHomeBanner(bannerId)
 
+    fun observeAllAdvertisements() = cloudArena.observeAllAdvertisements()
+    suspend fun publishAdvertisement(
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+    ) = cloudArena.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active)
+    suspend fun updateAdvertisement(
+        adId: String,
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+    ) = cloudArena.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active)
+    suspend fun deleteAdvertisement(adId: String) = cloudArena.deleteAdvertisement(adId)
+
     fun observeArenaCosmetics() = cloudArena.observeArenaCosmetics()
     suspend fun publishArenaCosmetic(
         title: String,

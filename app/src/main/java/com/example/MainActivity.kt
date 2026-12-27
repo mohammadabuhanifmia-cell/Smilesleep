@@ -435,9 +435,11 @@ private fun SmilesleepMainApp(
     val peerProfilesCache by vm.peerProfilesCache.collectAsStateWithLifecycle()
     val homeBanners by vm.homeBanners.collectAsStateWithLifecycle()
     val homeBannersLoaded by vm.homeBannersLoaded.collectAsStateWithLifecycle()
+    val advertisements by vm.advertisements.collectAsStateWithLifecycle()
     val xpHistory by vm.xpHistory.collectAsStateWithLifecycle()
     val joinedEventIds by vm.joinedEventIds.collectAsStateWithLifecycle()
     val countryMemberCounts by vm.countryMemberCounts.collectAsStateWithLifecycle()
+    val effectiveHomeServerCode by vm.effectiveHomeServerCode.collectAsStateWithLifecycle()
     val activeLoungeCountryCode by vm.activeLoungeCountryCode.collectAsStateWithLifecycle()
     val activeLoungeChatId by vm.activeLoungeChatId.collectAsStateWithLifecycle()
     val activeLoungeTitle by vm.activeLoungeTitle.collectAsStateWithLifecycle()
@@ -945,6 +947,14 @@ private fun SmilesleepMainApp(
                             }
                         }
 
+                        val visibleTickerAds = remember(advertisements, prefs.dismissedAdIds) {
+                            advertisements.filter { it.active && it.id !in prefs.dismissedAdIds }
+                        }
+                        com.example.ui.components.TopAdTickerBanner(
+                            ads = visibleTickerAds,
+                            onDismissAd = vm::dismissAdvertisement,
+                        )
+
                         Box(modifier = Modifier.weight(1f)) {
                             PullToRefreshBox(
                                 isRefreshing = isRefreshing,
@@ -961,6 +971,7 @@ private fun SmilesleepMainApp(
                                 onOpenSleepMode = { showSleepMode = true },
                                 onOpenExploreHub = { showExploreHub = true },
                                 countryMemberCounts = countryMemberCounts,
+                                effectiveHomeServerCode = effectiveHomeServerCode,
                                 onOpenChangeHomeServer = { showServerSwitcher = true },
                                 onToggleAmbientAtmosphereMusic = vm::setAmbientAtmosphereMusicEnabled,
                                 unreadNotificationCount = unreadNotifCount,
@@ -1115,9 +1126,14 @@ private fun SmilesleepMainApp(
                                 followCountsByUid = followCountsByUid,
                                 onLoadFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
                                 isSigningIn = isSigningIn,
-                                activeLoungeCountryCode = activeLoungeCountryCode,
-                                activeLoungeChatId = activeLoungeChatId,
-                                activeLoungeTitle = activeLoungeTitle,
+                                activeLoungeCountryCode = effectiveHomeServerCode.ifBlank { activeLoungeCountryCode },
+                                activeLoungeChatId = com.example.data.arenaLoungeChatIdFor(effectiveHomeServerCode.ifBlank { activeLoungeCountryCode }),
+                                activeLoungeTitle = run {
+                                    val cc = effectiveHomeServerCode.ifBlank { activeLoungeCountryCode }.uppercase()
+                                    if (cc.length == 2) "${com.example.util.CountryCatalog.nameForCode(cc, androidx.compose.ui.platform.LocalContext.current)} Lounge" else activeLoungeTitle
+                                },
+                                wisdomPromoDismissed = prefs.arenaWisdomPromoDismissed,
+                                onDismissWisdomPromo = vm::dismissArenaWisdomPromo,
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onJoinEvent = vm::joinArenaEvent,
                                 activeEventRoom = activeEventRoom,
@@ -2076,6 +2092,11 @@ private fun SmilesleepMainApp(
                     onDeleteUtilityRecommendation = { rec ->
                         vm.adminDeleteUtilityRecommendation(rec)
                     },
+                    advertisements = advertisements,
+                    onPublishAd = vm::adminPublishAdvertisement,
+                    onUpdateAd = vm::adminUpdateAdvertisement,
+                    onToggleAdActive = vm::adminToggleAdvertisementActive,
+                    onDeleteAd = vm::adminDeleteAdvertisement,
                     onDismiss = { showAdmin = false },
                 )
             }

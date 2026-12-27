@@ -189,8 +189,7 @@ fun DoubleTapScreenOffSheet(
                         videoUrl = DOUBLE_TAP_PREVIEW_VIDEO_URL,
                         playPauseTestTag = "double_tap_video_play_pause",
                         modifier = Modifier
-                            .width(138.dp)
-                            .aspectRatio(9f / 16f)
+                            .width(152.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .testTag("double_tap_preview_video"),
                     )

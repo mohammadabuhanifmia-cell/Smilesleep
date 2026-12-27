@@ -61,6 +61,7 @@ import com.example.data.FREE_AI_CREDITS
 import com.example.data.FREE_MAX_ALARMS
 import com.example.data.GLOBAL_SLEEP_ARENA_CHAT_ID
 import com.example.data.HomeBanner
+import com.example.ads.AppAdvertisement
 import com.example.data.LoopMode
 import com.example.data.PreSleepTask
 import com.example.data.PreSleepTaskCodec
@@ -567,6 +568,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _homeBannersLoaded = MutableStateFlow(false)
     val homeBannersLoaded: StateFlow<Boolean> = _homeBannersLoaded.asStateFlow()
 
+    private val _advertisements = MutableStateFlow<List<AppAdvertisement>>(emptyList())
+    val advertisements: StateFlow<List<AppAdvertisement>> = _advertisements.asStateFlow()
+    private var advertisementsListenerJob: Job? = null
+
     val xpHistory: StateFlow<List<XpHistoryEntry>> = preferences
         .map { prefs -> decodeXpHistoryJson(prefs.xpHistoryJson) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -639,6 +644,25 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _detectedCountryCode = MutableStateFlow(SubscriptionPricingHelper.detectCountryCode(app).uppercase())
     private val _activeLoungeCountryCode = MutableStateFlow(_detectedCountryCode.value)
     val activeLoungeCountryCode: StateFlow<String> = _activeLoungeCountryCode.asStateFlow()
+
+    val effectiveHomeServerCode: StateFlow<String> = combine(
+        _arenaProfile,
+        preferences,
+        _detectedCountryCode,
+    ) { profile, prefs, detected ->
+        val raw = profile?.homeServerCode?.trim().takeIf { !it.isNullOrBlank() && it.length == 2 }
+            ?: prefs.homeServerCode.trim().takeIf { it.length == 2 }
+            ?: profile?.countryCode?.trim().takeIf { !it.isNullOrBlank() && it.length == 2 }
+            ?: prefs.preferredCountryCode.trim().takeIf { it.length == 2 }
+            ?: detected.trim().takeIf { it.length == 2 }
+            ?: java.util.Locale.getDefault().country.trim().takeIf { it.length == 2 }
+            ?: "US"
+        raw.uppercase()
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        _detectedCountryCode.value.ifBlank { "US" }.uppercase(),
+    )
 
     val activeLoungeChatId: StateFlow<String> = _activeLoungeCountryCode
         .map { arenaLoungeChatIdFor(it) }
@@ -828,9 +852,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 enabled = initialPrefs.fajrReminderEnabled,
             )
             PrayerAdhanScheduler.syncAll(app, initialPrefs)
+            val homeCc = initialPrefs.homeServerCode.trim().uppercase()
             val savedLoungeCc = initialPrefs.selectedLoungeCountryCode.trim().uppercase()
-            if (savedLoungeCc.length == 2) {
-                _activeLoungeCountryCode.value = savedLoungeCc
+            val startupCc = when {
+                homeCc.length == 2 -> homeCc
+                savedLoungeCc.length == 2 -> savedLoungeCc
+                else -> ""
+            }
+            if (startupCc.length == 2) {
+                _activeLoungeCountryCode.value = startupCc
             }
             if (Firebase.auth.currentUser != null) {
                 normalizeAndPersistEntitlement(initialPrefs.toEntitlement(), syncCloud = false)
@@ -866,6 +896,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     _homeBannersLoaded.value = true
                 }.onFailure {
                     _homeBannersLoaded.value = true
+                }
+            }
+        }
+
+        // Load active top ticker Advertisements publicly (works immediately on app open)
+        advertisementsListenerJob = viewModelScope.launch {
+            repo.observeAllAdvertisements().collect { res ->
+                res.onSuccess { list ->
+                    _advertisements.value = list
                 }
             }
         }
@@ -1675,8 +1714,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             repo.setActiveAccountScope(user.uid)
-            val savedLoungeCc = repo.preferencesFlow.first().selectedLoungeCountryCode.trim().uppercase()
-            val resolvedCc = if (savedLoungeCc.length == 2) savedLoungeCc else _detectedCountryCode.value
+            val initPrefs = repo.preferencesFlow.first()
+            val homeCc = initPrefs.homeServerCode.trim().uppercase()
+            val savedLoungeCc = initPrefs.selectedLoungeCountryCode.trim().uppercase()
+            val resolvedCc = when {
+                homeCc.length == 2 -> homeCc
+                savedLoungeCc.length == 2 -> savedLoungeCc
+                else -> _detectedCountryCode.value
+            }
             _activeLoungeCountryCode.value = resolvedCc
             startObservingRegionalLounge(resolvedCc, user.uid)
         }
@@ -2078,6 +2123,22 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         refreshFollowCounts(profile.userId)
                         val prefsSnap = repo.preferencesFlow.first()
                         val scopeMatchesUser = prefsSnap.activeAccountScope == user.uid
+                        val profileHomeCc = profile.homeServerCode.trim().uppercase()
+                        if (scopeMatchesUser && profileHomeCc.length == 2) {
+                            if (prefsSnap.homeServerCode.trim().uppercase() != profileHomeCc) {
+                                repo.preferencesStore.setHomeServerSelection(
+                                    profileHomeCc,
+                                    profile.homeServerJoinedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                )
+                            }
+                            if (prefsSnap.selectedLoungeCountryCode.trim().uppercase() != profileHomeCc) {
+                                repo.setSelectedLoungeCountryCode(profileHomeCc)
+                            }
+                            if (_activeLoungeCountryCode.value.trim().uppercase() != profileHomeCc) {
+                                _activeLoungeCountryCode.value = profileHomeCc
+                                startObservingRegionalLounge(profileHomeCc, user.uid)
+                            }
+                        }
                         if (scopeMatchesUser &&
                             System.currentTimeMillis() - lastAutoReplySaveMs > 5_000L &&
                             (prefsSnap.autoReplyEnabled != profile.autoReplyEnabled ||
@@ -6198,6 +6259,87 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repo.deleteHomeBanner(banner.id)
                 .onSuccess { showMessage("Deleted banner \"${banner.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun dismissArenaWisdomPromo() {
+        viewModelScope.launch {
+            repo.preferencesStore.setArenaWisdomPromoDismissed(true)
+        }
+    }
+
+    fun dismissAdvertisement(adId: String) {
+        viewModelScope.launch {
+            repo.preferencesStore.dismissAdId(adId)
+        }
+    }
+
+    fun adminPublishAdvertisement(
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repo.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active)
+                .onSuccess {
+                    showMessage("Published advertisement \"${it.title}\"")
+                    onDone(true, "Advertisement published live!")
+                }
+                .onFailure { err ->
+                    onDone(false, err.message ?: "Failed to publish advertisement.")
+                }
+        }
+    }
+
+    fun adminUpdateAdvertisement(
+        adId: String,
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repo.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active)
+                .onSuccess {
+                    showMessage("Updated advertisement \"$title\"")
+                    onDone(true, "Advertisement updated!")
+                }
+                .onFailure { err ->
+                    onDone(false, err.message ?: "Failed to update advertisement.")
+                }
+        }
+    }
+
+    fun adminToggleAdvertisementActive(ad: AppAdvertisement, active: Boolean) {
+        viewModelScope.launch {
+            repo.updateAdvertisement(
+                adId = ad.id,
+                title = ad.title,
+                description = ad.description,
+                imageUrl = ad.imageUrl,
+                sourceLabel = ad.sourceLabel,
+                colorHex = ad.colorHex,
+                active = active,
+            ).onSuccess {
+                showMessage(if (active) "Advertisement enabled" else "Advertisement paused")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Update failed")
+            }
+        }
+    }
+
+    fun adminDeleteAdvertisement(ad: AppAdvertisement) {
+        viewModelScope.launch {
+            repo.deleteAdvertisement(ad.id)
+                .onSuccess { showMessage("Deleted advertisement \"${ad.title}\"") }
                 .onFailure { err -> showMessage(err.message ?: "Delete failed") }
         }
     }

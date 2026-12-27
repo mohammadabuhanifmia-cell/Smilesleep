@@ -242,6 +242,11 @@ fun AdminScreen(
     allUtilityRecommendations: List<com.example.smartcontrols.UtilityRecommendation> = emptyList(),
     onReviewUtilityRecommendation: (com.example.smartcontrols.UtilityRecommendation, String, String?) -> Unit = { _, _, _ -> },
     onDeleteUtilityRecommendation: (com.example.smartcontrols.UtilityRecommendation) -> Unit = {},
+    advertisements: List<com.example.ads.AppAdvertisement> = emptyList(),
+    onPublishAd: (String, String, String, String, String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onUpdateAd: (String, String, String, String, String, String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onToggleAdActive: (com.example.ads.AppAdvertisement, Boolean) -> Unit = { _, _ -> },
+    onDeleteAd: (com.example.ads.AppAdvertisement) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -490,6 +495,7 @@ fun AdminScreen(
                     if (unreviewedSurveyCount > 0) "Surveys ($unreviewedSurveyCount)" else "Surveys",
                     "Manage",
                     if (pendingUtilityCount > 0) "Utilities ($pendingUtilityCount)" else "Utilities",
+                    if (advertisements.isNotEmpty()) "Ads (${advertisements.count { it.active }})" else "Ads",
                 )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -656,6 +662,14 @@ fun AdminScreen(
                         requests = allUtilityRecommendations,
                         onReview = onReviewUtilityRecommendation,
                         onDelete = onDeleteUtilityRecommendation,
+                    )
+
+                    17 -> AdminAdvertisementsSection(
+                        advertisements = advertisements,
+                        onPublishAd = onPublishAd,
+                        onUpdateAd = onUpdateAd,
+                        onToggleAdActive = onToggleAdActive,
+                        onDeleteAd = onDeleteAd,
                     )
                 }
             }

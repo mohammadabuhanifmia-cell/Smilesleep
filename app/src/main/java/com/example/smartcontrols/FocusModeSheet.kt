@@ -398,8 +398,7 @@ fun FocusModeSheet(
                             videoUrl = FOCUS_MODE_PREVIEW_VIDEO_URL,
                             playPauseTestTag = "focus_mode_video_play_pause",
                             modifier = Modifier
-                                .width(138.dp)
-                                .aspectRatio(9f / 16f)
+                                .width(156.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .testTag("focus_mode_preview_video"),
                         )

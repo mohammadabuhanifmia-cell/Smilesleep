@@ -140,30 +140,24 @@ fun ShareKnowledgeScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(smile.cardSurface)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("wisdom_hub_screen"),
     ) {
-        // Seamless repeating tiled background image across the whole page
-        WisdomHubTiledBackground(modifier = Modifier.fillMaxSize())
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+        // Opaque crisp top header bar with Animated Idea GIF beside "WisdomHub"
+        Surface(
+            color = smile.cardSurface,
+            shadowElevation = if (smile.isNight) 0.dp else 1.5.dp,
+            border = BorderStroke(0.5.dp, smile.divider),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Clean translucent top header bar with Animated Idea GIF beside "WisdomHub"
-                Surface(
-                    color = smile.cardSurface.copy(alpha = if (smile.isNight) 0.88f else 0.92f),
-                    border = BorderStroke(0.5.dp, smile.divider.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
@@ -232,16 +226,24 @@ fun ShareKnowledgeScreen(
                     }
                 }
 
-                // Main Scrollable Feed (Shorts Shelf FIRST, then Regular Videos stacked below)
-                LazyColumn(
+                // Content area BELOW the header — tiled wallpaper stays strictly clipped here!
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .widthIn(max = 680.dp)
-                        .align(Alignment.CenterHorizontally),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .clip(RoundedCornerShape(0.dp)),
                 ) {
+                    WisdomHubTiledBackground(modifier = Modifier.fillMaxSize())
+
+                    // Main Scrollable Feed (Shorts Shelf FIRST, then Regular Videos stacked below)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.TopCenter),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     // Redesigned Illustrated Motivation Banner (zero clipping!)
                     item(key = "motivation_banner") {
                         WisdomHubMotivationBanner(
@@ -637,7 +639,6 @@ fun ShareKnowledgeScreen(
                         }
                     }
                 }
-            }
 
             // Small compact Share Floating Action Button at the very bottom-right
             Surface(
@@ -736,146 +737,97 @@ private fun WisdomHubMotivationBanner(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
-    val gradient = remember(smile.isNight) {
-        if (smile.isNight) {
-            Brush.linearGradient(
-                colors = listOf(Color(0xFF172554), Color(0xFF1E3A8A), Color(0xFF0C4A6E)),
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(Color(0xFF0F2B5B), Color(0xFF1D4ED8), Color(0xFF0284C7)),
-            )
-        }
-    }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        shadowElevation = if (smile.isNight) 0.dp else 4.dp,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        shape = RoundedCornerShape(18.dp),
+        color = smile.cardSurface.copy(alpha = if (smile.isNight) 0.96f else 0.98f),
+        shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.2f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onShareClick)
             .testTag("wisdom_hub_motivation_banner"),
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(gradient)
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Subtle decorative glowing circles for illustrated depth (non-clipping!)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f)),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF38BDF8).copy(alpha = 0.14f)),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = smile.blueSoft,
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+                modifier = Modifier.size(40.dp),
             ) {
-                // Illustrated Animated Idea Badge
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                    modifier = Modifier.size(60.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
+                    AnimatedCosmeticImage(
+                        source = WISDOM_HUB_IDEA_GIF_URL,
+                        contentDescription = "Share wisdom illustration",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AnimatedCosmeticImage(
-                            source = WISDOM_HUB_IDEA_GIF_URL,
-                            contentDescription = "Share wisdom illustration",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(13.dp)),
-                        )
-                    }
+                            .clip(RoundedCornerShape(9.dp)),
+                    )
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = "Share something valuable",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Drop a helpful YouTube video or Short",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = primary,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onShareClick)
+                    .testTag("wisdom_hub_banner_share_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFFFDE047),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = "SHARE IN $WISDOM_HUB_NAME",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp,
-                                letterSpacing = 0.8.sp,
-                            ),
-                            color = Color(0xFFFDE047),
-                        )
-                    }
-                    Text(
-                        text = "Learned something worth sharing?",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            lineHeight = 21.sp,
-                        ),
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = "Post a useful YouTube video or Short and tell everyone what made it valuable.",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = Color.White.copy(alpha = 0.9f),
-                            lineHeight = 17.sp,
-                        ),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
+                        text = "Share",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onShareClick),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = Color(0xFF0F2B5B),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Share Video",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color(0xFF0F2B5B),
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                        maxLines = 1,
+                    )
                 }
             }
         }

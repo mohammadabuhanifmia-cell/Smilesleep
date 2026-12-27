@@ -181,9 +181,11 @@ fun ChatArenaScreen(
     followCountsByUid: Map<String, Pair<Int, Int>> = emptyMap(),
     onLoadFollowCounts: ((String) -> Unit)? = null,
     isSigningIn: Boolean = false,
-    activeLoungeCountryCode: String = "BD",
-    activeLoungeChatId: String = "lounge_bd",
-    activeLoungeTitle: String = "Bangladesh Lounge",
+    activeLoungeCountryCode: String = "",
+    activeLoungeChatId: String = "lounge_us",
+    activeLoungeTitle: String = "Global Lounge",
+    wisdomPromoDismissed: Boolean = false,
+    onDismissWisdomPromo: () -> Unit = {},
     onSwitchLoungeCountry: (String) -> Unit = {},
     onJoinEvent: (ArenaEventBanner) -> Unit = {},
     onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
@@ -296,7 +298,6 @@ fun ChatArenaScreen(
     var isChatPeerLoading by remember { mutableStateOf(false) }
     var dmToDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var eventRoomToDeleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var dismissWisdomPromo by rememberSaveable { mutableStateOf(false) }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
     LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
@@ -589,8 +590,8 @@ fun ChatArenaScreen(
 
                     // Status editor moved cleanly to Settings; status bubble displays only inside profile views.
 
-                    // Clean official Smilesleep branded WisdomHub promo card (dismissible)
-                    if (!dismissWisdomPromo) {
+                    // Clean official Smilesleep branded WisdomHub promo card (permanently dismissible)
+                    if (!wisdomPromoDismissed) {
                         item(key = "wisdom_hub_arena_promo") {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
@@ -672,7 +673,7 @@ fun ChatArenaScreen(
                                         )
                                     }
                                     IconButton(
-                                        onClick = { dismissWisdomPromo = true },
+                                        onClick = onDismissWisdomPromo,
                                         modifier = Modifier.testTag("arena_wisdom_hub_promo_dismiss"),
                                     ) {
                                         Icon(
@@ -799,7 +800,9 @@ fun ChatArenaScreen(
                         0 -> {
                             // Redesigned Illustrated Regional Country Lounge Card (zero truncation)
                             item(key = "regional_lounge_card") {
-                                val currentCountryCode = activeLoungeCountryCode.ifBlank { "BD" }.uppercase()
+                                val currentCountryCode = (myProfile?.homeServerCode?.takeIf { it.trim().length == 2 }
+                                    ?: activeLoungeCountryCode.takeIf { it.trim().length == 2 }
+                                    ?: "US").uppercase()
                                 val currentCountryName = remember(currentCountryCode) { serverCountryName(currentCountryCode) }
                                 val memberCount = countryMemberCounts[currentCountryCode] ?: 0
                                 Surface(

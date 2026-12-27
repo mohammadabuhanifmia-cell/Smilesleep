@@ -362,6 +362,7 @@ class FirestoreArenaRepository(context: Context) {
         const val COLLECTION_PHONES = "arena_phones"
         const val COLLECTION_EVENTS = "arena_events"
         const val COLLECTION_HOME_BANNERS = "home_banners"
+        const val COLLECTION_ADVERTISEMENTS = "advertisements"
         const val COLLECTION_COSMETICS = "arena_cosmetics"
         const val COLLECTION_CHATS = "arena_chats"
         const val SUBCOLLECTION_MESSAGES = "messages"
@@ -587,6 +588,25 @@ class FirestoreArenaRepository(context: Context) {
             actionRoute = getString("actionRoute").orEmpty().ifBlank { "explore" },
             createdBy = getString("createdBy").orEmpty(),
             createdAt = tsMillis("createdAt"),
+        )
+    }
+
+    private fun DocumentSnapshot.toAppAdvertisementOrNull(): com.example.ads.AppAdvertisement? {
+        if (!exists()) return null
+        val titleVal = getString("title")?.trim().orEmpty()
+        val descVal = getString("description")?.trim().orEmpty()
+        if (titleVal.isEmpty() || descVal.isEmpty()) return null
+        return com.example.ads.AppAdvertisement(
+            id = id,
+            title = titleVal,
+            description = descVal,
+            imageUrl = getString("imageUrl")?.trim().orEmpty(),
+            sourceLabel = getString("sourceLabel")?.trim().orEmpty(),
+            colorHex = com.example.ads.sanitizeAdColorHex(getString("colorHex").orEmpty()),
+            active = getBoolean("active") ?: true,
+            createdBy = getString("createdBy").orEmpty(),
+            createdAtMs = tsMillis("createdAt"),
+            updatedAtMs = tsMillis("updatedAt"),
         )
     }
 
@@ -1460,6 +1480,121 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to delete Home banner."))
+    }
+
+    // --- Admin Top Ticker Advertisements ---
+
+    fun observeAllAdvertisements(): Flow<Result<List<com.example.ads.AppAdvertisement>>> =
+        db.collection(COLLECTION_ADVERTISEMENTS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snap ->
+                Result.success(snap.documents.mapNotNull { it.toAppAdvertisementOrNull() })
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load advertisements.")))
+            }
+
+    suspend fun publishAdvertisement(
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+    ): Result<com.example.ads.AppAdvertisement> = try {
+        val uid = requireUid()
+        val cleanTitle = title.trim().take(160)
+        val cleanDesc = description.trim().take(800)
+        val cleanImg = imageUrl.trim().take(500)
+        val cleanSource = sourceLabel.trim().take(60)
+        val cleanHex = com.example.ads.sanitizeAdColorHex(colorHex)
+        require(cleanTitle.isNotEmpty() && cleanDesc.isNotEmpty()) {
+            "Title and description are required."
+        }
+        require(cleanImg.isEmpty() || FirestoreExploreRepository.isValidHttpsUrl(cleanImg)) {
+            "Image URL must be blank or start with https://"
+        }
+        val docId = "ad_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val payload = hashMapOf<String, Any>(
+            "title" to cleanTitle,
+            "description" to cleanDesc,
+            "imageUrl" to cleanImg,
+            "sourceLabel" to cleanSource,
+            "colorHex" to cleanHex,
+            "active" to active,
+            "createdBy" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_ADVERTISEMENTS).document(docId).set(payload).await()
+        val now = System.currentTimeMillis()
+        Result.success(
+            com.example.ads.AppAdvertisement(
+                id = docId,
+                title = cleanTitle,
+                description = cleanDesc,
+                imageUrl = cleanImg,
+                sourceLabel = cleanSource,
+                colorHex = cleanHex,
+                active = active,
+                createdBy = uid,
+                createdAtMs = now,
+                updatedAtMs = now,
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to publish advertisement."))
+    }
+
+    suspend fun updateAdvertisement(
+        adId: String,
+        title: String,
+        description: String,
+        imageUrl: String,
+        sourceLabel: String,
+        colorHex: String,
+        active: Boolean,
+    ): Result<Unit> = try {
+        val cleanTitle = title.trim().take(160)
+        val cleanDesc = description.trim().take(800)
+        val cleanImg = imageUrl.trim().take(500)
+        val cleanSource = sourceLabel.trim().take(60)
+        val cleanHex = com.example.ads.sanitizeAdColorHex(colorHex)
+        require(cleanTitle.isNotEmpty() && cleanDesc.isNotEmpty()) {
+            "Title and description are required."
+        }
+        require(cleanImg.isEmpty() || FirestoreExploreRepository.isValidHttpsUrl(cleanImg)) {
+            "Image URL must be blank or start with https://"
+        }
+        db.collection(COLLECTION_ADVERTISEMENTS).document(adId).update(
+            mapOf(
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "imageUrl" to cleanImg,
+                "sourceLabel" to cleanSource,
+                "colorHex" to cleanHex,
+                "active" to active,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to update advertisement."))
+    }
+
+    suspend fun deleteAdvertisement(adId: String): Result<Unit> = try {
+        db.collection(COLLECTION_ADVERTISEMENTS).document(adId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to delete advertisement."))
     }
 
     // --- Admin Discord-Style Profile Cosmetics ---

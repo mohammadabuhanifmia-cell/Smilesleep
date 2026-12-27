@@ -438,11 +438,11 @@ fun SmilesleepRightDrawer(
 
                     DrawerItemRow(
                         title = "Explore Hub",
-                        subtitle = "Smile Offline Assistant & Share Knowledge",
+                        subtitle = "Smile Offline Assistant & WisdomHub",
                         accentTint = primary,
                         leadingContent = {
                             CachedLogoImage(
-                                url = com.example.claw.SMILE_CLAW_ICON_URL,
+                                url = com.example.claw.EXPLORE_HUB_DRAWER_ICON_URL,
                                 contentDescription = "Explore Hub",
                                 shape = CircleShape,
                                 modifier = Modifier.size(34.dp),

@@ -46,6 +46,8 @@ class ShareKnowledgeViewModel(application: Application) : AndroidViewModel(appli
     private var observeJob: Job? = null
     private var observingSignedIn = false
 
+    private val _sessionViewedKeys = mutableSetOf<String>()
+
     val filteredItems: StateFlow<List<SharedKnowledgeItem>> = combine(
         _rawItems,
         _sortMode,
@@ -64,12 +66,12 @@ class ShareKnowledgeViewModel(application: Application) : AndroidViewModel(appli
         when (sort) {
             KnowledgeSortMode.LATEST -> filtered.sortedByDescending { it.createdAtMs }
             KnowledgeSortMode.MOST_VIEWED -> filtered.sortedWith(
-                compareByDescending<SharedKnowledgeItem> { it.viewCount }
+                compareByDescending<SharedKnowledgeItem> { it.uniqueViewCount }
                     .thenByDescending { it.createdAtMs },
             )
             KnowledgeSortMode.MOST_LOVED -> filtered.sortedWith(
                 compareByDescending<SharedKnowledgeItem> { it.loveCount }
-                    .thenByDescending { it.viewCount }
+                    .thenByDescending { it.uniqueViewCount }
                     .thenByDescending { it.createdAtMs },
             )
         }
@@ -160,9 +162,17 @@ class ShareKnowledgeViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun recordView(itemId: String) {
+    fun recordView(item: SharedKnowledgeItem, currentUid: String?) {
+        val uid = currentUid?.trim().orEmpty()
+        if (uid.isEmpty() || item.id.isBlank()) return
+        if (uid in item.viewedByUids) return
+        val sessionKey = "${uid}_${item.id}"
+        if (!_sessionViewedKeys.add(sessionKey)) return
         viewModelScope.launch {
-            repository.incrementView(itemId)
+            val res = repository.recordUniqueView(item.id, uid)
+            if (res.isFailure) {
+                _sessionViewedKeys.remove(sessionKey)
+            }
         }
     }
 

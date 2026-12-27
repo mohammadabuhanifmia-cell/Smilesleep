@@ -8,8 +8,12 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+const val WISDOM_HUB_NAME = "WisdomHub"
 
 val KNOWLEDGE_CATEGORIES: List<String> = listOf(
     "Learning",
@@ -53,6 +57,7 @@ data class SharedKnowledgeItem(
     val authorAvatarDecorationUrl: String? = null,
     val authorNameplateUrl: String? = null,
     val viewCount: Long = 0L,
+    val viewedByUids: List<String> = emptyList(),
     val lovedByUids: List<String> = emptyList(),
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L,
@@ -62,6 +67,9 @@ data class SharedKnowledgeItem(
 
     val loveCount: Int
         get() = lovedByUids.size
+
+    val uniqueViewCount: Long
+        get() = maxOf(viewCount, viewedByUids.size.toLong())
 }
 
 data class ParsedYouTubeLink(
@@ -198,4 +206,14 @@ fun formatRelativeTimeShort(timestampMs: Long): String {
         diffSec < 30L * 86_400L -> "${diffSec / (7L * 86_400L)}w ago"
         else -> "${diffSec / (30L * 86_400L)}mo ago"
     }
+}
+
+fun formatMonthDayLabel(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "Today"
+    return SimpleDateFormat("MMM d", Locale.US).format(Date(timestampMs))
+}
+
+fun formatYearLabel(timestampMs: Long): String {
+    val ms = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
+    return SimpleDateFormat("yyyy", Locale.US).format(Date(ms))
 }

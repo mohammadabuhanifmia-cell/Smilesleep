@@ -83,6 +83,7 @@ class ShareKnowledgeRepository(context: Context) {
             "authorHandle" to handle,
             "authorIsPro" to (profile?.isPro == true),
             "viewCount" to 0L,
+            "viewedByUids" to emptyList<String>(),
             "lovedByUids" to emptyList<String>(),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -120,14 +121,27 @@ class ShareKnowledgeRepository(context: Context) {
         }
     }
 
-    suspend fun incrementView(itemId: String): Result<Unit> {
-        if (itemId.isBlank()) return Result.success(Unit)
+    suspend fun recordUniqueView(itemId: String, uid: String): Result<Boolean> {
+        if (itemId.isBlank() || uid.isBlank()) return Result.success(false)
+        val docRef = firestore.collection(COLLECTION_SHARED_KNOWLEDGE).document(itemId)
         return try {
-            firestore.collection(COLLECTION_SHARED_KNOWLEDGE)
-                .document(itemId)
-                .update("viewCount", FieldValue.increment(1L))
-                .await()
-            Result.success(Unit)
+            val recorded = firestore.runTransaction { txn ->
+                val snap = txn.get(docRef)
+                if (!snap.exists()) return@runTransaction false
+                val rawViewed = snap.get("viewedByUids") as? List<*>
+                val viewedUids = rawViewed?.mapNotNull { it as? String } ?: emptyList()
+                if (uid in viewedUids) return@runTransaction false
+                val currentViews = snap.getLong("viewCount") ?: 0L
+                txn.update(
+                    docRef,
+                    mapOf(
+                        "viewedByUids" to (viewedUids + uid),
+                        "viewCount" to (currentViews + 1L),
+                    ),
+                )
+                true
+            }.await()
+            Result.success(recorded)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "$COLLECTION_SHARED_KNOWLEDGE/$itemId")
             Result.failure(e)
@@ -176,6 +190,8 @@ class ShareKnowledgeRepository(context: Context) {
         if (!YouTubeUrlParser.isValidVideoId(videoId)) return null
         val createdTs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
         val updatedTs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val rawViewed = get("viewedByUids") as? List<*>
+        val viewedUids = rawViewed?.mapNotNull { it as? String } ?: emptyList()
         val rawLoved = get("lovedByUids") as? List<*>
         val lovedUids = rawLoved?.mapNotNull { it as? String } ?: emptyList()
 
@@ -199,6 +215,7 @@ class ShareKnowledgeRepository(context: Context) {
             authorAvatarDecorationUrl = getString("authorAvatarDecorationUrl"),
             authorNameplateUrl = getString("authorNameplateUrl"),
             viewCount = getLong("viewCount") ?: 0L,
+            viewedByUids = viewedUids,
             lovedByUids = lovedUids,
             createdAtMs = createdTs?.toDate()?.time ?: 0L,
             updatedAtMs = updatedTs?.toDate()?.time ?: 0L,

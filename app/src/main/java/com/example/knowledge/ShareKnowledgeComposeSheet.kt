@@ -136,7 +136,7 @@ fun ShareKnowledgeComposeSheet(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Share Valuable Video",
+                            text = "Share to $WISDOM_HUB_NAME",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             maxLines = 1,
                         )
@@ -239,25 +239,54 @@ fun ShareKnowledgeComposeSheet(
                                 ArenaAvatar(
                                     displayName = myProfile.displayName.ifBlank { myDisplayName },
                                     avatarBase64 = myProfile.avatarBase64,
-                                    isPro = myProfile.isPro,
-                                    ringStyleId = myProfile.proRingStyle,
-                                    animStyleId = myProfile.proAnimStyle,
-                                    decorationUrl = myProfile.avatarDecorationUrl,
-                                    size = 42.dp,
+                                    isPro = false,
+                                    ringStyleId = "classic",
+                                    animStyleId = "none",
+                                    decorationUrl = null,
+                                    size = 38.dp,
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Posting as",
+                                        text = "Sharing as",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    ArenaNameplateBanner(
-                                        displayName = myProfile.displayName.ifBlank { myDisplayName },
-                                        subtitle = if (myProfile.handle.isNotBlank()) "@${myProfile.handle}" else null,
-                                        nameplateUrl = myProfile.nameplateUrl,
-                                        isPro = myProfile.isPro,
-                                        compact = true,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = myProfile.displayName.ifBlank { myDisplayName },
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (myProfile.isPro) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = primary.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = "PRO",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 9.sp,
+                                                    ),
+                                                    color = primary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (myProfile.handle.isNotBlank()) {
+                                        Text(
+                                            text = "@${myProfile.handle}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -317,26 +346,41 @@ fun ShareKnowledgeComposeSheet(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .aspectRatio(16f / 9f)
-                                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                                        .background(if (parsedLink.isShort) Color(0xFF0F172A) else Color.Black),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SubcomposeAsyncImage(
-                                        model = parsedLink.thumbnailUrl,
-                                        contentDescription = "Video thumbnail preview",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                        loading = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
-                                    )
                                     Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
+                                        modifier = if (parsedLink.isShort) {
+                                            Modifier
+                                                .padding(vertical = 10.dp)
+                                                .width(136.dp)
+                                                .aspectRatio(9f / 14f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                        } else {
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(16f / 9f)
+                                        },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SubcomposeAsyncImage(
+                                            model = parsedLink.thumbnailUrl,
+                                            contentDescription = "Video thumbnail preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                            loading = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f)),
+                                                    ),
                                                 ),
-                                            ),
-                                    )
+                                        )
+                                    }
                                     Icon(
                                         imageVector = Icons.Rounded.PlayCircleFilled,
                                         contentDescription = null,

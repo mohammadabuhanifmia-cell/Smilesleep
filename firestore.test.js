@@ -1221,6 +1221,7 @@ test("shared_knowledge enforces YouTube ID validation, signed-in reads, view inc
     authorHandle: "alice",
     authorIsPro: true,
     viewCount: 0,
+    viewedByUids: [],
     lovedByUids: [],
     createdAt: now,
     updatedAt: now,
@@ -1246,13 +1247,18 @@ test("shared_knowledge enforces YouTube ID validation, signed-in reads, view inc
   // Valid create succeeds
   await assertSucceeds(alice.collection("shared_knowledge").doc("sk_1").set(validItem));
 
-  // Signed-in read & viewCount +1 succeed
+  // Signed-in read & first unique view by Bob succeeds
   await assertSucceeds(bob.collection("shared_knowledge").doc("sk_1").get());
   await assertSucceeds(
-    bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 1 })
+    bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 1, viewedByUids: ["bob-1"] })
   );
 
-  // Arbitrary viewCount jump denied
+  // Duplicate view by Bob is denied
+  await assertFails(
+    bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 2, viewedByUids: ["bob-1"] })
+  );
+
+  // Arbitrary viewCount jump without unique UID denied
   await assertFails(
     bob.collection("shared_knowledge").doc("sk_1").update({ viewCount: 100 })
   );

@@ -442,7 +442,7 @@
     },
     "/shared_knowledge/{itemId}": {
       "schema": "SharedKnowledgeItem",
-      "description": "Curated educational YouTube videos and shorts shared by signed-in users with their full customized profile, valuable takeaway note, view counts, and loves."
+      "description": "WisdomHub curated educational YouTube videos and shorts shared by signed-in users with customized profiles, valuable takeaway notes, unique per-user view tracking (viewedByUids), and loves."
     }
   }
 }

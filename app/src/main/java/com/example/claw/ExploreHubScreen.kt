@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -139,18 +140,18 @@ fun ExploreHubScreen(
                 ),
                 iconUrl = SMILE_CLAW_ICON_URL,
                 fallbackIcon = Icons.Rounded.AutoAwesome,
-                badge = if (isPinned) "Pinned" else modelStatusLabel,
+                badge = modelStatusLabel,
                 action = ExploreHubLaunchAction.SMILE_CLAW_CHAT,
             ),
             ExploreHubTool(
                 id = "share_knowledge",
-                title = "Share Knowledge",
-                subtitle = "Useful Videos & Shorts",
+                title = "WisdomHub",
+                subtitle = "Curated Videos & Shorts",
                 keywords = listOf(
-                    "share", "knowledge", "videos", "shorts", "youtube", "learn", "education",
-                    "tips", "ideas", "useful", "tutorial", "community",
+                    "wisdomhub", "wisdom", "hub", "share", "knowledge", "videos", "shorts", "youtube",
+                    "learn", "education", "tips", "ideas", "useful", "tutorial", "community",
                 ),
-                iconUrl = SHARE_KNOWLEDGE_IDEA_GIF_URL,
+                iconUrl = WISDOM_HUB_IDEA_GIF_URL,
                 fallbackIcon = Icons.Rounded.PlayCircleOutline,
                 badge = "Videos & Shorts",
                 action = ExploreHubLaunchAction.SHARE_KNOWLEDGE,
@@ -296,7 +297,7 @@ fun ExploreHubScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Try searching \"Assistant\", \"Videos\", or \"Knowledge\"",
+                                        text = "Try searching \"Assistant\", \"WisdomHub\", or \"Videos\"",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -307,7 +308,7 @@ fun ExploreHubScreen(
                         items(filteredTools, key = { it.id }) { tool ->
                             ExploreHubToolCard(
                                 tool = tool,
-                                isPinned = isPinned && tool.id == "smile_claw",
+                                isPinned = false,
                                 onClick = { onOpenSmileClaw(tool.action) },
                             )
                         }
@@ -405,110 +406,142 @@ private fun ExploreHubToolCard(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
+    val accentColor = remember(tool.id, primary) {
+        if (tool.id == "share_knowledge") Color(0xFF0EA5E9) else primary
+    }
+
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = smile.cardSurface,
         border = BorderStroke(
-            width = 1.2.dp,
-            color = primary.copy(alpha = 0.28f),
+            width = 1.dp,
+            color = accentColor.copy(alpha = if (smile.isNight) 0.36f else 0.24f),
         ),
-        shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+        shadowElevation = if (smile.isNight) 0.dp else 3.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(22.dp))
+            .height(206.dp)
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag("explore_hub_tool_${tool.id}"),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            // Top Icon + Status Pill Row (uniform size & alignment on every card!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                if (tool.id == "share_knowledge") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = smile.blueSoft,
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
-                        modifier = Modifier.size(54.dp),
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = accentColor.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(3.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        if (tool.id == "share_knowledge") {
                             AnimatedCosmeticImage(
                                 source = tool.iconUrl,
                                 contentDescription = "${tool.title} animated idea icon",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(4.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
+                                    .clip(RoundedCornerShape(14.dp)),
+                            )
+                        } else {
+                            ExploreToolRemoteIcon(
+                                url = tool.iconUrl.orEmpty(),
+                                fallbackIcon = tool.fallbackIcon,
+                                contentDescription = "${tool.title} icon",
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
-                } else {
-                    ExploreToolRemoteIcon(
-                        url = tool.iconUrl.orEmpty(),
-                        fallbackIcon = tool.fallbackIcon,
-                        contentDescription = "${tool.title} icon",
-                        modifier = Modifier.size(54.dp),
-                    )
                 }
 
                 if (!tool.badge.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (isPinned) primary.copy(alpha = 0.14f) else smile.mutedPill,
+                        color = accentColor.copy(alpha = 0.12f),
                     ) {
-                        Row(
+                        Text(
+                            text = tool.badge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp,
+                            ),
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            if (isPinned) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PushPin,
-                                    contentDescription = null,
-                                    tint = primary,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                            }
-                            Text(
-                                text = tool.badge,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.sp,
-                                ),
-                                color = if (isPinned) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                        )
                     }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // Middle Title & Subtitle
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
                     text = tool.title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
+                        fontSize = 15.5.sp,
+                        lineHeight = 20.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = tool.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            // Bottom Uniform Action Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Open",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor,
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .then(Modifier.graphicsLayer { rotationZ = 180f }),
+                        )
+                    }
+                }
             }
         }
     }

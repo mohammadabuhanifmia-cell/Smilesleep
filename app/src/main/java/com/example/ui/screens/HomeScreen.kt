@@ -822,7 +822,7 @@ fun HomeScreen(
                                 }
                             }
                             Text(
-                                text = "Smile Offline Assistant & Share Knowledge videos",
+                                text = "Smile Offline Assistant & WisdomHub videos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

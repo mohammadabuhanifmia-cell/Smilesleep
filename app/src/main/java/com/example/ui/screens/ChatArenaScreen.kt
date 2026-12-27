@@ -270,6 +270,7 @@ fun ChatArenaScreen(
     loungeRecentMessages: List<ArenaMessage> = emptyList(),
     onSelectWallpaperId: ((String) -> Unit)? = null,
     onPickCustomGalleryUri: (Uri) -> Unit = {},
+    onOpenWisdomHub: () -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -585,6 +586,99 @@ fun ChatArenaScreen(
                     }
 
                     // Status editor moved cleanly to Settings; status bubble displays only inside profile views.
+
+                    // Illustrated non-clipped WisdomHub Promo Ad Banner
+                    item(key = "wisdom_hub_arena_promo") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.Transparent,
+                            shadowElevation = if (smile.isNight) 0.dp else 3.dp,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(onClick = onOpenWisdomHub)
+                                .testTag("arena_wisdom_hub_promo_banner"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0F2B5B), Color(0xFF1D4ED8), Color(0xFF0284C7)),
+                                        ),
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(3.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            AnimatedCosmeticImage(
+                                                source = com.example.claw.WISDOM_HUB_IDEA_GIF_URL,
+                                                contentDescription = "WisdomHub animated idea badge",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(11.dp)),
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "Have a useful or valuable video?",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Share it in WisdomHub for the whole community!",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = Color.White.copy(alpha = 0.88f),
+                                                lineHeight = 16.sp,
+                                            ),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White,
+                                    ) {
+                                        Text(
+                                            text = "Open",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                            ),
+                                            color = Color(0xFF0F2B5B),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Mandatory First-Time Profile Banner (if missing or loading)
                     if (!profileLoaded) {

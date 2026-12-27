@@ -95,10 +95,17 @@ const val DEFAULT_OPENROUTER_MODEL_ID = "liquid/lfm-3-1.7b:free"
 const val MODELS_DIR_NAME = "models"
 const val EXPLORE_HUB_COVER_IMAGE_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3d5mmKlVzxfFWgkiHjIBqZXU6clO85yCtuAa"
+const val EXPLORE_HUB_DRAWER_ICON_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqFlCgUFl2vBzNOXcpQrLY1xlfosCdEKmt8Vg6"
 const val SMILE_CLAW_ICON_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMPCZZvT40p6d9ErxLCBP8JWK5f1GiwAeRYqT"
-const val SHARE_KNOWLEDGE_IDEA_GIF_URL =
+const val WISDOM_HUB_IDEA_GIF_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqDTOKj1dqRdQWoSINE4JCxMgh8PZrOft5HsF1"
+const val SHARE_KNOWLEDGE_IDEA_GIF_URL = WISDOM_HUB_IDEA_GIF_URL
+const val WISDOM_HUB_BG_TILE_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4Q6Yb7ieEucslIMYBngkedJvZUCrDw8t3hjW"
+const val WISDOM_HUB_LIKE_BURST_GIF_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqE1nRfSzYukHbWZVflhsSUqc4Fv96GQPOt1M5"
 
 val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
     SmileClawModelVariant(

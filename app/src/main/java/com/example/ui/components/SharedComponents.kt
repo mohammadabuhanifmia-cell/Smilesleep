@@ -1252,39 +1252,6 @@ fun SmilesleepBottomBar(
                     ),
                 )
             }
-            if (showPinnedSmileClaw) {
-                NavigationBarItem(
-                    selected = isSmileClawSelected,
-                    onClick = onOpenSmileClaw,
-                    modifier = Modifier.testTag("nav_tab_pinned_smile_claw"),
-                    icon = {
-                        Icon(
-                            imageVector = if (isSmileClawSelected) Icons.Rounded.Psychology else Icons.Outlined.Psychology,
-                            contentDescription = "Smile Offline Assistant",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = "Offline AI",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (isSmileClawSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        unselectedIconColor = smile.navInactive,
-                        unselectedTextColor = smile.navInactive,
-                        indicatorColor = smile.blueSoft,
-                    ),
-                )
-            }
         }
     }
 }
@@ -1368,27 +1335,6 @@ fun SmilesleepNavRail(
                     }
                 },
                 label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    unselectedIconColor = smile.navInactive,
-                    unselectedTextColor = smile.navInactive,
-                    indicatorColor = smile.blueSoft,
-                ),
-            )
-        }
-        if (showPinnedSmileClaw) {
-            NavigationRailItem(
-                selected = isSmileClawSelected,
-                onClick = onOpenSmileClaw,
-                modifier = Modifier.testTag("nav_rail_pinned_smile_claw"),
-                icon = {
-                    Icon(
-                        imageVector = if (isSmileClawSelected) Icons.Rounded.Psychology else Icons.Outlined.Psychology,
-                        contentDescription = "Smile Offline Assistant",
-                    )
-                },
-                label = { Text("Offline AI", style = MaterialTheme.typography.labelSmall) },
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     selectedTextColor = MaterialTheme.colorScheme.primary,

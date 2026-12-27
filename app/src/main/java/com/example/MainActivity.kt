@@ -1225,6 +1225,9 @@ private fun SmilesleepMainApp(
                                     currentTab = AppDestination.SETTINGS
                                     vm.openAppUpdateModal()
                                 },
+                                onOpenWisdomHub = {
+                                    showShareKnowledge = true
+                                },
                             )
 
                             AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
@@ -1674,6 +1677,10 @@ private fun SmilesleepMainApp(
                     myProfile = arenaProfile,
                     isAdmin = isAdminUser,
                     arenaDirectory = arenaDirectory,
+                    followingUids = followingUids,
+                    followCountsByUid = followCountsByUid,
+                    onLoadFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
+                    onToggleFollow = { targetUid, targetName -> vm.toggleFollowAuthor(targetUid, targetName) },
                     onSignInClick = onSignInClick,
                     onBack = { showShareKnowledge = false },
                 )

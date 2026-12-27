@@ -574,44 +574,11 @@ private fun SmileClawFavoriteDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = smile.mutedPill.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, smile.divider),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onTogglePinned(!isPinned) }
-                        .testTag("favorite_dialog_pin_nav_row"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                            contentDescription = null,
-                            tint = if (isPinned) Color(0xFFF59E0B) else primary,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pin to App Navigation",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Text(
-                                text = "Show Smile Offline Assistant directly in your bottom navigation bar",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = isPinned,
-                            onCheckedChange = onTogglePinned,
-                            modifier = Modifier.testTag("favorite_dialog_pin_nav_switch"),
-                        )
-                    }
-                }
+                Text(
+                    text = "Add Smile Offline Assistant directly to your phone home screen for one-tap access.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),

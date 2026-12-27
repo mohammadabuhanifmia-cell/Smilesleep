@@ -1225,7 +1225,7 @@ service cloud.firestore {
           'authorUid', 'authorName', 'authorHandle', 'authorAvatarBase64',
           'authorIsPro', 'authorProRingStyle', 'authorProAnimStyle',
           'authorAvatarDecorationUrl', 'authorNameplateUrl',
-          'viewCount', 'lovedByUids', 'createdAt', 'updatedAt'
+          'viewCount', 'viewedByUids', 'lovedByUids', 'createdAt', 'updatedAt'
         ])
         && d.videoId is string && d.videoId.matches('^[A-Za-z0-9_\\-]{11}$')
         && isHttpsUrl(d.youtubeUrl)
@@ -1243,6 +1243,7 @@ service cloud.firestore {
         && (!('authorAvatarDecorationUrl' in d) || isHttpsUrl(d.authorAvatarDecorationUrl))
         && (!('authorNameplateUrl' in d) || isHttpsUrl(d.authorNameplateUrl))
         && d.viewCount is number && d.viewCount >= 0 && d.viewCount <= 100000000
+        && (!('viewedByUids' in d) || (d.viewedByUids is list && d.viewedByUids.size() <= 10000))
         && d.lovedByUids is list && d.lovedByUids.size() <= 5000
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -1255,6 +1256,7 @@ service cloud.firestore {
         && isValidSharedKnowledge(incoming())
         && incoming().authorUid == request.auth.uid
         && incoming().viewCount == 0
+        && (!('viewedByUids' in incoming()) || incoming().viewedByUids.size() == 0)
         && incoming().lovedByUids.size() == 0
         && incoming().createdAt <= request.time
         && incoming().updatedAt <= request.time;
@@ -1270,7 +1272,11 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'valuableNote', 'category', 'updatedAt'])
           ) || (
             isSignedIn()
-            && incoming().diff(existing()).affectedKeys().hasOnly(['viewCount'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewedByUids', 'viewCount'])
+            && 'viewedByUids' in incoming()
+            && !(request.auth.uid in existing().get('viewedByUids', []))
+            && request.auth.uid in incoming().viewedByUids
+            && incoming().viewedByUids.size() == existing().get('viewedByUids', []).size() + 1
             && incoming().viewCount == existing().viewCount + 1
           ) || (
             isSignedIn()

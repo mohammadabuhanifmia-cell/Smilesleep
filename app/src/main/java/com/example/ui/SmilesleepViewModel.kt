@@ -5187,29 +5187,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setAmbientAtmosphereMusicEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repo.setAmbientAtmosphereMusicEnabled(enabled)
-            if (!enabled) {
-                stopAtmosphereMusic()
-            } else {
-                evaluateAtmosphereMusic()
-            }
+            repo.setAmbientAtmosphereMusicEnabled(false)
+            stopAtmosphereMusic()
         }
     }
 
-    private fun desiredAtmosphereMusicUrl(): String? {
-        if (!isAppInForeground) return null
-        if (!preferences.value.ambientAtmosphereMusicEnabled) return null
-        val snap = playback.value
-        if (snap.isPlaying || snap.isAmbientPlaying) return null
-        if (_prayerPreviewReciterId.value != null || previewPlayer != null) return null
-        if (!checkCurrentOnlineState()) return null
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return when {
-            hour in 4..10 -> URL_ATMOSPHERE_MORNING_MUSIC
-            hour in 20..23 || hour in 0..3 -> URL_ATMOSPHERE_NIGHT_MUSIC
-            else -> null
-        }
-    }
+    private fun desiredAtmosphereMusicUrl(): String? = null
 
     private fun stopAtmosphereMusic() {
         atmospherePreparing = false

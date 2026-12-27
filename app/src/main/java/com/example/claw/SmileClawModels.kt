@@ -110,6 +110,8 @@ const val SMART_CONTROLS_ICON_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMfhSMn40p6d9ErxLCBP8JWK5f1GiwAeRYqT4"
 const val DOUBLE_TAP_PREVIEW_VIDEO_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqVuKlf5JNqlxwHnS7YPMJ4Fp9U521v3fOgr6t"
+const val FOCUS_MODE_PREVIEW_VIDEO_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqNXCoZTAr4FwgSu2jPvp5IXYLyRmxBEH0KZ6U"
 
 val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
     SmileClawModelVariant(

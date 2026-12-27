@@ -121,6 +121,7 @@ fun SmartControlsScreen(
 
     val aiService = remember { GroqAiAgentService() }
     val doubleTapConfig by SmartScreenOffPrefs.config.collectAsStateWithLifecycle()
+    val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val serviceRunning by SmartScreenOffAccessibilityService.serviceRunning.collectAsStateWithLifecycle()
     var systemEnabled by remember {
         mutableStateOf(SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context))
@@ -128,9 +129,11 @@ fun SmartControlsScreen(
 
     DisposableEffect(context, lifecycleOwner) {
         SmartScreenOffPrefs.load(context)
+        FocusModePrefs.load(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                FocusModePrefs.load(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -147,6 +150,7 @@ fun SmartControlsScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showRecommendSheet by remember { mutableStateOf(false) }
     var showDoubleTapSheet by remember { mutableStateOf(false) }
+    var showFocusModeSheet by remember { mutableStateOf(false) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -164,13 +168,15 @@ fun SmartControlsScreen(
     }
 
     fun launchControl(item: SmartControlItem) {
-        if (item.isBuiltInSheet && item.id == "double_tap_screen_off") {
-            showDoubleTapSheet = true
-        } else if (item.settingsIntentAction != null) {
-            runCatching {
-                context.startActivity(buildSafeSettingsIntent(item.settingsIntentAction))
-            }.onFailure {
-                Toast.makeText(context, "Could not open ${item.title} on this device.", Toast.LENGTH_SHORT).show()
+        when (item.id) {
+            "double_tap_screen_off" -> showDoubleTapSheet = true
+            "focus_mode" -> showFocusModeSheet = true
+            else -> if (item.settingsIntentAction != null) {
+                runCatching {
+                    context.startActivity(buildSafeSettingsIntent(item.settingsIntentAction))
+                }.onFailure {
+                    Toast.makeText(context, "Could not open ${item.title} on this device.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -558,14 +564,14 @@ fun SmartControlsScreen(
                     }
                 } else {
                     items(filteredControls, key = { it.id }) { item ->
-                        val statusBadge: Pair<String, Boolean>? = if (item.id == "double_tap_screen_off") {
-                            when {
-                                (systemEnabled || serviceRunning) && doubleTapConfig.enabled -> "Active" to true
+                        val statusBadge: Pair<String, Boolean>? = when (item.id) {
+                            "double_tap_screen_off" -> when {
+                                (systemEnabled || serviceRunning) && (doubleTapConfig.enabled || doubleTapConfig.doubleTapTurnOnEnabled) -> "Active" to true
                                 systemEnabled || serviceRunning -> "Off" to false
                                 else -> "Setup" to false
                             }
-                        } else {
-                            null
+                            "focus_mode" -> if (focusConfig.isEffectivelyActive()) "Active" to true else "Off" to false
+                            else -> null
                         }
 
                         Row(
@@ -666,6 +672,16 @@ fun SmartControlsScreen(
         DoubleTapScreenOffSheet(
             onDismiss = {
                 showDoubleTapSheet = false
+                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+            },
+        )
+    }
+
+    if (showFocusModeSheet) {
+        FocusModeSheet(
+            onDismiss = {
+                showFocusModeSheet = false
+                FocusModePrefs.load(context)
                 systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
             },
         )

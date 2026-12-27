@@ -129,7 +129,7 @@ data class UserPreferences(
     val surveyVisitedPages: Set<String> = emptySet(),
     val surveyCompleted: Boolean = false,
     val surveyDismissed: Boolean = false,
-    val ambientAtmosphereMusicEnabled: Boolean = true,
+    val ambientAtmosphereMusicEnabled: Boolean = false,
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -531,7 +531,7 @@ class PreferencesStore(private val context: Context) {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.surveyDismissedKey(scope)] ?: false
             },
-            ambientAtmosphereMusicEnabled = prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] ?: true,
+            ambientAtmosphereMusicEnabled = prefs[Keys.AMBIENT_ATMOSPHERE_MUSIC_ENABLED] ?: false,
         )
     }
 

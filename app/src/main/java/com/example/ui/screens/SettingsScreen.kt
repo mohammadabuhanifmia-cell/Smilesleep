@@ -1211,27 +1211,6 @@ fun SettingsScreen(
                             }
                             Switch(checked = preferences.pauseOnCall, onCheckedChange = onSetPauseOnCall)
                         }
-                        HorizontalDivider(color = smile.divider, modifier = Modifier.padding(vertical = 8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Morning & Night Ambient Music", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "Soft background melody in early morning (4–11 AM) and night (8 PM–4 AM) while idle",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = preferences.ambientAtmosphereMusicEnabled,
-                                onCheckedChange = onSetAmbientAtmosphereMusicEnabled,
-                                modifier = Modifier.testTag("settings_ambient_atmosphere_switch"),
-                            )
-                        }
                     }
                     }
                 }

@@ -3,12 +3,9 @@ package com.example.smartcontrols
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,15 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -45,7 +40,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,14 +68,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import com.example.claw.DOUBLE_TAP_PREVIEW_VIDEO_URL
 import com.example.ui.theme.SmileTheme
 
@@ -123,7 +113,8 @@ fun DoubleTapScreenOffSheet(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val isFullyActive = (systemEnabled || serviceRunning) && config.enabled
+    val isOffActive = (systemEnabled || serviceRunning) && config.enabled
+    val isTurnOnActive = (systemEnabled || serviceRunning) && config.doubleTapTurnOnEnabled
     val supportsGlobalLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     Surface(
@@ -150,16 +141,16 @@ fun DoubleTapScreenOffSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close Double-Tap Screen Off",
+                        contentDescription = "Close Double-Tap Screen Off & Turn On",
                         tint = inkPrimary,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Double-Tap Screen Off",
+                        text = "Double-Tap Screen Off & Turn On",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                         ),
                         color = inkPrimary,
                         maxLines = 1,
@@ -167,12 +158,14 @@ fun DoubleTapScreenOffSheet(
                     )
                     Text(
                         text = when {
-                            isFullyActive -> "Active • Ready to lock"
-                            systemEnabled || serviceRunning -> "Permission granted • Switch is off"
+                            isOffActive && isTurnOnActive -> "Screen Off & Turn On active"
+                            isOffActive -> "Screen Off active • Turn On is off"
+                            isTurnOnActive -> "Turn On wake active • Screen Off is off"
+                            systemEnabled || serviceRunning -> "Permission granted • Switches are off"
                             else -> "Setup required"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isFullyActive) Color(0xFF0F7B3F) else inkSecondary,
+                        color = if (isOffActive || isTurnOnActive) Color(0xFF0F7B3F) else inkSecondary,
                     )
                 }
             }
@@ -186,16 +179,17 @@ fun DoubleTapScreenOffSheet(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Hero preview row: Looping video player + clear description beside it
+                // Hero preview: Portrait FIT video (zero cutting!) + concise description beside it
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LoopingPreviewVideoPlayer(
+                    PortraitFitLoopingVideoPlayer(
                         videoUrl = DOUBLE_TAP_PREVIEW_VIDEO_URL,
+                        playPauseTestTag = "double_tap_video_play_pause",
                         modifier = Modifier
-                            .width(136.dp)
+                            .width(138.dp)
                             .aspectRatio(9f / 16f)
                             .clip(RoundedCornerShape(16.dp))
                             .testTag("double_tap_preview_video"),
@@ -220,14 +214,14 @@ fun DoubleTapScreenOffSheet(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = "Smart Lock Zone",
+                                    text = "Off & Turn On",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = inkPrimary,
                                 )
                             }
                         }
                         Text(
-                            text = "Lock & turn off your screen with a quick double-tap",
+                            text = "Double-tap to turn your screen off or wake it back on",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 lineHeight = 20.sp,
@@ -235,16 +229,13 @@ fun DoubleTapScreenOffSheet(
                             color = inkPrimary,
                         )
                         Text(
-                            text = "This feature locks and turns off your phone when you double-tap your chosen quick-lock zone. While watching videos (like YouTube), it smartly pauses so double-tapping to like a video never turns off your screen.",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                lineHeight = 18.sp,
-                            ),
+                            text = "Turn off your screen by double-tapping your quick-lock zone (it automatically pauses during videos like YouTube). When the screen is off, wake it back on with the Double-Tap / Knock Wake sensor or your phone's built-in Double-Tap to Wake.",
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                             color = inkSecondary,
                         )
                     }
                 }
 
-                // Android version warning if below Android 9
                 if (!supportsGlobalLock) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -303,7 +294,7 @@ fun DoubleTapScreenOffSheet(
                                 )
                                 Text(
                                     text = if (systemEnabled || serviceRunning) {
-                                        "Ready to lock your screen when the quick-lock zone is enabled below."
+                                        "Ready to power off your screen and listen for wake taps when switched on below."
                                     } else {
                                         "Required by Android to turn off your screen safely while keeping fingerprint unlock working."
                                     },
@@ -374,18 +365,23 @@ fun DoubleTapScreenOffSheet(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = "Test",
-                                        color = inkPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Text("Test Off", color = inkPrimary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                     }
                 }
 
-                // Main Toggle
+                // SECTION: Turn Off
+                Text(
+                    text = "TURN SCREEN OFF",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                    ),
+                    color = inkSecondary,
+                )
+
                 SettingSwitchRow(
                     title = "Enable Double-Tap Screen Off",
                     subtitle = "Shows a subtle quick-lock zone you can double-tap anytime to sleep your screen",
@@ -400,9 +396,7 @@ fun DoubleTapScreenOffSheet(
                         }
                     },
                 )
-                HorizontalDivider(color = dividerColor)
 
-                // Smart Video Protection Toggle
                 SettingSwitchRow(
                     title = "Smart Video Protection",
                     subtitle = "Automatically pauses screen-off in YouTube, Netflix, TikTok, Reels, VLC & gallery players so liking a video never locks your phone",
@@ -415,6 +409,106 @@ fun DoubleTapScreenOffSheet(
                         SmartScreenOffPrefs.update(context) { it.copy(smartVideoProtection = checked) }
                     },
                 )
+
+                HorizontalDivider(color = dividerColor)
+
+                // SECTION: Turn On
+                Text(
+                    text = "TURN SCREEN ON",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                    ),
+                    color = inkSecondary,
+                )
+
+                SettingSwitchRow(
+                    title = "Enable Double-Tap / Knock Wake (Turn On)",
+                    subtitle = "When your screen is off, double-tap/knock firmly on the glass to wake your screen using the accelerometer wake sensor",
+                    checked = config.doubleTapTurnOnEnabled,
+                    leadingIcon = Icons.Rounded.PowerSettingsNew,
+                    inkPrimary = inkPrimary,
+                    inkSecondary = inkSecondary,
+                    testTag = "double_tap_turn_on_switch",
+                    onCheckedChange = { checked ->
+                        SmartScreenOffPrefs.update(context) { it.copy(doubleTapTurnOnEnabled = checked) }
+                        if (checked && !(systemEnabled || serviceRunning)) {
+                            showDisclosureDialog = true
+                        }
+                    },
+                )
+
+                if (config.doubleTapTurnOnEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Wake Tap Sensitivity",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = inkPrimary,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(1 to "Gentle", 2 to "Balanced", 3 to "Firm").forEach { (level, label) ->
+                                val selected = config.wakeSensitivity == level
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) accentDark else surfaceSubtle,
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            SmartScreenOffPrefs.update(context) { it.copy(wakeSensitivity = level) }
+                                        }
+                                        .testTag("wake_sensitivity_$level"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (selected) accentOnDark else inkPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = surfaceSubtle,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Note: On Android, some phones turn off touch sensing completely when locked. Double-tap / knock wake uses motion sensing when available; you can also enable your phone's hardware Double-Tap to Wake in Display settings.",
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                    color = inkSecondary,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                                        }.onFailure {
+                                            Toast.makeText(context, "Could not open Display settings.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("open_hardware_wake_settings_button"),
+                                ) {
+                                    Text(
+                                        text = "Open System Wake Settings",
+                                        color = inkPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = dividerColor)
 
                 // Zone Position selector
@@ -461,7 +555,6 @@ fun DoubleTapScreenOffSheet(
                         }
                     }
                 }
-                HorizontalDivider(color = dividerColor)
 
                 // Zone Size slider
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -578,10 +671,10 @@ fun DoubleTapScreenOffSheet(
             },
             text = {
                 Text(
-                    text = "Smilesleep uses the Android AccessibilityService API strictly for two purposes:\n\n" +
+                    text = "Smilesleep uses the Android AccessibilityService API strictly for these Smart Controls features:\n\n" +
                         "1. To lock and turn off your screen when you double-tap your optional quick-lock zone.\n" +
-                        "2. To check the current app name on-device so locking automatically pauses while watching videos (such as YouTube).\n\n" +
-                        "This feature never reads screen content, keystrokes, or personal data, and never sends any information off your device.",
+                        "2. To check the current app name on-device so screen-off pauses during videos (such as YouTube) and Focus Mode can show a warning overlay when opening a blocked app.\n\n" +
+                        "This service never reads screen text, messages, keystrokes, or personal data, and never sends any information off your device.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                     color = inkSecondary,
                 )
@@ -667,136 +760,5 @@ private fun SettingSwitchRow(
             ),
             modifier = Modifier.testTag(testTag),
         )
-    }
-}
-
-@Composable
-private fun LoopingPreviewVideoPlayer(
-    videoUrl: String,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var hasError by remember { mutableStateOf(false) }
-
-    val exoPlayer = remember(videoUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(videoUrl))
-            repeatMode = Player.REPEAT_MODE_ALL
-            volume = 0f
-            playWhenReady = true
-            prepare()
-        }
-    }
-
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) hasError = false
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                isBuffering = false
-                hasError = true
-            }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .background(Color.Black)
-            .clickable {
-                if (hasError) {
-                    hasError = false
-                    isBuffering = true
-                    exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
-                } else if (exoPlayer.isPlaying) {
-                    exoPlayer.pause()
-                } else {
-                    exoPlayer.play()
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                SurfaceView(ctx).apply {
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) {
-                            exoPlayer.setVideoSurfaceHolder(holder)
-                        }
-
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                            exoPlayer.setVideoSurfaceHolder(holder)
-                        }
-
-                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                            exoPlayer.clearVideoSurfaceHolder(holder)
-                        }
-                    })
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (isBuffering && !hasError) {
-            CircularProgressIndicator(
-                color = Color.White,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(24.dp),
-            )
-        } else if (hasError) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Retry video preview",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp),
-                )
-                Text(
-                    text = "Tap to retry",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
-            }
-        }
-
-        // Play / Pause corner control button
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.6f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(8.dp)
-                .size(36.dp)
-                .clickable {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                }
-                .testTag("double_tap_video_play_pause"),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause preview video" else "Play preview video",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
     }
 }

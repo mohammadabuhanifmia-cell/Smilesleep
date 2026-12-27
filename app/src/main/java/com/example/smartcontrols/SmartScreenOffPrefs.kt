@@ -20,6 +20,8 @@ enum class TapZonePosition(val id: String, val label: String, val description: S
 
 data class DoubleTapScreenOffConfig(
     val enabled: Boolean = false,
+    val doubleTapTurnOnEnabled: Boolean = false,
+    val wakeSensitivity: Int = 2, // 1=Gentle, 2=Balanced, 3=Firm
     val smartVideoProtection: Boolean = true,
     val zonePosition: TapZonePosition = TapZonePosition.TOP_STRIP,
     val zoneSizeDp: Int = 56,
@@ -31,6 +33,8 @@ data class DoubleTapScreenOffConfig(
 object SmartScreenOffPrefs {
     private const val PREFS_NAME = "smart_controls_prefs"
     private const val KEY_ENABLED = "double_tap_enabled"
+    private const val KEY_TURN_ON_ENABLED = "double_tap_turn_on_enabled"
+    private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
     private const val KEY_VIDEO_PROTECTION = "smart_video_protection"
     private const val KEY_ZONE_POSITION = "zone_position"
     private const val KEY_ZONE_SIZE_DP = "zone_size_dp"
@@ -51,6 +55,8 @@ object SmartScreenOffPrefs {
         val p = prefs(context)
         val cfg = DoubleTapScreenOffConfig(
             enabled = p.getBoolean(KEY_ENABLED, false),
+            doubleTapTurnOnEnabled = p.getBoolean(KEY_TURN_ON_ENABLED, false),
+            wakeSensitivity = p.getInt(KEY_WAKE_SENSITIVITY, 2).coerceIn(1, 3),
             smartVideoProtection = p.getBoolean(KEY_VIDEO_PROTECTION, true),
             zonePosition = TapZonePosition.fromId(p.getString(KEY_ZONE_POSITION, TapZonePosition.TOP_STRIP.id)),
             zoneSizeDp = p.getInt(KEY_ZONE_SIZE_DP, 56).coerceIn(36, 96),
@@ -71,6 +77,8 @@ object SmartScreenOffPrefs {
         val next = transform(current)
         prefs(context).edit()
             .putBoolean(KEY_ENABLED, next.enabled)
+            .putBoolean(KEY_TURN_ON_ENABLED, next.doubleTapTurnOnEnabled)
+            .putInt(KEY_WAKE_SENSITIVITY, next.wakeSensitivity.coerceIn(1, 3))
             .putBoolean(KEY_VIDEO_PROTECTION, next.smartVideoProtection)
             .putString(KEY_ZONE_POSITION, next.zonePosition.id)
             .putInt(KEY_ZONE_SIZE_DP, next.zoneSizeDp.coerceIn(36, 96))

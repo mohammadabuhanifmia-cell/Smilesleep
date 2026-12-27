@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Settings
@@ -198,6 +199,20 @@ fun SleepModeScreen(
     val savedTemplates = remember(preferences.sleepTemplatesJson) {
         SleepTemplateCodec.parse(preferences.sleepTemplatesJson)
     }
+    var selectedTemplateId by remember { mutableStateOf<String?>(null) }
+    var pendingSelectTemplateName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(savedTemplates, pendingSelectTemplateName) {
+        val pendingName = pendingSelectTemplateName
+        if (!pendingName.isNullOrBlank()) {
+            val match = savedTemplates.lastOrNull { it.name == pendingName }
+            if (match != null) {
+                selectedTemplateId = match.id
+                pendingSelectTemplateName = null
+            }
+        } else if (selectedTemplateId != null && savedTemplates.none { it.id == selectedTemplateId }) {
+            selectedTemplateId = null
+        }
+    }
     val completedTaskIds = remember { mutableStateMapOf<String, Boolean>() }
 
     var showAlarmEditor by remember { mutableStateOf(false) }
@@ -324,80 +339,196 @@ fun SleepModeScreen(
                     )
                 }
 
-                // Saved Reusable Sleep Templates Strip
+                // Saved Reusable Sleep Templates — Clean vertical selectable list
                 if (savedTemplates.isNotEmpty()) {
-                    item(key = "saved_templates_strip") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Saved Templates (${savedTemplates.size})",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = inkPrimary,
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(savedTemplates, key = { it.id }) { tpl ->
+                    item(key = "saved_templates_section") {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (isNight) Color(0xCC0F172A) else Color.White.copy(alpha = 0.95f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isNight) Color.White.copy(alpha = 0.14f) else Color(0xFFE2E8F0),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Saved Settings",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = inkPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = if (isNight) Color(0xCC111C34) else Color.White.copy(alpha = 0.94f),
-                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-                                        modifier = Modifier
-                                            .widthIn(min = 190.dp, max = 240.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .clickable {
-                                                sleepType = tpl.sleepType
-                                                targetMinutes = tpl.targetMinutes
-                                                if (tpl.alarmId > 0L) {
-                                                    activeAlarmId = tpl.alarmId
-                                                }
-                                                activeAlarmTimeLabel = tpl.alarmLabel.ifBlank { null }
-                                                wakeNote = tpl.wakeNote
-                                                validationMessage = null
-                                            }
-                                            .testTag("sleep_template_card_${tpl.id}"),
+                                        shape = RoundedCornerShape(50),
+                                        color = accent.copy(alpha = if (isNight) 0.22f else 0.12f),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                        Text(
+                                            text = "${savedTemplates.size} saved",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = accent,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Select a preset below to load its sleep type, duration, alarm, and morning note.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = inkMuted,
+                                )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    savedTemplates.forEach { tpl ->
+                                        val isSelected = selectedTemplateId == tpl.id
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = when {
+                                                isSelected -> accent.copy(alpha = if (isNight) 0.18f else 0.08f)
+                                                isNight -> Color.White.copy(alpha = 0.05f)
+                                                else -> Color(0xFFF8FAFC)
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isSelected) 1.5.dp else 1.dp,
+                                                color = when {
+                                                    isSelected -> accent
+                                                    isNight -> Color.White.copy(alpha = 0.12f)
+                                                    else -> Color(0xFFE2E8F0)
+                                                },
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable {
+                                                    selectedTemplateId = tpl.id
+                                                    sleepType = tpl.sleepType
+                                                    targetMinutes = tpl.targetMinutes
+                                                    if (tpl.alarmId > 0L) {
+                                                        activeAlarmId = tpl.alarmId
+                                                    }
+                                                    activeAlarmTimeLabel = tpl.alarmLabel.ifBlank { null }
+                                                    wakeNote = tpl.wakeNote
+                                                    validationMessage = "Loaded \"${tpl.name}\""
+                                                }
+                                                .testTag("sleep_template_card_${tpl.id}"),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
-                                                Text(
-                                                    text = tpl.name,
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = inkPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                Icon(
+                                                    imageVector = if (isSelected) {
+                                                        Icons.Rounded.CheckCircle
+                                                    } else {
+                                                        Icons.Rounded.RadioButtonUnchecked
+                                                    },
+                                                    contentDescription = if (isSelected) "Selected" else "Select template ${tpl.name}",
+                                                    tint = if (isSelected) accent else inkMuted,
+                                                    modifier = Modifier
+                                                        .padding(top = 2.dp)
+                                                        .size(22.dp),
                                                 )
-                                                Text(
-                                                    text = "${if (tpl.sleepType == "NAP") "Nap" else "Main"} • ${FormatUtils.formatMinutesReadable(tpl.targetMinutes)}${if (tpl.alarmLabel.isNotBlank()) " • ${tpl.alarmLabel}" else ""}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = accent,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (tpl.description.isNotBlank()) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
                                                     Text(
-                                                        text = tpl.description,
-                                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                                        color = inkMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
+                                                        text = tpl.name,
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        color = inkPrimary,
+                                                    )
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        val pills = buildList {
+                                                            add(if (tpl.sleepType == "NAP") "Nap" else "Main Sleep")
+                                                            add(FormatUtils.formatMinutesReadable(tpl.targetMinutes))
+                                                            if (tpl.alarmLabel.isNotBlank()) add("Alarm ${tpl.alarmLabel}")
+                                                        }
+                                                        pills.forEach { pill ->
+                                                            Surface(
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                color = if (isNight) Color.White.copy(alpha = 0.09f) else Color(0xFFEFF6FF),
+                                                            ) {
+                                                                Text(
+                                                                    text = pill,
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    ),
+                                                                    color = if (isNight) Color(0xFF93C5FD) else accent,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    if (tpl.description.isNotBlank()) {
+                                                        Text(
+                                                            text = tpl.description,
+                                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                                            color = inkMuted,
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (selectedTemplateId == tpl.id) selectedTemplateId = null
+                                                        onDeleteTemplate(tpl.id)
+                                                    },
+                                                    modifier = Modifier.testTag("delete_sleep_template_${tpl.id}"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = "Delete template ${tpl.name}",
+                                                        tint = inkMuted,
+                                                        modifier = Modifier.size(19.dp),
                                                     )
                                                 }
                                             }
-                                            IconButton(
-                                                onClick = { onDeleteTemplate(tpl.id) },
-                                                modifier = Modifier.testTag("delete_sleep_template_${tpl.id}"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Delete template ${tpl.name}",
-                                                    tint = inkMuted,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
                                         }
+                                    }
+                                }
+
+                                if (selectedTemplateId != null && canStartSleep) {
+                                    val selName = savedTemplates.firstOrNull { it.id == selectedTemplateId }?.name.orEmpty()
+                                    Button(
+                                        onClick = {
+                                            validationMessage = null
+                                            transitionStage = 1
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = accent,
+                                            contentColor = chipSelectedFg,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("sleep_use_selected_template_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bedtime,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (selName.isNotBlank()) "Use Selected & Start Sleep" else "Start Sleep",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -1169,8 +1300,10 @@ fun SleepModeScreen(
                 Button(
                     onClick = {
                         if (templateNameDraft.trim().isNotEmpty()) {
+                            val savedName = templateNameDraft.trim()
+                            pendingSelectTemplateName = savedName
                             onSaveTemplate(
-                                templateNameDraft.trim(),
+                                savedName,
                                 templateDescDraft.trim(),
                                 sleepType,
                                 targetMinutes,
@@ -1178,6 +1311,7 @@ fun SleepModeScreen(
                                 activeAlarmTimeLabel.orEmpty(),
                                 wakeNote.trim(),
                             )
+                            validationMessage = "Saved \"$savedName\" to Saved Settings"
                             showSaveTemplateDialog = false
                         }
                     },

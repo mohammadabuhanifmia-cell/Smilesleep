@@ -410,46 +410,6 @@ fun HomeScreen(
                     onServerHomeClick = { showServerInfoSheet = true },
                     homeServerCode = activeHomeCode,
                     homeServerMemberCount = countryMemberCounts[activeHomeCode] ?: 0,
-                    trailingAccessory = {
-                        val audioEnabled = preferences.ambientAtmosphereMusicEnabled
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (audioEnabled) smile.blueSoft else smile.mutedPill,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (audioEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else smile.divider,
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onToggleAmbientAtmosphereMusic(!audioEnabled) }
-                                .testTag("home_ambient_music_toggle"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (audioEnabled) Icons.Rounded.MusicNote else Icons.Rounded.MusicOff,
-                                    contentDescription = if (audioEnabled) {
-                                        "Mute morning and night ambient music"
-                                    } else {
-                                        "Enable morning and night ambient music"
-                                    },
-                                    tint = if (audioEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (audioEnabled) "Calm Audio" else "Muted",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (audioEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    },
                 )
             }
 
@@ -787,7 +747,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CachedLogoImage(
-                            url = com.example.claw.SMILE_CLAW_ICON_URL,
+                            url = com.example.claw.EXPLORE_HUB_DRAWER_ICON_URL,
                             contentDescription = "Explore Hub",
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.size(46.dp),
@@ -821,7 +781,7 @@ fun HomeScreen(
                                 }
                             }
                             Text(
-                                text = "Smile Offline Assistant & WisdomHub videos",
+                                text = "Offline Assistant, WisdomHub & Smart Controls",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

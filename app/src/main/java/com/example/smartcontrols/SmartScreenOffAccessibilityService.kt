@@ -2,15 +2,23 @@ package com.example.smartcontrols
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
@@ -26,44 +34,197 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import kotlin.math.sqrt
 
-class SmartScreenOffAccessibilityService : AccessibilityService() {
+class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventListener {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var lastTapElapsedMs: Long = 0L
     private var activeForegroundPackage: String = ""
+    private var lastBlockLaunchElapsedMs: Long = 0L
+    private var lastBlockedPackage: String = ""
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var screenReceiverRegistered: Boolean = false
+    private var sensorRegistered: Boolean = false
+    private var lastKnockElapsedMs: Long = 0L
+    private var lastWakeElapsedMs: Long = 0L
+    private var lastAccelMagnitude: Float = SensorManager.GRAVITY_EARTH
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> updateWakeSensorRegistration()
+                Intent.ACTION_SCREEN_ON -> unregisterWakeSensor()
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         _serviceRunning.value = true
         windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
+        sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         SmartScreenOffPrefs.load(this)
+        FocusModePrefs.load(this)
+        registerScreenStateReceiver()
         updateOverlay()
+        updateWakeSensorRegistration()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = event.packageName?.toString().orEmpty().lowercase(Locale.US)
+            val rawPkg = event.packageName?.toString().orEmpty()
+            val pkg = rawPkg.lowercase(Locale.US)
             if (pkg.isNotBlank() && pkg != "android" && pkg != "com.android.systemui") {
                 activeForegroundPackage = pkg
+            }
+            if (rawPkg.isNotBlank() && rawPkg != packageName) {
+                val focusCfg = FocusModePrefs.get(this)
+                if (focusCfg.showWarningOverlay && focusCfg.shouldBlockPackage(this, rawPkg)) {
+                    val now = SystemClock.elapsedRealtime()
+                    val isSameRecent = rawPkg == lastBlockedPackage && (now - lastBlockLaunchElapsedMs) < 700L
+                    if (!isSameRecent) {
+                        lastBlockedPackage = rawPkg
+                        lastBlockLaunchElapsedMs = now
+                        val appLabel = runCatching {
+                            val appInfo = packageManager.getApplicationInfo(rawPkg, 0)
+                            packageManager.getApplicationLabel(appInfo).toString()
+                        }.getOrDefault(rawPkg)
+                        val blockIntent = Intent(this, FocusBlockActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            putExtra(FocusBlockActivity.EXTRA_BLOCKED_APP_NAME, appLabel)
+                        }
+                        runCatching { startActivity(blockIntent) }
+                    }
+                }
             }
         }
     }
 
     override fun onInterrupt() {
-        // No-op: service only reacts to explicit double-taps on its own quick-lock overlay.
+        // No-op: service only reacts to explicit double-taps on its own quick-lock overlay and Focus Mode rules.
     }
 
     override fun onDestroy() {
+        unregisterWakeSensor()
+        unregisterScreenStateReceiver()
         removeOverlay()
         if (instance === this) {
             instance = null
         }
         _serviceRunning.value = false
         super.onDestroy()
+    }
+
+    private fun registerScreenStateReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(screenStateReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenStateReceiver) }
+        screenReceiverRegistered = false
+    }
+
+    private fun updateWakeSensorRegistration() {
+        val cfg = SmartScreenOffPrefs.get(this)
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        val isInteractive = pm?.isInteractive ?: true
+        if (cfg.doubleTapTurnOnEnabled && !isInteractive && accelerometer != null) {
+            if (!sensorRegistered) {
+                lastKnockElapsedMs = 0L
+                lastAccelMagnitude = SensorManager.GRAVITY_EARTH
+                sensorRegistered = runCatching {
+                    sensorManager?.registerListener(
+                        this,
+                        accelerometer,
+                        SensorManager.SENSOR_DELAY_GAME,
+                    ) == true
+                }.getOrDefault(false)
+            }
+        } else {
+            unregisterWakeSensor()
+        }
+    }
+
+    private fun unregisterWakeSensor() {
+        if (!sensorRegistered) return
+        runCatching { sensorManager?.unregisterListener(this) }
+        sensorRegistered = false
+        lastKnockElapsedMs = 0L
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        val cfg = SmartScreenOffPrefs.get(this)
+        if (!cfg.doubleTapTurnOnEnabled) {
+            unregisterWakeSensor()
+            return
+        }
+        val x = event.values.getOrNull(0) ?: return
+        val y = event.values.getOrNull(1) ?: return
+        val z = event.values.getOrNull(2) ?: return
+        val mag = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        val delta = kotlin.math.abs(mag - lastAccelMagnitude)
+        lastAccelMagnitude = mag
+
+        // Thresholds mapped to sensitivity: 1=Gentle, 2=Balanced, 3=Firm
+        val knockThreshold = when (cfg.wakeSensitivity) {
+            1 -> 3.0f
+            3 -> 6.8f
+            else -> 4.6f
+        }
+        if (delta < knockThreshold) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWakeElapsedMs < 1_500L) return
+
+        val gap = now - lastKnockElapsedMs
+        if (gap in 110L..650L) {
+            lastKnockElapsedMs = 0L
+            lastWakeElapsedMs = now
+            wakeScreen()
+        } else {
+            lastKnockElapsedMs = now
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+        if (pm.isInteractive) return
+        runCatching {
+            val wl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "smilesleep:double_tap_wake",
+            )
+            wl.acquire(1_800L)
+        }
     }
 
     private fun updateOverlay() {

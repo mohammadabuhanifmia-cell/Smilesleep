@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,6 +296,7 @@ fun ChatArenaScreen(
     var isChatPeerLoading by remember { mutableStateOf(false) }
     var dmToDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var eventRoomToDeleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var dismissWisdomPromo by rememberSaveable { mutableStateOf(false) }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
     LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
@@ -587,40 +589,33 @@ fun ChatArenaScreen(
 
                     // Status editor moved cleanly to Settings; status bubble displays only inside profile views.
 
-                    // Illustrated non-clipped WisdomHub Promo Ad Banner
-                    item(key = "wisdom_hub_arena_promo") {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color.Transparent,
-                            shadowElevation = if (smile.isNight) 0.dp else 3.dp,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable(onClick = onOpenWisdomHub)
-                                .testTag("arena_wisdom_hub_promo_banner"),
-                        ) {
-                            Box(
+                    // Clean official Smilesleep branded WisdomHub promo card (dismissible)
+                    if (!dismissWisdomPromo) {
+                        item(key = "wisdom_hub_arena_promo") {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = smile.cardSurface,
+                                shadowElevation = if (smile.isNight) 0.dp else 1.5.dp,
+                                border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(Color(0xFF0F2B5B), Color(0xFF1D4ED8), Color(0xFF0284C7)),
-                                        ),
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(onClick = onOpenWisdomHub)
+                                    .testTag("arena_wisdom_hub_promo_banner"),
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = Color.White.copy(alpha = 0.18f),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                        modifier = Modifier.size(48.dp),
+                                        color = smile.blueSoft,
+                                        border = BorderStroke(1.dp, primary.copy(alpha = 0.18f)),
+                                        modifier = Modifier.size(46.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -630,7 +625,7 @@ fun ChatArenaScreen(
                                         ) {
                                             AnimatedCosmeticImage(
                                                 source = com.example.claw.WISDOM_HUB_IDEA_GIF_URL,
-                                                contentDescription = "WisdomHub animated idea badge",
+                                                contentDescription = "WisdomHub badge",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -644,9 +639,9 @@ fun ChatArenaScreen(
                                     ) {
                                         Text(
                                             text = "Have a useful or valuable video?",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -654,7 +649,7 @@ fun ChatArenaScreen(
                                         Text(
                                             text = "Share it in WisdomHub for the whole community!",
                                             style = MaterialTheme.typography.bodySmall.copy(
-                                                color = Color.White.copy(alpha = 0.88f),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 lineHeight = 16.sp,
                                             ),
                                             maxLines = 2,
@@ -663,16 +658,28 @@ fun ChatArenaScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = Color.White,
+                                        color = smile.blueSoft,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)),
                                     ) {
                                         Text(
                                             text = "Open",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
+                                                fontWeight = FontWeight.Bold,
                                             ),
-                                            color = Color(0xFF0F2B5B),
+                                            color = primary,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                             maxLines = 1,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { dismissWisdomPromo = true },
+                                        modifier = Modifier.testTag("arena_wisdom_hub_promo_dismiss"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss WisdomHub banner",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }

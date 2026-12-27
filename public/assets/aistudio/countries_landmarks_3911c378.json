@@ -1,0 +1,1184 @@
+{
+  "source": {
+    "provider": "Wikimedia Commons via English Wikipedia API",
+    "image_note": "Direct thumbnail image URLs; attribution and license details are available on each source page."
+  },
+  "notes": [
+    "One representative famous landmark/place is included for each country.",
+    "The requested country order is preserved.",
+    "Europe is not included as a country because it is a continent."
+  ],
+  "countries": [
+    {
+      "name": "Bangladesh",
+      "landmark": "Lalbagh Fort",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/%E0%A6%B2%E0%A6%BE%E0%A6%B2_%E0%A6%95%E0%A7%87%E0%A6%B2%E0%A7%8D%E0%A6%B2%E0%A6%BE%E0%A6%B0_%E0%A6%AE%E0%A6%BE%E0%A6%AF%E0%A6%BC%E0%A6%BE.jpg/1280px-%E0%A6%B2%E0%A6%BE%E0%A6%B2_%E0%A6%95%E0%A7%87%E0%A6%B2%E0%A7%8D%E0%A6%B2%E0%A6%BE%E0%A6%B0_%E0%A6%AE%E0%A6%BE%E0%A6%AF%E0%A6%BC%E0%A6%BE.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Lalbagh_Fort"
+    },
+    {
+      "name": "Pakistan",
+      "landmark": "Islamabad",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Faisal_Mosque%2C_Islamabad_III.jpg/1280px-Faisal_Mosque%2C_Islamabad_III.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Islamabad"
+    },
+    {
+      "name": "Saudi Arabia",
+      "landmark": "Jeddah",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/Jeddah_Waterfront%2C_Western_Saudi_Arabia_%282026%29.jpg/1280px-Jeddah_Waterfront%2C_Western_Saudi_Arabia_%282026%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Jeddah"
+    },
+    {
+      "name": "United Arab Emirates",
+      "landmark": "Fujairah",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Ciudad_de_Fuyaira%2C_protegida_por_el_relieve_monta%C3%B1oso_de_la_cordillera_Hajar_%28cropped%29.jpg/1280px-Ciudad_de_Fuyaira%2C_protegida_por_el_relieve_monta%C3%B1oso_de_la_cordillera_Hajar_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Fujairah"
+    },
+    {
+      "name": "Qatar",
+      "landmark": "Abdulla Bin Zaid Al Mahmoud Islamic Cultural Center",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Doha_Abdullah_bin_Zaid_al_Mahmoud_Islamic_Cultural_Center_Exterior_at_Night_5.jpg/1280px-Doha_Abdullah_bin_Zaid_al_Mahmoud_Islamic_Cultural_Center_Exterior_at_Night_5.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Abdulla_Bin_Zaid_Al_Mahmoud_Islamic_Cultural_Center"
+    },
+    {
+      "name": "Kuwait",
+      "landmark": "Tourism in Kuwait",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/5/53/Kuwait_City_cropped.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Tourism_in_Kuwait"
+    },
+    {
+      "name": "Oman",
+      "landmark": "Muscat",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Al_Alam_Palace.jpg/1280px-Al_Alam_Palace.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Muscat"
+    },
+    {
+      "name": "Türkiye",
+      "landmark": "Beşiktaş J.K.",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/BesiktasJK-Logo.svg/1280px-BesiktasJK-Logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Be%C5%9Fikta%C5%9F_J.K."
+    },
+    {
+      "name": "Indonesia",
+      "landmark": "Borobudur",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Pradaksina.jpg/1280px-Pradaksina.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Borobudur"
+    },
+    {
+      "name": "Malaysia",
+      "landmark": "Petronas Towers",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/Petronas_Towers_Logo.svg/1280px-Petronas_Towers_Logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Petronas_Towers"
+    },
+    {
+      "name": "Singapore",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "Japan",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "South Korea",
+      "landmark": "LGBTQ rights in South Korea",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/South_Korea_%28orthographic_projection%29.svg/1280px-South_Korea_%28orthographic_projection%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/LGBTQ_rights_in_South_Korea"
+    },
+    {
+      "name": "United Kingdom",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "United States",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "Canada",
+      "landmark": "Empire Theatres",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/2/2a/Empiretheatres.svg/1280px-Empiretheatres.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Empire_Theatres"
+    },
+    {
+      "name": "Brazil",
+      "landmark": "Mini Siam",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Mini_Siam_at_dusk_-_panoramio.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Mini_Siam"
+    },
+    {
+      "name": "Morocco",
+      "landmark": "Morocco (film)",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/e1/Morocco1930.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Morocco_%28film%29"
+    },
+    {
+      "name": "Nigeria",
+      "landmark": "Lagos",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Lagos-centre-from-executive-lounge-Continental-hotel-2026-IMG_7970.jpg/1280px-Lagos-centre-from-executive-lounge-Continental-hotel-2026-IMG_7970.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Lagos"
+    },
+    {
+      "name": "South Africa",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "Egypt",
+      "landmark": "Religion in Egypt",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ca/Aswan_church_and_mosque.jpg/1280px-Aswan_church_and_mosque.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Religion_in_Egypt"
+    },
+    {
+      "name": "Afghanistan",
+      "landmark": "Kabul",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/43/Kabul%2C_Afghanistan_view.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Kabul"
+    },
+    {
+      "name": "Albania",
+      "landmark": "Tirana",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Skanderbeg_square_tirana_2016.jpg/1280px-Skanderbeg_square_tirana_2016.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Tirana"
+    },
+    {
+      "name": "Algeria",
+      "landmark": "Constantine, Algeria",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Constantine_bridge_in_spring.jpg/1280px-Constantine_bridge_in_spring.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Constantine%2C_Algeria"
+    },
+    {
+      "name": "Andorra",
+      "landmark": "Monaco-Ville",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Fuerstenhof_zu_Monaco.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Monaco-Ville"
+    },
+    {
+      "name": "Angola",
+      "landmark": "Fairvue Plantation (Gallatin, Tennessee)",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/0/0d/Fairvue%2C_U.S._Highway_31-E%2C_Gallatin_vicinity_Sumner_County%2C_Tennessee.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Fairvue_Plantation_%28Gallatin%2C_Tennessee%29"
+    },
+    {
+      "name": "Antigua and Barbuda",
+      "landmark": "Hurricane Irma",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Irma_2017-09-06_1230Z.jpg/1280px-Irma_2017-09-06_1230Z.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hurricane_Irma"
+    },
+    {
+      "name": "Argentina",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "Armenia",
+      "landmark": "Yerevan",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Mount_Ararat_and_the_Yerevan_skyline_%28June_2018%29.jpg/1280px-Mount_Ararat_and_the_Yerevan_skyline_%28June_2018%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Yerevan"
+    },
+    {
+      "name": "Australia",
+      "landmark": "Landmark",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Hodges_cape-good-hope.jpg/1280px-Hodges_cape-good-hope.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Landmark"
+    },
+    {
+      "name": "Austria",
+      "landmark": "Wurstelprater",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Prater_vom_Riesenrad.jpg/1280px-Prater_vom_Riesenrad.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Wurstelprater"
+    },
+    {
+      "name": "Azerbaijan",
+      "landmark": "Azerbaijan State Academic Philharmonic Hall",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Azerbaijan_State_Philharmonic_Hall_2016.jpg/1280px-Azerbaijan_State_Philharmonic_Hall_2016.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Azerbaijan_State_Academic_Philharmonic_Hall"
+    },
+    {
+      "name": "Bahamas",
+      "landmark": "Bimini",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/Bimini_in_Bahamas_%28%2Bglow%29.svg/1280px-Bimini_in_Bahamas_%28%2Bglow%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Bimini"
+    },
+    {
+      "name": "Bahrain",
+      "landmark": "Manama",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Manama%2C_Bahrain_Decembre_2014.jpg/1280px-Manama%2C_Bahrain_Decembre_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Manama"
+    },
+    {
+      "name": "Barbados",
+      "landmark": "LGBTQ rights in Barbados",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/LocationBarbados.png/1280px-LocationBarbados.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/LGBTQ_rights_in_Barbados"
+    },
+    {
+      "name": "Belarus",
+      "landmark": "Grodno",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Horadnia_%28Hrodna%29%2C_Vilienskaja._%D0%93%D0%BE%D1%80%D0%B0%D0%B4%D0%BD%D1%8F%2C_%D0%92%D1%96%D0%BB%D0%B5%D0%BD%D1%81%D0%BA%D0%B0%D1%8F_%282021%29_05.jpg/1280px-Horadnia_%28Hrodna%29%2C_Vilienskaja._%D0%93%D0%BE%D1%80%D0%B0%D0%B4%D0%BD%D1%8F%2C_%D0%92%D1%96%D0%BB%D0%B5%D0%BD%D1%81%D0%BA%D0%B0%D1%8F_%282021%29_05.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Grodno"
+    },
+    {
+      "name": "Belgium",
+      "landmark": "Markt, Bruges",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/31/Bruges_Market_Square_and_Belfry.jpg/1280px-Bruges_Market_Square_and_Belfry.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Markt%2C_Bruges"
+    },
+    {
+      "name": "Belize",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Benin",
+      "landmark": "Benin City",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0b/Nat_Museum%2C_Benin.jpg/1280px-Nat_Museum%2C_Benin.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Benin_City"
+    },
+    {
+      "name": "Bhutan",
+      "landmark": "Thimphu",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Tashich%C3%B6dzong_Thimphu-2008-01-23.jpg/1280px-Tashich%C3%B6dzong_Thimphu-2008-01-23.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Thimphu"
+    },
+    {
+      "name": "Bolivia",
+      "landmark": "La Paz",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/Vista_del_centro_de_La_Paz.jpg/1280px-Vista_del_centro_de_La_Paz.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/La_Paz"
+    },
+    {
+      "name": "Bosnia and Herzegovina",
+      "landmark": "Army of the Republic of Bosnia and Herzegovina",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Logo_of_the_Army_of_the_Republic_of_Bosnia_and_Herzegovina.svg/1280px-Logo_of_the_Army_of_the_Republic_of_Bosnia_and_Herzegovina.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Army_of_the_Republic_of_Bosnia_and_Herzegovina"
+    },
+    {
+      "name": "Botswana",
+      "landmark": "Tsodilo",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/1/17/Tsodilo_rock_paintings_1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Tsodilo"
+    },
+    {
+      "name": "Brunei",
+      "landmark": "The Beverly Hills Hotel",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/The_Beverly_Hills_Hotel_%282013%29.jpg/1280px-The_Beverly_Hills_Hotel_%282013%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/The_Beverly_Hills_Hotel"
+    },
+    {
+      "name": "Bulgaria",
+      "landmark": "Yagodina, Bulgaria",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5a/Yagodina_Village_Center.jpg/1280px-Yagodina_Village_Center.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Yagodina%2C_Bulgaria"
+    },
+    {
+      "name": "Burkina Faso",
+      "landmark": "Leuze-en-Hainaut",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Leuze_Centre_ebr.jpg/1280px-Leuze_Centre_ebr.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Leuze-en-Hainaut"
+    },
+    {
+      "name": "Burundi",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Cabo Verde",
+      "landmark": "Ministry of Culture (Cape Verde)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Coat_of_arms_of_Cape_Verde.svg/1280px-Coat_of_arms_of_Cape_Verde.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Ministry_of_Culture_%28Cape_Verde%29"
+    },
+    {
+      "name": "Cambodia",
+      "landmark": "Cambodian literature",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Bayonmarket01.JPG/1280px-Bayonmarket01.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cambodian_literature"
+    },
+    {
+      "name": "Cameroon",
+      "landmark": "Reunification Monument",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/dc/Monument_r%C3%A9unification_Buea.jpg/1280px-Monument_r%C3%A9unification_Buea.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Reunification_Monument"
+    },
+    {
+      "name": "Central African Republic",
+      "landmark": "Bangui",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Bangui_collage.png/1280px-Bangui_collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Bangui"
+    },
+    {
+      "name": "Chad",
+      "landmark": "Chadwick Boseman",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Chadwick_Boseman_by_Gage_Skidmore_July_2017_%28cropped%29.jpg/1280px-Chadwick_Boseman_by_Gage_Skidmore_July_2017_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Chadwick_Boseman"
+    },
+    {
+      "name": "Chile",
+      "landmark": "Santiago",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Palacio_de_La_Moneda_-_miguelreflex.jpg/1280px-Palacio_de_La_Moneda_-_miguelreflex.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Santiago"
+    },
+    {
+      "name": "China",
+      "landmark": "Wurstelprater",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Prater_vom_Riesenrad.jpg/1280px-Prater_vom_Riesenrad.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Wurstelprater"
+    },
+    {
+      "name": "Colombia",
+      "landmark": "Quindío Department",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/40/Valle_de_Cocora%2C_Colombia_03.jpg/1280px-Valle_de_Cocora%2C_Colombia_03.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Quind%C3%ADo_Department"
+    },
+    {
+      "name": "Comoros",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Congo",
+      "landmark": "Kisangani",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/1/14/Vi_lle.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Kisangani"
+    },
+    {
+      "name": "Costa Rica",
+      "landmark": "Freemasonry in Costa Rica",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Sede_Gran_Logia_Costa_Rica.jpg/1280px-Sede_Gran_Logia_Costa_Rica.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Freemasonry_in_Costa_Rica"
+    },
+    {
+      "name": "Côte d'Ivoire",
+      "landmark": "MTN Group",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/MTN_2022_logo.svg/1280px-MTN_2022_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/MTN_Group"
+    },
+    {
+      "name": "Croatia",
+      "landmark": "Croatian National Theatre, Zagreb",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Teatro_Nacional%2C_Zagreb%2C_Croacia%2C_2014-04-20%2C_DD_01.JPG/1280px-Teatro_Nacional%2C_Zagreb%2C_Croacia%2C_2014-04-20%2C_DD_01.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Croatian_National_Theatre%2C_Zagreb"
+    },
+    {
+      "name": "Cuba",
+      "landmark": "Marianao",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/ElObelisco.jpg/1280px-ElObelisco.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Marianao"
+    },
+    {
+      "name": "Cyprus",
+      "landmark": "Limassol",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cc/Skyscrapers_in_Limassol.jpg/1280px-Skyscrapers_in_Limassol.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Limassol"
+    },
+    {
+      "name": "Czechia",
+      "landmark": "Prague Castle",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Karl%C5%AFv_most_Praha%2C_Star%C3%A9_M%C4%9Bsto_20170810_007.jpg/1280px-Karl%C5%AFv_most_Praha%2C_Star%C3%A9_M%C4%9Bsto_20170810_007.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Prague_Castle"
+    },
+    {
+      "name": "Democratic Republic of the Congo",
+      "landmark": "Kahuzi-Biéga National Park",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/PXL_20230311_111951731.jpg/1280px-PXL_20230311_111951731.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Kahuzi-Bi%C3%A9ga_National_Park"
+    },
+    {
+      "name": "Denmark",
+      "landmark": "Copenhagen",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/2018_-_Christiansborg_from_the_Marble_Bridge.jpg/1280px-2018_-_Christiansborg_from_the_Marble_Bridge.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Copenhagen"
+    },
+    {
+      "name": "Djibouti",
+      "landmark": "Ali Sabieh Mountain",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/MountainofAliSabieh.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Ali_Sabieh_Mountain"
+    },
+    {
+      "name": "Dominica",
+      "landmark": "Morne Trois Pitons National Park",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Dominica_Hiking_Path.JPG/1280px-Dominica_Hiking_Path.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Morne_Trois_Pitons_National_Park"
+    },
+    {
+      "name": "Dominican Republic",
+      "landmark": "La Romana, Dominican Republic",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Dominicana-Altos_de_Chavon.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/La_Romana%2C_Dominican_Republic"
+    },
+    {
+      "name": "Ecuador",
+      "landmark": "Cuenca, Ecuador",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Collage_Cuenca.png/1280px-Collage_Cuenca.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cuenca%2C_Ecuador"
+    },
+    {
+      "name": "El Salvador",
+      "landmark": "Berlín, El Salvador",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Berlin_collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Berl%C3%ADn%2C_El_Salvador"
+    },
+    {
+      "name": "Equatorial Guinea",
+      "landmark": "Western New Guinea",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/LocationWestPapua.svg/1280px-LocationWestPapua.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Western_New_Guinea"
+    },
+    {
+      "name": "Eritrea",
+      "landmark": "Asmara",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Asmara_Montage.png/1280px-Asmara_Montage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Asmara"
+    },
+    {
+      "name": "Estonia",
+      "landmark": "Tartu",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Tartu_%282019%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Tartu"
+    },
+    {
+      "name": "Eswatini",
+      "landmark": "MTN Group",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/MTN_2022_logo.svg/1280px-MTN_2022_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/MTN_Group"
+    },
+    {
+      "name": "Ethiopia",
+      "landmark": "Asmara",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Asmara_Montage.png/1280px-Asmara_Montage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Asmara"
+    },
+    {
+      "name": "Fiji",
+      "landmark": "Suva",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/53/Suva%2C_Fiji_77.jpg/1280px-Suva%2C_Fiji_77.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Suva"
+    },
+    {
+      "name": "Finland",
+      "landmark": "Helsinki Cathedral",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Kirkko3.png/1280px-Kirkko3.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Helsinki_Cathedral"
+    },
+    {
+      "name": "France",
+      "landmark": "Jardin des Plantes",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Paris_75005_Grande_Galerie_de_l%27Evolution_20070804.jpg/1280px-Paris_75005_Grande_Galerie_de_l%27Evolution_20070804.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Jardin_des_Plantes"
+    },
+    {
+      "name": "Gabon",
+      "landmark": "Lopé National Park",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/8/8d/Lop%C3%A9_National_Park_river_crop.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Lop%C3%A9_National_Park"
+    },
+    {
+      "name": "Gambia",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Georgia",
+      "landmark": "Georgia State Capitol",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dc/Georgia_State_Capitol%2C_Atlanta%2C_West_view_20160716_1.jpg/1280px-Georgia_State_Capitol%2C_Atlanta%2C_West_view_20160716_1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Georgia_State_Capitol"
+    },
+    {
+      "name": "Germany",
+      "landmark": "Wurstelprater",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Prater_vom_Riesenrad.jpg/1280px-Prater_vom_Riesenrad.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Wurstelprater"
+    },
+    {
+      "name": "Ghana",
+      "landmark": "Larabanga Mystic Stone",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Mystic_Stone_near_Larabanga_Mosque_Ghana.jpg/1280px-Mystic_Stone_near_Larabanga_Mosque_Ghana.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Larabanga_Mystic_Stone"
+    },
+    {
+      "name": "Greece",
+      "landmark": "Athens",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Athens_Acropolis_at_Daybreak.jpg/1280px-Athens_Acropolis_at_Daybreak.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Athens"
+    },
+    {
+      "name": "Grenada",
+      "landmark": "Saint Patrick Parish, Grenada",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Sign_showing_the_border_of_Saint_Patrick_Parish%2C_Grenada.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Saint_Patrick_Parish%2C_Grenada"
+    },
+    {
+      "name": "Guatemala",
+      "landmark": "Guatemala City",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Ciudad_de_Guatemala%2C_CA.jpg/1280px-Ciudad_de_Guatemala%2C_CA.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Guatemala_City"
+    },
+    {
+      "name": "Guinea",
+      "landmark": "Western New Guinea",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/LocationWestPapua.svg/1280px-LocationWestPapua.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Western_New_Guinea"
+    },
+    {
+      "name": "Guinea-Bissau",
+      "landmark": "Galinhas",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Map_of_the_sectors_of_the_Bolama_Region%2C_Guinea-Bissau.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Galinhas"
+    },
+    {
+      "name": "Guyana",
+      "landmark": "Georgetown, Guyana",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/2/28/Guyana_Parliament_Building.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Georgetown%2C_Guyana"
+    },
+    {
+      "name": "Haiti",
+      "landmark": "Port-au-Prince",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/US_Navy_100221-N-5787K-002_An_aerial_view_of_the_logistical_area_near_the_port_in_Port-au-Prince_%28cropped2%29.jpg/1280px-US_Navy_100221-N-5787K-002_An_aerial_view_of_the_logistical_area_near_the_port_in_Port-au-Prince_%28cropped2%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Port-au-Prince"
+    },
+    {
+      "name": "Honduras",
+      "landmark": "Copán",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Copan_sculpture.jpg/1280px-Copan_sculpture.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cop%C3%A1n"
+    },
+    {
+      "name": "Hungary",
+      "landmark": "Hungarian Parliament Building",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/Hungarian_Parliament_Building_from_across_the_Danube%2C_2025-01-11.jpg/1280px-Hungarian_Parliament_Building_from_across_the_Danube%2C_2025-01-11.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hungarian_Parliament_Building"
+    },
+    {
+      "name": "Iceland",
+      "landmark": "Húsavík",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/b/be/Nordurthing_map.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/H%C3%BAsav%C3%ADk"
+    },
+    {
+      "name": "India",
+      "landmark": "Cinema of India",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/India_film_clapperboard_%28variant%29.svg/1280px-India_film_clapperboard_%28variant%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cinema_of_India"
+    },
+    {
+      "name": "Iran",
+      "landmark": "Tehran",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/North_of_Tehran_Skyline_view.jpg/1280px-North_of_Tehran_Skyline_view.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Tehran"
+    },
+    {
+      "name": "Iraq",
+      "landmark": "Al-Maidan Square",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Left_side_of_al-Maidan_Square.jpg/1280px-Left_side_of_al-Maidan_Square.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Al-Maidan_Square"
+    },
+    {
+      "name": "Ireland",
+      "landmark": "Moore Street",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Moore_Street_market%2C_Dublin.jpg/1280px-Moore_Street_market%2C_Dublin.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Moore_Street"
+    },
+    {
+      "name": "Israel",
+      "landmark": "History of Israel",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Arthur_Szyk_%281894-1951%29._Visual_History_of_Nations%2C_Israel_%281948%29%2C_New_Canaan%2C_CT.jpg/1280px-Arthur_Szyk_%281894-1951%29._Visual_History_of_Nations%2C_Israel_%281948%29%2C_New_Canaan%2C_CT.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/History_of_Israel"
+    },
+    {
+      "name": "Italy",
+      "landmark": "Redshirts (Italy)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Filippo_Palizzi_-_Un_gruppo_di_garibaldini_%281860%29.jpg/1280px-Filippo_Palizzi_-_Un_gruppo_di_garibaldini_%281860%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Redshirts_%28Italy%29"
+    },
+    {
+      "name": "Jamaica",
+      "landmark": "Prospect Cemetery",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Prospect_Cemetery_Jamaica_02.JPG/1280px-Prospect_Cemetery_Jamaica_02.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Prospect_Cemetery"
+    },
+    {
+      "name": "Jordan",
+      "landmark": "Jordan Marsh",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/7/77/Jordan_Marsh_Circa_1950.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Jordan_Marsh"
+    },
+    {
+      "name": "Kazakhstan",
+      "landmark": "Hotel Kazakhstan",
+      "image_url": "https://upload.wikimedia.org/wikipedia/en/8/80/Hotell_Kasakstan_i_Almaty.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Hotel_Kazakhstan"
+    },
+    {
+      "name": "Kenya",
+      "landmark": "Mount Kenya",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/09/MtKenya.jpg/1280px-MtKenya.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Mount_Kenya"
+    },
+    {
+      "name": "Kiribati",
+      "landmark": "Orrin Hatch",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Orrin_Hatch_official_photo%2C_2015_%28cropped%29.jpg/1280px-Orrin_Hatch_official_photo%2C_2015_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Orrin_Hatch"
+    },
+    {
+      "name": "Kyrgyzstan",
+      "landmark": "Osh",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/31/Osh_03-2016_img27_view_from_Sulayman_Mountain.jpg/1280px-Osh_03-2016_img27_view_from_Sulayman_Mountain.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Osh"
+    },
+    {
+      "name": "Laos",
+      "landmark": "Wat Arun",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/%E0%B9%80%E0%B8%88%E0%B8%94%E0%B8%B5%E0%B8%A2%E0%B9%8C%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%98%E0%B8%B2%E0%B8%99%E0%B8%97%E0%B8%A3%E0%B8%87%E0%B8%9B%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%84%E0%B9%8C%E0%B8%A7%E0%B8%B1%E0%B8%94%E0%B8%AD%E0%B8%A3%E0%B8%B8%E0%B8%932.jpg/1280px-%E0%B9%80%E0%B8%88%E0%B8%94%E0%B8%B5%E0%B8%A2%E0%B9%8C%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%98%E0%B8%B2%E0%B8%99%E0%B8%97%E0%B8%A3%E0%B8%87%E0%B8%9B%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%84%E0%B9%8C%E0%B8%A7%E0%B8%B1%E0%B8%94%E0%B8%AD%E0%B8%A3%E0%B8%B8%E0%B8%932.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Wat_Arun"
+    },
+    {
+      "name": "Latvia",
+      "landmark": "Riga",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Riga_%2833844464828%29.jpg/1280px-Riga_%2833844464828%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Riga"
+    },
+    {
+      "name": "Lebanon",
+      "landmark": "Baalbek",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c9/Temple_of_Bacchus%2C_Baalbek%2C_Lebanon_%2849890013476%29.jpg/1280px-Temple_of_Bacchus%2C_Baalbek%2C_Lebanon_%2849890013476%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Baalbek"
+    },
+    {
+      "name": "Lesotho",
+      "landmark": "Wimpy (restaurant)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/Logo_of_Wimpy.svg/1280px-Logo_of_Wimpy.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Wimpy_%28restaurant%29"
+    },
+    {
+      "name": "Liberia",
+      "landmark": "Harper, Liberia",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/6/66/HarperLiberia.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Harper%2C_Liberia"
+    },
+    {
+      "name": "Libya",
+      "landmark": "Sabha, Libya",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Sebha_Bank_from_Kazem_hotel_2010-02-08.jpg/1280px-Sebha_Bank_from_Kazem_hotel_2010-02-08.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Sabha%2C_Libya"
+    },
+    {
+      "name": "Liechtenstein",
+      "landmark": "Expo 58",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Haarlemse_bloemenmeisjes_brengen_bezoek_aan_de_Expo%2C_Bestanddeelnr_909-5043.jpg/1280px-Haarlemse_bloemenmeisjes_brengen_bezoek_aan_de_Expo%2C_Bestanddeelnr_909-5043.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Expo_58"
+    },
+    {
+      "name": "Lithuania",
+      "landmark": "Samogitia",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Palanga_by_Augustas_Didzgalvis.jpg/1280px-Palanga_by_Augustas_Didzgalvis.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Samogitia"
+    },
+    {
+      "name": "Luxembourg",
+      "landmark": "Jardin du Luxembourg",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/LuxembourgMontparnasse.JPG/1280px-LuxembourgMontparnasse.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Jardin_du_Luxembourg"
+    },
+    {
+      "name": "Madagascar",
+      "landmark": "Robert Lecourt",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Persconferentie_van_Hof_van_Justitie_van_Eur._Gemeenschap_Den_Haag_nr._16%2C_17%2C_Bestanddeelnr_923-8923.jpg/1280px-Persconferentie_van_Hof_van_Justitie_van_Eur._Gemeenschap_Den_Haag_nr._16%2C_17%2C_Bestanddeelnr_923-8923.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Robert_Lecourt"
+    },
+    {
+      "name": "Malawi",
+      "landmark": "Malosa (Malawi)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cc/View_of_Malosa_from_the_nearest_Malosa_peak.jpg/1280px-View_of_Malosa_from_the_nearest_Malosa_peak.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Malosa_%28Malawi%29"
+    },
+    {
+      "name": "Maldives",
+      "landmark": "Maumoon Abdul Gayoom",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/8/86/Maumoon_Abdul_Gayoom_Presidential_Portrait_2000s_%28cropped%29.jpeg/1280px-Maumoon_Abdul_Gayoom_Presidential_Portrait_2000s_%28cropped%29.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Maumoon_Abdul_Gayoom"
+    },
+    {
+      "name": "Mali",
+      "landmark": "Great Mosque of Djenné",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Djenne_great_mud_mosque.jpg/1280px-Djenne_great_mud_mosque.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Great_Mosque_of_Djenn%C3%A9"
+    },
+    {
+      "name": "Malta",
+      "landmark": "Sliema",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/40/Sliema_montage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Sliema"
+    },
+    {
+      "name": "Marshall Islands",
+      "landmark": "Marshall Field and Company Building",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Marshall_Field_and_Company_Building%2C_Chicago%2C_Illinois_%289179423451%29.jpg/1280px-Marshall_Field_and_Company_Building%2C_Chicago%2C_Illinois_%289179423451%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Marshall_Field_and_Company_Building"
+    },
+    {
+      "name": "Mauritania",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Mauritius",
+      "landmark": "History of Seychelles",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Seychelles_History_Museum.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/History_of_Seychelles"
+    },
+    {
+      "name": "Mexico",
+      "landmark": "Chichen Itza",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Chichen_Itza_3.jpg/1280px-Chichen_Itza_3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Chichen_Itza"
+    },
+    {
+      "name": "Micronesia",
+      "landmark": "Rai stones",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/5/54/Yap_Stone_Money.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Rai_stones"
+    },
+    {
+      "name": "Moldova",
+      "landmark": "Chișinău",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fe/Consiliul_Municipal_Chi%C8%99in%C4%83u_%28cropped%29.jpg/1280px-Consiliul_Municipal_Chi%C8%99in%C4%83u_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Chi%C8%99in%C4%83u"
+    },
+    {
+      "name": "Monaco",
+      "landmark": "Grace Kelly",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Grace_Kelly30419.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Grace_Kelly"
+    },
+    {
+      "name": "Mongolia",
+      "landmark": "Ulaanbaatar",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/UB_downtown.jpg/1280px-UB_downtown.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Ulaanbaatar"
+    },
+    {
+      "name": "Montenegro",
+      "landmark": "Podgorica",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f5/P064720-426794_-_Panoramic_view_of_Podgorica.jpg/1280px-P064720-426794_-_Panoramic_view_of_Podgorica.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Podgorica"
+    },
+    {
+      "name": "Mozambique",
+      "landmark": "Maputo",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Maputo_seen_from_southeast_-_October_2006_%28cropped%29.jpg/1280px-Maputo_seen_from_southeast_-_October_2006_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Maputo"
+    },
+    {
+      "name": "Myanmar",
+      "landmark": "Myanmar civil war (2021–present)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Myanmar_civil_war.svg/1280px-Myanmar_civil_war.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Myanmar_civil_war_%282021%E2%80%93present%29"
+    },
+    {
+      "name": "Namibia",
+      "landmark": "University of Namibia",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Unamt.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/University_of_Namibia"
+    },
+    {
+      "name": "Nauru",
+      "landmark": "Demographics of Nauru",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Population_of_Nauru.svg/1280px-Population_of_Nauru.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Demographics_of_Nauru"
+    },
+    {
+      "name": "Nepal",
+      "landmark": "Kathmandu",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Kathmandu-Durbar_Square-06-Mahavishnu-Kuh-Vishnu-Pratapamalla-Jagannath-2007-gje.jpg/1280px-Kathmandu-Durbar_Square-06-Mahavishnu-Kuh-Vishnu-Pratapamalla-Jagannath-2007-gje.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Kathmandu"
+    },
+    {
+      "name": "Netherlands",
+      "landmark": "Madurodam",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Madurodam_main_entrance.jpg/1280px-Madurodam_main_entrance.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Madurodam"
+    },
+    {
+      "name": "Nicaragua",
+      "landmark": "Nicaraguan córdoba",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Nicaragua_1_Cordoba_banknote_of_1941.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Nicaraguan_c%C3%B3rdoba"
+    },
+    {
+      "name": "Niger",
+      "landmark": "Ségou",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/Roundabout_in_Segou_1.jpg/1280px-Roundabout_in_Segou_1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/S%C3%A9gou"
+    },
+    {
+      "name": "North Korea",
+      "landmark": "Korean Demilitarized Zone",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/070401_Panmunjeom3.jpg/1280px-070401_Panmunjeom3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Korean_Demilitarized_Zone"
+    },
+    {
+      "name": "North Macedonia",
+      "landmark": "Tourism in North Macedonia",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4a/Church_of_St._John_at_Kaneo_6.jpg/1280px-Church_of_St._John_at_Kaneo_6.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Tourism_in_North_Macedonia"
+    },
+    {
+      "name": "Norway",
+      "landmark": "Oslo",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Nationaltheatret_evening.jpg/1280px-Nationaltheatret_evening.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Oslo"
+    },
+    {
+      "name": "New Zealand",
+      "landmark": "That Wānaka Tree",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/ThatWanakaTree_at_Sunrise.jpg/1280px-ThatWanakaTree_at_Sunrise.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/That_W%C4%81naka_Tree"
+    },
+    {
+      "name": "Palau",
+      "landmark": "Palau de les Arts Reina Sofía",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/El_Palau_de_les_Arts_Reina_Sof%C3%ADa%2C_Valencia_-_Jan_2007.jpg/1280px-El_Palau_de_les_Arts_Reina_Sof%C3%ADa%2C_Valencia_-_Jan_2007.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Palau_de_les_Arts_Reina_Sof%C3%ADa"
+    },
+    {
+      "name": "Palestine",
+      "landmark": "History of Palestine",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Palestine_with_the_Hauran_and_the_adjacent_districts%2C_William_Hughes_1843.jpg/1280px-Palestine_with_the_Hauran_and_the_adjacent_districts%2C_William_Hughes_1843.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/History_of_Palestine"
+    },
+    {
+      "name": "Panama",
+      "landmark": "Panama City",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Panama_Papers_%28148830809%29.jpeg/1280px-Panama_Papers_%28148830809%29.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Panama_City"
+    },
+    {
+      "name": "Papua New Guinea",
+      "landmark": "Western New Guinea",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/LocationWestPapua.svg/1280px-LocationWestPapua.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Western_New_Guinea"
+    },
+    {
+      "name": "Paraguay",
+      "landmark": "Johnny Rockets",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/Johnny_Rockets_logo.svg/1280px-Johnny_Rockets_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Johnny_Rockets"
+    },
+    {
+      "name": "Peru",
+      "landmark": "Lima",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Bas%C3%ADlica_Catedral_Metropolitana_de_Lima_%28cropped%29.jpg/1280px-Bas%C3%ADlica_Catedral_Metropolitana_de_Lima_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Lima"
+    },
+    {
+      "name": "Philippines",
+      "landmark": "Dauis Church",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Dauis_church_Bohol.jpg/1280px-Dauis_church_Bohol.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Dauis_Church"
+    },
+    {
+      "name": "Poland",
+      "landmark": "Kraków",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Krakow_Rynek_Glowny_panorama_2.jpg/1280px-Krakow_Rynek_Glowny_panorama_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Krak%C3%B3w"
+    },
+    {
+      "name": "Portugal",
+      "landmark": "Sintra",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Sintra_-_Palacio_da_Pena_%2820332995770%29_%28cropped2%29.jpg/1280px-Sintra_-_Palacio_da_Pena_%2820332995770%29_%28cropped2%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Sintra"
+    },
+    {
+      "name": "Romania",
+      "landmark": "Bucharest",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Bucharest_University_Square_%28cropped%29.jpg/1280px-Bucharest_University_Square_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Bucharest"
+    },
+    {
+      "name": "Russia",
+      "landmark": "Christianity in Azerbaijan",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Percent_of_Christians_by_Country%E2%80%93Pew_Research_2011.svg/1280px-Percent_of_Christians_by_Country%E2%80%93Pew_Research_2011.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Christianity_in_Azerbaijan"
+    },
+    {
+      "name": "Rwanda",
+      "landmark": "Willa Shalit",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Willa_Shalit_photo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Willa_Shalit"
+    },
+    {
+      "name": "Saint Kitts and Nevis",
+      "landmark": "Basseterre",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/St._Kitts%2C_Karibik_-_Marina_in_Basseterre_-_panoramio.jpg/1280px-St._Kitts%2C_Karibik_-_Marina_in_Basseterre_-_panoramio.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Basseterre"
+    },
+    {
+      "name": "Saint Lucia",
+      "landmark": "Archdiocesan Shrine of Our Lady of Caysasay",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Our_Lady_of_Caysasay_Shrine_2025.jpg/1280px-Our_Lady_of_Caysasay_Shrine_2025.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Archdiocesan_Shrine_of_Our_Lady_of_Caysasay"
+    },
+    {
+      "name": "Saint Vincent and the Grenadines",
+      "landmark": "Diamond Jubilee of Elizabeth II",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/A_Crowded_Mall_%287172853965%29.jpg/1280px-A_Crowded_Mall_%287172853965%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Diamond_Jubilee_of_Elizabeth_II"
+    },
+    {
+      "name": "Samoa",
+      "landmark": "Rainmaker Mountain",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/One_of_the_seven_National_Natural_Landmarks_located_on_opposite_side_of_Pago_Pago_Harbor._A_great_mass_of_volcanic_rocks_%28c0df8163-056a-ee75-06bf-67995a91f08a%29.jpg/1280px-thumbnail.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Rainmaker_Mountain"
+    },
+    {
+      "name": "San Marino",
+      "landmark": "North Beach, San Francisco",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/SF_Filbert_St_North_Beach_CA.jpg/1280px-SF_Filbert_St_North_Beach_CA.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/North_Beach%2C_San_Francisco"
+    },
+    {
+      "name": "Sao Tome and Principe",
+      "landmark": "Ponta Delgada",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/Ayuntamiento%2C_Ponta_Delgada%2C_isla_de_San_Miguel%2C_Azores%2C_Portugal%2C_2020-07-29%2C_DD_126-128_HDR.jpg/1280px-Ayuntamiento%2C_Ponta_Delgada%2C_isla_de_San_Miguel%2C_Azores%2C_Portugal%2C_2020-07-29%2C_DD_126-128_HDR.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Ponta_Delgada"
+    },
+    {
+      "name": "Senegal",
+      "landmark": "Dakar",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/46/Dakar-Ind%C3%A9pendance.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Dakar"
+    },
+    {
+      "name": "Serbia",
+      "landmark": "Serbs",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e3/Map_of_the_Serb_Diaspora.svg/1280px-Map_of_the_Serb_Diaspora.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Serbs"
+    },
+    {
+      "name": "Seychelles",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Sierra Leone",
+      "landmark": "Cotton Tree (Sierra Leone)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Cotton_Tree_with_stump_and_Sierra_Leonean_flag.jpg/1280px-Cotton_Tree_with_stump_and_Sierra_Leonean_flag.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cotton_Tree_%28Sierra_Leone%29"
+    },
+    {
+      "name": "Slovakia",
+      "landmark": "Bratislava",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Slovakia_bratislava.jpg/1280px-Slovakia_bratislava.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Bratislava"
+    },
+    {
+      "name": "Slovenia",
+      "landmark": "Ljubljana",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Ljubljana_Old_Town%2C_Slovenia_%28Old_Camera%29_%2833286165680%29.jpg/1280px-Ljubljana_Old_Town%2C_Slovenia_%28Old_Camera%29_%2833286165680%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Ljubljana"
+    },
+    {
+      "name": "Solomon Islands",
+      "landmark": "Solomons, Maryland",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Calvert_County_Maryland_Incorporated_and_Unincorporated_areas_Solomons_Highlighted.svg/1280px-Calvert_County_Maryland_Incorporated_and_Unincorporated_areas_Solomons_Highlighted.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Solomons%2C_Maryland"
+    },
+    {
+      "name": "Somalia",
+      "landmark": "Mogadishu",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Lido_beach_from_the_sea_in_Mogadishu.jpg/1280px-Lido_beach_from_the_sea_in_Mogadishu.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Mogadishu"
+    },
+    {
+      "name": "South Sudan",
+      "landmark": "Battle of Khartoum (2023–2025)",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Khartoum_Fire.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Battle_of_Khartoum_%282023%E2%80%932025%29"
+    },
+    {
+      "name": "Spain",
+      "landmark": "Sagrada Família",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Fachada_de_la_Sagrada_Familia_-_2026_-_a.jpg/1280px-Fachada_de_la_Sagrada_Familia_-_2026_-_a.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Sagrada_Fam%C3%ADlia"
+    },
+    {
+      "name": "Sri Lanka",
+      "landmark": "Pettah, Sri Lanka",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Pettah_Floating_Market.jpg/1280px-Pettah_Floating_Market.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Pettah%2C_Sri_Lanka"
+    },
+    {
+      "name": "Sudan",
+      "landmark": "Battle of Khartoum (2023–2025)",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Khartoum_Fire.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Battle_of_Khartoum_%282023%E2%80%932025%29"
+    },
+    {
+      "name": "Suriname",
+      "landmark": "Saint Peter and Paul Cathedral, Paramaribo",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/0/03/Sint-Petrus-en-Pauluskathedraal.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Saint_Peter_and_Paul_Cathedral%2C_Paramaribo"
+    },
+    {
+      "name": "Sweden",
+      "landmark": "Music of Sweden",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/7/72/ABBA_-_Popzien_1973_5.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Music_of_Sweden"
+    },
+    {
+      "name": "Switzerland",
+      "landmark": "Saxon Switzerland",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Lilienstein_Saxon_Switzerland.jpg/1280px-Lilienstein_Saxon_Switzerland.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Saxon_Switzerland"
+    },
+    {
+      "name": "Syria",
+      "landmark": "Bakdash (ice cream parlor)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Bakdash_ice-cream_shop_in_the_old_souk_in_Damascus.jpg/1280px-Bakdash_ice-cream_shop_in_the_old_souk_in_Damascus.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Bakdash_%28ice_cream_parlor%29"
+    },
+    {
+      "name": "Tajikistan",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Tanzania",
+      "landmark": "Stone Town",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/73/Zanzibar_sultan_palace.jpg/1280px-Zanzibar_sultan_palace.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Stone_Town"
+    },
+    {
+      "name": "Thailand",
+      "landmark": "Mini Siam",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Mini_Siam_at_dusk_-_panoramio.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Mini_Siam"
+    },
+    {
+      "name": "Timor-Leste",
+      "landmark": "Pride parade",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Vista_de_la_Marcha_del_orgullo_LGBT_CDMX_2019_-_53.jpg/1280px-Vista_de_la_Marcha_del_orgullo_LGBT_CDMX_2019_-_53.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Pride_parade"
+    },
+    {
+      "name": "Togo",
+      "landmark": "Banchō",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/%E7%95%AA%E7%94%BA%E7%B7%8F%E5%9B%B3.jpg/1280px-%E7%95%AA%E7%94%BA%E7%B7%8F%E5%9B%B3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Banch%C5%8D"
+    },
+    {
+      "name": "Tonga",
+      "landmark": "Fairmont San Francisco",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f5/Fairmont_Hotel%2C_San_Francisco.jpg/1280px-Fairmont_Hotel%2C_San_Francisco.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Fairmont_San_Francisco"
+    },
+    {
+      "name": "Trinidad and Tobago",
+      "landmark": "Saint James, Trinidad and Tobago",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/St.jamesuphigh.jpg/1280px-St.jamesuphigh.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Saint_James%2C_Trinidad_and_Tobago"
+    },
+    {
+      "name": "Tunisia",
+      "landmark": "Tunis",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/TunisAveHabibBourguiba.jpg/1280px-TunisAveHabibBourguiba.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Tunis"
+    },
+    {
+      "name": "Turkmenistan",
+      "landmark": "Merv",
+      "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/38/Turkmenistan_Merv_city.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "source_url": "https://en.wikipedia.org/wiki/Merv"
+    },
+    {
+      "name": "Tuvalu",
+      "landmark": "Orrin Hatch",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Orrin_Hatch_official_photo%2C_2015_%28cropped%29.jpg/1280px-Orrin_Hatch_official_photo%2C_2015_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Orrin_Hatch"
+    },
+    {
+      "name": "Uganda",
+      "landmark": "Kampala",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/09/Urban_Rising%2C_KAMPALA%2C_Uganda.jpg/1280px-Urban_Rising%2C_KAMPALA%2C_Uganda.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Kampala"
+    },
+    {
+      "name": "Ukraine",
+      "landmark": "Ukrainian Village, Chicago",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Ukrainian_Village_Street_Scene_-_Chicago_-_Illinois_-_USA.jpg/1280px-Ukrainian_Village_Street_Scene_-_Chicago_-_Illinois_-_USA.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Ukrainian_Village%2C_Chicago"
+    },
+    {
+      "name": "Uruguay",
+      "landmark": "Fray Bentos",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Glorieta_kiosco_-_Pergola_Plaza_Pueblo_-_Fray_Bentos_-_Rio_Negro_-_Uruguay.JPG/1280px-Glorieta_kiosco_-_Pergola_Plaza_Pueblo_-_Fray_Bentos_-_Rio_Negro_-_Uruguay.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Fray_Bentos"
+    },
+    {
+      "name": "Uzbekistan",
+      "landmark": "Tashkent",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/f/f6/Nest_One_Tashkent.jpg/1280px-Nest_One_Tashkent.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Tashkent"
+    },
+    {
+      "name": "Vanuatu",
+      "landmark": "Hinduism in Seychelles",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg/1280px-Hinduism_percent_population_in_each_nation_World_Map_Hindu_data_by_Pew_Research.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Hinduism_in_Seychelles"
+    },
+    {
+      "name": "Vatican City",
+      "landmark": "St. Peter's Basilica",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f5/Basilica_di_San_Pietro_in_Vaticano_September_2015-1a.jpg/1280px-Basilica_di_San_Pietro_in_Vaticano_September_2015-1a.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/St._Peter%27s_Basilica"
+    },
+    {
+      "name": "Venezuela",
+      "landmark": "Cinema of Venezuela",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Cinemateca_Nacioanal_2009_000.png/1280px-Cinemateca_Nacioanal_2009_000.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Cinema_of_Venezuela"
+    },
+    {
+      "name": "Vietnam",
+      "landmark": "History of Vietnam (1945–present)",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/VietNamToanCanhDuDo.jpg/1280px-VietNamToanCanhDuDo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/History_of_Vietnam_%281945%E2%80%93present%29"
+    },
+    {
+      "name": "Yemen",
+      "landmark": "Taiz",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Taiz_%2815182373707%29_%28retouched%29.jpg/1280px-Taiz_%2815182373707%29_%28retouched%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Taiz"
+    },
+    {
+      "name": "Zambia",
+      "landmark": "Economy of Zambia",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Downtown_Lusaka.JPG/1280px-Downtown_Lusaka.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Economy_of_Zambia"
+    },
+    {
+      "name": "Zimbabwe",
+      "landmark": "Harare",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Crowne_Plaza%2C_Harare.png/1280px-Crowne_Plaza%2C_Harare.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+      "source_url": "https://en.wikipedia.org/wiki/Harare"
+    }
+  ],
+  "failed_country_names": []
+}

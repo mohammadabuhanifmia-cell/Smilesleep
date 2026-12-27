@@ -298,6 +298,12 @@ fun ChatArenaScreen(
     var isChatPeerLoading by remember { mutableStateOf(false) }
     var dmToDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var eventRoomToDeleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var acknowledgedRulesChatId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeChatId) {
+        if (activeChatId == null || !isRegionalLoungeChatId(activeChatId)) {
+            acknowledgedRulesChatId = null
+        }
+    }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
     LaunchedEffect(activeChatId, activeMemberUids, myUid, arenaDirectory, peerProfilesCache) {
@@ -438,6 +444,22 @@ fun ChatArenaScreen(
                 subTab = 1
             },
         )
+        if (isRegionalLoungeChatId(activeChatId) && acknowledgedRulesChatId != activeChatId) {
+            val rulesCountryCode = remember(activeChatId, activeLoungeCountryCode, myProfile.homeServerCode) {
+                if (activeChatId.startsWith("lounge_") && activeChatId.length == 9) {
+                    activeChatId.substring(7, 9).uppercase()
+                } else {
+                    activeLoungeCountryCode
+                        .ifBlank { myProfile.homeServerCode }
+                        .ifBlank { "US" }
+                        .uppercase()
+                }
+            }
+            com.example.ui.components.CountryRulesSheet(
+                countryCode = rulesCountryCode,
+                onContinue = { acknowledgedRulesChatId = activeChatId },
+            )
+        }
     } else {
         // Main Uncrowded Chat Arena Hub
         Box(

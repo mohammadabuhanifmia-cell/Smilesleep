@@ -53,12 +53,17 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
@@ -123,7 +128,9 @@ import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.AnimatedResourceGif
 import com.example.ui.components.CachedLogoImage
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.data.CountryInfoCatalog
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.CountryRulesContent
 import com.example.ui.components.serverCountryName
 import com.example.ui.components.MemberCountBadge
 import com.example.ui.components.OneShotGifPlayer
@@ -1450,6 +1457,8 @@ fun HomeScreen(
                 .ifBlank { "US" }
                 .uppercase()
             val serverName = remember(code, context) { com.example.util.CountryCatalog.nameForCode(code, context) }
+            val landmarkInfo = remember(code, context) { CountryInfoCatalog.landmarkForCountry(context, code) }
+            val countryRules = remember(code, context) { CountryInfoCatalog.rulesForCountry(context, code) }
             val members = countryMemberCounts[code] ?: 0
             val adsWatched = preferences.homeServerSwitchAdsWatched.coerceIn(0, 3)
             val weeklySwitchesUsed = remember(preferences.homeServerSwitchTimestampsJson) {
@@ -1460,84 +1469,257 @@ fun HomeScreen(
                 }.getOrDefault(0)
             }
             val proRemaining = (5 - weeklySwitchesUsed).coerceAtLeast(0)
+            var landmarkImageFailed by remember(code, landmarkInfo.imageUrl) { mutableStateOf(false) }
 
             ModalBottomSheet(
                 onDismissRequest = { showServerInfoSheet = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = smile.cardSurface,
+                containerColor = Color.White,
+                dragHandle = null,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 14.dp)
+                        .heightIn(max = 720.dp)
+                        .background(Color.White)
                         .testTag("home_server_info_sheet"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    CountryIllustrationBadge(
-                        countryCode = code,
-                        size = 64.dp,
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Your Home Server",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = serverName,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    // Scrollable upper area: full-bleed famous landmark + country row + full rules
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        // Full-bleed edge-to-edge landmark hero image
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .background(Color(0xFF111111)),
+                        ) {
+                            if (!landmarkInfo.imageUrl.isNullOrBlank() && !landmarkImageFailed) {
+                                AsyncImage(
+                                    model = landmarkInfo.imageUrl,
+                                    contentDescription = landmarkInfo.landmarkName.ifBlank { "$serverName landmark" },
+                                    contentScale = ContentScale.Crop,
+                                    onError = { landmarkImageFailed = true },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Black.copy(alpha = 0.25f),
+                                                    Color.Transparent,
+                                                    Color.Black.copy(alpha = 0.72f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            } else {
+                                // Sleek monochrome architectural fallback when no landmark photo is available
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(Color(0xFF0A0A0A), Color(0xFF262626)),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(48.dp),
+                                        )
+                                        Text(
+                                            text = serverName.uppercase(),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 1.6.sp,
+                                            ),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Subtle centered drag handle over top edge of hero image
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 10.dp)
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.78f)),
+                            )
+
+                            // Landmark caption pill inside bottom-left of hero
+                            if (landmarkInfo.landmarkName.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(14.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = landmarkInfo.landmarkName,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Country logo + name + member count right under image
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFF4F4F4),
+                                border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
+                                modifier = Modifier.size(54.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    CountryIllustrationBadge(
+                                        countryCode = code,
+                                        size = 46.dp,
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "HOME SERVER",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.9.sp,
+                                    ),
+                                    color = Color(0xFF6B6B6B),
+                                )
+                                Text(
+                                    text = serverName,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 22.sp,
+                                    ),
+                                    color = Color(0xFF0F0F0F),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFF2F2F2),
+                                border = BorderStroke(1.dp, Color(0xFFE2E2E2)),
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    MemberCountBadge(count = members, iconSize = 15.dp)
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
+
+                        // Full country communication rules section
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Communication Rules & Etiquette",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                ),
+                                color = Color(0xFF0F0F0F),
+                            )
+                            CountryRulesContent(rules = countryRules)
+                        }
                     }
-                    MemberCountBadge(count = members, iconSize = 18.dp)
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = when {
-                            isProActive && proRemaining > 0 -> smile.successSoft
-                            isProActive -> smile.coralSoft
-                            adsWatched >= 3 -> smile.successSoft
-                            else -> smile.amberSoft
-                        },
-                        modifier = Modifier.fillMaxWidth(),
+
+                    // Bottom pinned action bar (pure white & black — no blue)
+                    HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = when {
-                                isProActive && proRemaining > 0 -> "Pro benefit: $proRemaining of 5 server switches left this week."
-                                isProActive -> "Pro limit reached: 5/5 switches used this week. Check back when a slot resets."
-                                adsWatched >= 3 -> "Switch unlocked! (3/3 ads watched) Tap Change Server below."
-                                else -> "Free accounts: watch 3 ads ($adsWatched/3 watched) or become Pro to switch servers."
+                                isProActive && proRemaining > 0 -> "Pro benefit: $proRemaining of 5 server switches remaining this week."
+                                isProActive -> "Pro weekly limit reached (5/5 switches used)."
+                                adsWatched >= 3 -> "Switch unlocked (3/3 ads watched). Tap Change Server below."
+                                else -> "Free accounts: watch 3 ads ($adsWatched/3 watched) or upgrade to Pro to switch."
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = when {
-                                isProActive && proRemaining > 0 -> smile.successIcon
-                                isProActive -> smile.coralIcon
-                                adsWatched >= 3 -> smile.successIcon
-                                else -> smile.amberIcon
-                            },
+                            color = Color(0xFF525252),
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                        Button(
+                            onClick = {
+                                showServerInfoSheet = false
+                                onOpenChangeHomeServer()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF0F0F0F),
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("home_change_server_button"),
+                        ) {
+                            Text(
+                                text = "Change Server",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                    Button(
-                        onClick = {
-                            showServerInfoSheet = false
-                            onOpenChangeHomeServer()
-                        },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("home_change_server_button"),
-                    ) {
-                        Text(
-                            text = "Change Server",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
                 }
             }
         }

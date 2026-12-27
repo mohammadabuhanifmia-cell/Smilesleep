@@ -122,6 +122,7 @@ fun SmartControlsScreen(
     val aiService = remember { GroqAiAgentService() }
     val doubleTapConfig by SmartScreenOffPrefs.config.collectAsStateWithLifecycle()
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
+    val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
     val serviceRunning by SmartScreenOffAccessibilityService.serviceRunning.collectAsStateWithLifecycle()
     var systemEnabled by remember {
         mutableStateOf(SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context))
@@ -130,10 +131,12 @@ fun SmartControlsScreen(
     DisposableEffect(context, lifecycleOwner) {
         SmartScreenOffPrefs.load(context)
         FocusModePrefs.load(context)
+        AppLockPrefs.load(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
                 FocusModePrefs.load(context)
+                AppLockPrefs.load(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -151,6 +154,7 @@ fun SmartControlsScreen(
     var showRecommendSheet by remember { mutableStateOf(false) }
     var showDoubleTapSheet by remember { mutableStateOf(false) }
     var showFocusModeSheet by remember { mutableStateOf(false) }
+    var showAppLockSheet by remember { mutableStateOf(false) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -171,6 +175,7 @@ fun SmartControlsScreen(
         when (item.id) {
             "double_tap_screen_off" -> showDoubleTapSheet = true
             "focus_mode" -> showFocusModeSheet = true
+            "app_lock" -> showAppLockSheet = true
             else -> if (item.settingsIntentAction != null) {
                 runCatching {
                     context.startActivity(buildSafeSettingsIntent(item.settingsIntentAction))
@@ -571,6 +576,11 @@ fun SmartControlsScreen(
                                 else -> "Setup" to false
                             }
                             "focus_mode" -> if (focusConfig.isEffectivelyActive()) "Active" to true else "Off" to false
+                            "app_lock" -> when {
+                                appLockConfig.isReadyToLock && (systemEnabled || serviceRunning) -> "Active" to true
+                                appLockConfig.hasSecret -> "Off" to false
+                                else -> "Setup" to false
+                            }
                             else -> null
                         }
 
@@ -682,6 +692,16 @@ fun SmartControlsScreen(
             onDismiss = {
                 showFocusModeSheet = false
                 FocusModePrefs.load(context)
+                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+            },
+        )
+    }
+
+    if (showAppLockSheet) {
+        AppLockSheet(
+            onDismiss = {
+                showAppLockSheet = false
+                AppLockPrefs.load(context)
                 systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
             },
         )

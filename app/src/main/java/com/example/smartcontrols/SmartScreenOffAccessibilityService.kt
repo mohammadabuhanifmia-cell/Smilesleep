@@ -52,12 +52,19 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
     private var sensorRegistered: Boolean = false
     private var lastKnockElapsedMs: Long = 0L
     private var lastWakeElapsedMs: Long = 0L
-    private var lastAccelMagnitude: Float = SensorManager.GRAVITY_EARTH
+    private var lastAccelMagnitude: Float = -1f
+    @Volatile
+    private var unlockedPackage: String = ""
+    private var lastAppLockLaunchElapsedMs: Long = 0L
+    private var lastAppLockTargetPkg: String = ""
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> updateWakeSensorRegistration()
+                Intent.ACTION_SCREEN_OFF -> {
+                    unlockedPackage = ""
+                    updateWakeSensorRegistration()
+                }
                 Intent.ACTION_SCREEN_ON -> unregisterWakeSensor()
             }
         }
@@ -72,6 +79,7 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         SmartScreenOffPrefs.load(this)
         FocusModePrefs.load(this)
+        AppLockPrefs.load(this)
         registerScreenStateReceiver()
         updateOverlay()
         updateWakeSensorRegistration()
@@ -85,6 +93,34 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
                 activeForegroundPackage = pkg
             }
             if (rawPkg.isNotBlank() && rawPkg != packageName) {
+                // Reset unlocked session when user leaves to launcher or another app
+                if (rawPkg != "android" && rawPkg != "com.android.systemui" && rawPkg != unlockedPackage) {
+                    val isLauncher = isLauncherPackage(rawPkg)
+                    if (isLauncher || unlockedPackage.isNotEmpty()) {
+                        unlockedPackage = ""
+                    }
+                }
+
+                // Zero-delay App Lock check (supports Phone Settings com.android.settings too)
+                val lockCfg = AppLockPrefs.get(this)
+                if (lockCfg.isReadyToLock && rawPkg in lockCfg.lockedPackages && rawPkg != unlockedPackage) {
+                    val nowLock = SystemClock.elapsedRealtime()
+                    val isSameRecentLock = rawPkg == lastAppLockTargetPkg && (nowLock - lastAppLockLaunchElapsedMs) < 350L
+                    if (!isSameRecentLock) {
+                        lastAppLockTargetPkg = rawPkg
+                        lastAppLockLaunchElapsedMs = nowLock
+                        val lockIntent = Intent(this, AppLockActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                            putExtra(AppLockActivity.EXTRA_TARGET_PACKAGE, rawPkg)
+                        }
+                        runCatching { startActivity(lockIntent) }
+                        return
+                    }
+                }
+
                 val focusCfg = FocusModePrefs.get(this)
                 if (focusCfg.showWarningOverlay && focusCfg.shouldBlockPackage(this, rawPkg)) {
                     val now = SystemClock.elapsedRealtime()
@@ -108,6 +144,12 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
             }
         }
     }
+
+    private fun isLauncherPackage(pkg: String): Boolean = runCatching {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+        val resolved = packageManager.resolveActivity(homeIntent, 0)
+        resolved?.activityInfo?.packageName == pkg
+    }.getOrDefault(false)
 
     override fun onInterrupt() {
         // No-op: service only reacts to explicit double-taps on its own quick-lock overlay and Focus Mode rules.
@@ -154,12 +196,12 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
         if (cfg.doubleTapTurnOnEnabled && !isInteractive && accelerometer != null) {
             if (!sensorRegistered) {
                 lastKnockElapsedMs = 0L
-                lastAccelMagnitude = SensorManager.GRAVITY_EARTH
+                lastAccelMagnitude = -1f
                 sensorRegistered = runCatching {
                     sensorManager?.registerListener(
                         this,
                         accelerometer,
-                        SensorManager.SENSOR_DELAY_GAME,
+                        SensorManager.SENSOR_DELAY_FASTEST,
                     ) == true
                 }.getOrDefault(false)
             }
@@ -173,6 +215,7 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
         runCatching { sensorManager?.unregisterListener(this) }
         sensorRegistered = false
         lastKnockElapsedMs = 0L
+        lastAccelMagnitude = -1f
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -186,22 +229,26 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
         val y = event.values.getOrNull(1) ?: return
         val z = event.values.getOrNull(2) ?: return
         val mag = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        if (lastAccelMagnitude < 0f) {
+            lastAccelMagnitude = mag
+            return
+        }
         val delta = kotlin.math.abs(mag - lastAccelMagnitude)
         lastAccelMagnitude = mag
 
-        // Thresholds mapped to sensitivity: 1=Gentle, 2=Balanced, 3=Firm
+        // Calibrated thresholds: 1=Gentle, 2=Balanced, 3=Firm
         val knockThreshold = when (cfg.wakeSensitivity) {
-            1 -> 3.0f
-            3 -> 6.8f
-            else -> 4.6f
+            1 -> 2.2f
+            3 -> 5.2f
+            else -> 3.4f
         }
         if (delta < knockThreshold) return
 
         val now = SystemClock.elapsedRealtime()
-        if (now - lastWakeElapsedMs < 1_500L) return
+        if (now - lastWakeElapsedMs < 1_200L) return
 
         val gap = now - lastKnockElapsedMs
-        if (gap in 110L..650L) {
+        if (gap in 80L..800L) {
             lastKnockElapsedMs = 0L
             lastWakeElapsedMs = now
             wakeScreen()
@@ -213,9 +260,9 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     @Suppress("DEPRECATION")
-    private fun wakeScreen() {
+    private fun wakeScreen(force: Boolean = false) {
         val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return
-        if (pm.isInteractive) return
+        if (!force && pm.isInteractive) return
         runCatching {
             val wl = pm.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
@@ -223,7 +270,7 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
                     PowerManager.ON_AFTER_RELEASE,
                 "smilesleep:double_tap_wake",
             )
-            wl.acquire(1_800L)
+            wl.acquire(2_400L)
         }
     }
 
@@ -456,9 +503,28 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
             instance?.updateOverlay()
         }
 
+        fun refreshWakeSensorFromPrefs() {
+            instance?.updateWakeSensorRegistration()
+        }
+
+        fun markAppUnlocked(pkg: String) {
+            instance?.unlockedPackage = pkg
+        }
+
         fun triggerTestLock(): Boolean {
             val svc = instance ?: return false
             return svc.attemptLockScreen(showVideoPausedToast = false, bypassVideoCheck = true)
+        }
+
+        fun triggerTestWakeAfterDelay(delayMs: Long = 3_000L): Boolean {
+            val svc = instance ?: return false
+            val locked = svc.attemptLockScreen(showVideoPausedToast = false, bypassVideoCheck = true)
+            if (locked) {
+                svc.mainHandler.postDelayed({
+                    svc.wakeScreen(force = true)
+                }, delayMs.coerceIn(1_000L, 10_000L))
+            }
+            return locked
         }
     }
 }

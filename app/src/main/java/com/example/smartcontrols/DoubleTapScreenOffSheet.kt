@@ -179,60 +179,72 @@ fun DoubleTapScreenOffSheet(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Hero preview: Portrait FIT video (zero cutting!) + concise description beside it
-                Row(
+                // Hero preview: video top-left, badge & title beside it, full-width description cleanly below
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PortraitFitLoopingVideoPlayer(
-                        videoUrl = DOUBLE_TAP_PREVIEW_VIDEO_URL,
-                        playPauseTestTag = "double_tap_video_play_pause",
-                        modifier = Modifier
-                            .width(152.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .testTag("double_tap_preview_video"),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = surfaceSubtle,
+                        PortraitFitLoopingVideoPlayer(
+                            videoUrl = DOUBLE_TAP_PREVIEW_VIDEO_URL,
+                            playPauseTestTag = "double_tap_video_play_pause",
+                            modifier = Modifier
+                                .width(116.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .testTag("double_tap_preview_video"),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = surfaceSubtle,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.TouchApp,
-                                    contentDescription = null,
-                                    tint = inkPrimary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = "Off & Turn On",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = inkPrimary,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TouchApp,
+                                        contentDescription = null,
+                                        tint = inkPrimary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Off & Turn On",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = inkPrimary,
+                                    )
+                                }
                             }
+                            Text(
+                                text = "Double-tap to turn your screen off or wake it back on",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
+                                ),
+                                color = inkPrimary,
+                            )
+                            Text(
+                                text = "Works across apps with Smart Video Protection.",
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                color = inkSecondary,
+                            )
                         }
-                        Text(
-                            text = "Double-tap to turn your screen off or wake it back on",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 20.sp,
-                            ),
-                            color = inkPrimary,
-                        )
-                        Text(
-                            text = "Turn off your screen by double-tapping your quick-lock zone (it automatically pauses during videos like YouTube). When the screen is off, wake it back on with the Double-Tap / Knock Wake sensor or your phone's built-in Double-Tap to Wake.",
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                            color = inkSecondary,
-                        )
                     }
+                    Text(
+                        text = "Turn off your screen by double-tapping your quick-lock zone (it automatically pauses during videos like YouTube). When the screen is off, double-tap or knock gently to wake it straight back on with the built-in motion wake sensor.",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        color = inkSecondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 if (!supportsGlobalLock) {
@@ -431,6 +443,7 @@ fun DoubleTapScreenOffSheet(
                     testTag = "double_tap_turn_on_switch",
                     onCheckedChange = { checked ->
                         SmartScreenOffPrefs.update(context) { it.copy(doubleTapTurnOnEnabled = checked) }
+                        SmartScreenOffAccessibilityService.refreshWakeSensorFromPrefs()
                         if (checked && !(systemEnabled || serviceRunning)) {
                             showDisclosureDialog = true
                         }
@@ -438,7 +451,7 @@ fun DoubleTapScreenOffSheet(
                 )
 
                 if (config.doubleTapTurnOnEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Wake Tap Sensitivity",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -453,16 +466,17 @@ fun DoubleTapScreenOffSheet(
                                     shape = RoundedCornerShape(50),
                                     color = if (selected) accentDark else surfaceSubtle,
                                     modifier = Modifier
-                                        .height(40.dp)
+                                        .height(48.dp)
                                         .clip(RoundedCornerShape(50))
                                         .clickable {
                                             SmartScreenOffPrefs.update(context) { it.copy(wakeSensitivity = level) }
+                                            SmartScreenOffAccessibilityService.refreshWakeSensorFromPrefs()
                                         }
                                         .testTag("wake_sensitivity_$level"),
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        modifier = Modifier.padding(horizontal = 18.dp),
                                     ) {
                                         Text(
                                             text = label,
@@ -479,27 +493,69 @@ fun DoubleTapScreenOffSheet(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = if (systemEnabled || serviceRunning) Color(0xFF0F7B3F) else inkSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = if (systemEnabled || serviceRunning) {
+                                            "Wake sensor active — listens automatically when screen turns off"
+                                        } else {
+                                            "Enable Accessibility Service above to arm the wake sensor"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = inkPrimary,
+                                    )
+                                }
                                 Text(
-                                    text = "Note: On Android, some phones turn off touch sensing completely when locked. Double-tap / knock wake uses motion sensing when available; you can also enable your phone's hardware Double-Tap to Wake in Display settings.",
+                                    text = "When your screen locks, tap twice firmly on the screen or phone frame to wake the display immediately. Use Test Wake below to lock your screen and watch it wake automatically in 3 seconds.",
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                                     color = inkSecondary,
                                 )
-                                TextButton(
+                                Button(
                                     onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-                                        }.onFailure {
-                                            Toast.makeText(context, "Could not open Display settings.", Toast.LENGTH_SHORT).show()
+                                        val ok = SmartScreenOffAccessibilityService.triggerTestWakeAfterDelay(3_000L)
+                                        if (ok) {
+                                            Toast.makeText(
+                                                context,
+                                                "Screen locking now — it will wake automatically in 3 seconds.",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Please enable Accessibility Service first to test wake.",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
                                         }
                                     },
-                                    modifier = Modifier.testTag("open_hardware_wake_settings_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentDark,
+                                        contentColor = accentOnDark,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("test_wake_button"),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PowerSettingsNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "Open System Wake Settings",
-                                        color = inkPrimary,
+                                        text = "Test Wake (3s)",
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }

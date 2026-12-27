@@ -2,6 +2,7 @@ package com.example.smartcontrols
 
 import android.content.Intent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,6 +59,18 @@ val SMART_CONTROLS_CATALOG: List<SmartControlItem> = listOf(
             "notifications", "silence", "mute", "sim calls", "sim sms", "timer", "schedule", "loop",
         ),
         icon = Icons.Rounded.SelfImprovement,
+        isBuiltInSheet = true,
+    ),
+    SmartControlItem(
+        id = "app_lock",
+        title = "App Lock",
+        subtitle = "Lock apps & Phone Settings with PIN, Pattern, Password, Face Unlock & Intruder Selfie",
+        category = "Privacy & Security",
+        keywords = listOf(
+            "app lock", "lock app", "pin", "pattern", "password", "face unlock", "intruder selfie",
+            "privacy", "security", "protect", "settings lock", "wallpaper", "security question",
+        ),
+        icon = Icons.Rounded.Lock,
         isBuiltInSheet = true,
     ),
 )

@@ -387,61 +387,73 @@ fun FocusModeSheet(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Hero: Portrait FIT video (zero cropping!) + concise description
+                // Hero: video top-left, badge & title beside it, full-width description cleanly below
                 item(key = "hero_preview") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        PortraitFitLoopingVideoPlayer(
-                            videoUrl = FOCUS_MODE_PREVIEW_VIDEO_URL,
-                            playPauseTestTag = "focus_mode_video_play_pause",
-                            modifier = Modifier
-                                .width(156.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .testTag("focus_mode_preview_video"),
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = surfaceSubtle,
+                            PortraitFitLoopingVideoPlayer(
+                                videoUrl = FOCUS_MODE_PREVIEW_VIDEO_URL,
+                                playPauseTestTag = "focus_mode_video_play_pause",
+                                modifier = Modifier
+                                    .width(116.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .testTag("focus_mode_preview_video"),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = surfaceSubtle,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SelfImprovement,
-                                        contentDescription = null,
-                                        tint = inkPrimary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = "Deep Focus",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = inkPrimary,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SelfImprovement,
+                                            contentDescription = null,
+                                            tint = inkPrimary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = "Deep Focus",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = inkPrimary,
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = "Silence distractions & stay locked in",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp,
+                                        lineHeight = 22.sp,
+                                    ),
+                                    color = inkPrimary,
+                                )
+                                Text(
+                                    text = "Only SIM calls and SIM SMS still reach you.",
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                    color = inkSecondary,
+                                )
                             }
-                            Text(
-                                text = "Silence distractions & stay locked in",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 20.sp,
-                                ),
-                                color = inkPrimary,
-                            )
-                            Text(
-                                text = "Choose specific apps or block all apps on a schedule or until you turn Focus off. Notifications are paused while only SIM calls and SIM SMS still reach you.",
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                                color = inkSecondary,
-                            )
                         }
+                        Text(
+                            text = "Choose specific apps or block all apps on a schedule or until you turn Focus off. Non-SIM notifications stay muted while your session runs.",
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                            color = inkSecondary,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
 

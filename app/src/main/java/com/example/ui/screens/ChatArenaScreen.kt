@@ -225,6 +225,7 @@ fun ChatArenaScreen(
     onEditMessage: (messageId: String, newText: String, allowEmpty: Boolean) -> Unit,
     onForwardMessage: (ArenaMessage, List<ArenaChatRoom>, List<ArenaUserProfile>) -> Unit = { _, _, _ -> },
     onTrustContact: (ArenaUserProfile) -> Unit = {},
+    onOpenChangeHomeServer: () -> Unit = {},
     autoReplyEnabled: Boolean = false,
     autoReplyText: String = "",
     autoReplyImageUrl: String = "",
@@ -287,7 +288,6 @@ fun ChatArenaScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
-    var showRegionPickerDialog by remember { mutableStateOf(false) }
     var showMyStatusEditor by remember { mutableStateOf(false) }
     var activeEventDialog by remember { mutableStateOf<ArenaEventBanner?>(null) }
     var inspectPeerProfile by remember { mutableStateOf<ArenaUserProfile?>(null) }
@@ -394,7 +394,7 @@ fun ChatArenaScreen(
             },
             onOpenFriendDuel = onOpenFriendDuel,
             onCancelFriendDuel = onCancelFriendDuel,
-            onOpenSwitchRegion = { showRegionPickerDialog = true },
+            onOpenSwitchRegion = onOpenChangeHomeServer,
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
                 (peerProfilesCache[targetUid] ?: arenaDirectory.firstOrNull { it.userId == targetUid }?.toArenaProfile())?.let {
@@ -858,29 +858,6 @@ fun ChatArenaScreen(
                                                         Text(
                                                             text = "$currentCountryCode • $memberCount member${if (memberCount == 1) "" else "s"}",
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                }
-                                                Surface(
-                                                    shape = RoundedCornerShape(50),
-                                                    color = Color(0x33FFFFFF),
-                                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.45f)),
-                                                    modifier = Modifier
-                                                        .height(32.dp)
-                                                        .clip(RoundedCornerShape(50))
-                                                        .clickable { showRegionPickerDialog = true }
-                                                        .testTag("arena_switch_region_button"),
-                                                ) {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = "Switch",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                                             color = Color.White,
                                                             maxLines = 1,
                                                             softWrap = false,
@@ -2084,118 +2061,6 @@ fun ChatArenaScreen(
             },
             onPickCustomGalleryUri = onPickCustomGalleryUri,
             onDismiss = { showWallpaperDialog = false },
-        )
-    }
-
-    if (showRegionPickerDialog) {
-        val context = LocalContext.current
-        val allCountries = remember(context) { CountryCatalog.all(context) }
-        val myHomeCountry = myProfile?.countryCode.orEmpty().uppercase()
-        var loungeSearchQuery by remember { mutableStateOf("") }
-        val priorityList = remember(myHomeCountry, activeLoungeCountryCode) {
-            listOfNotNull(
-                activeLoungeCountryCode.takeIf { it.isNotBlank() },
-                myHomeCountry.takeIf { it.isNotBlank() },
-            )
-        }
-        val smartCountries = remember(allCountries, loungeSearchQuery, countryMemberCounts, priorityList) {
-            CountryCatalog.smartSearch(
-                countries = allCountries,
-                query = loungeSearchQuery,
-                regionFilter = "All",
-                priorityCodes = priorityList,
-                memberCounts = countryMemberCounts,
-            )
-        }
-        AlertDialog(
-            onDismissRequest = { showRegionPickerDialog = false },
-            title = { Text("Regional Lounges (${allCountries.size})", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = loungeSearchQuery,
-                        onValueChange = { loungeSearchQuery = it },
-                        placeholder = { Text("Search country, code, or city...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (loungeSearchQuery.isNotEmpty()) {
-                                IconButton(onClick = { loungeSearchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lounge_country_search_input"),
-                    )
-                    LazyColumn(
-                        modifier = Modifier.height(275.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(smartCountries, key = { it.code }) { country ->
-                            val isSelected = country.code.equals(activeLoungeCountryCode, ignoreCase = true)
-                            val cnt = countryMemberCounts[country.code.uppercase()] ?: 0
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) smile.blueSoft else smile.mutedPill.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, if (isSelected) primary else smile.divider),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        onSwitchLoungeCountry(country.code)
-                                        showRegionPickerDialog = false
-                                    }
-                                    .testTag("lounge_country_${country.code.lowercase()}"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    CountryIllustrationBadge(
-                                        countryCode = country.code,
-                                        size = 30.dp,
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${country.name} Lounge",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "${country.region} • $cnt member${if (cnt == 1) "" else "s"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Surface(shape = RoundedCornerShape(50), color = primary) {
-                                            Text(
-                                                text = "ACTIVE",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showRegionPickerDialog = false }) { Text("Close") }
-            },
         )
     }
 }

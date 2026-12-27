@@ -185,6 +185,27 @@
       },
       "required": ["title", "category", "importance", "description", "submittedByUid", "submittedByName", "status", "createdAt", "updatedAt"]
     },
+    "UtilityRecommendation": {
+      "title": "Utility Recommendation",
+      "description": "User-submitted idea for a new Smart Controls system utility with optional Photo Picker image or HTTPS URL, reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Suggested utility title (1-140 chars)." },
+        "description": { "type": "string", "description": "Detailed description of what the utility should do and why it helps (1-1500 chars)." },
+        "imageUrl": { "type": "string", "description": "Optional HTTPS reference image URL." },
+        "imageBase64": { "type": "string", "description": "Optional compressed JPEG Base64 reference image." },
+        "submittedByUid": { "type": "string", "description": "Firebase Auth UID of submitting user." },
+        "submittedByName": { "type": "string", "description": "Display name of submitting user." },
+        "submittedByEmail": { "type": "string", "description": "Email of submitting user for admin reference." },
+        "submittedByHandle": { "type": "string", "description": "Arena handle of submitting user." },
+        "submittedByAvatarBase64": { "type": "string", "description": "Optional compressed avatar Base64 thumbnail." },
+        "status": { "type": "string", "enum": ["pending", "done", "declined"] },
+        "adminMessage": { "type": "string", "description": "Optional admin completion/decline note." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "submittedByUid", "submittedByName", "status", "createdAt", "updatedAt"]
+    },
     "UserSubscription": {
       "title": "User Subscription",
       "description": "Owner-only synced Pro plan entitlement, AI credits counter, monthly renewal timestamp, and rewarded-ad progress.",
@@ -443,6 +464,10 @@
     "/shared_knowledge/{itemId}": {
       "schema": "SharedKnowledgeItem",
       "description": "WisdomHub curated educational YouTube videos and shorts shared by signed-in users with customized profiles, valuable takeaway notes, unique per-user view tracking (viewedByUids), and loves."
+    },
+    "/utility_recommendations/{recId}": {
+      "schema": "UtilityRecommendation",
+      "description": "User-submitted Smart Controls utility recommendations readable by owner and admins; admins mark done or declined."
     }
   }
 }

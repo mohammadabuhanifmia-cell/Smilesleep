@@ -201,7 +201,6 @@ fun HomeScreen(
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
     val smile = SmileTheme.colors
-    var showServerLoadingGif by remember { mutableStateOf(false) }
     var showServerInfoSheet by remember { mutableStateOf(false) }
 
     val slides = remember(homeBanners) {
@@ -408,7 +407,7 @@ fun HomeScreen(
                     onNavButtonBoundsChanged = onNavButtonBoundsChanged,
                     onOpenNavDrawer = onOpenNavDrawer,
                     onBrandLogoClick = { easterEggTrigger++ },
-                    onServerHomeClick = { showServerLoadingGif = true },
+                    onServerHomeClick = { showServerInfoSheet = true },
                     homeServerCode = activeHomeCode,
                     homeServerMemberCount = countryMemberCounts[activeHomeCode] ?: 0,
                     trailingAccessory = {
@@ -1478,48 +1477,6 @@ fun HomeScreen(
                     ),
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
                 )
-            }
-        }
-
-        // One-shot Server Home loading GIF before revealing the Server Info sheet
-        if (showServerLoadingGif) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable {
-                        showServerLoadingGif = false
-                        showServerInfoSheet = true
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = smile.cardSurface,
-                    shadowElevation = 10.dp,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OneShotGifPlayer(
-                            url = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqS6dm5HcIQvHs6LVJ3fMpRx2ClSeFano5Twb4",
-                            onFinished = {
-                                showServerLoadingGif = false
-                                showServerInfoSheet = true
-                            },
-                            contentDescription = "Loading your home server",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(180.dp),
-                        )
-                        Text(
-                            text = "Connecting to your home server...",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
             }
         }
 

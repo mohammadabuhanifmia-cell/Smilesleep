@@ -729,8 +729,9 @@ fun SmilesleepTopBar(
                     }
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = smile.blueSoft,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        color = if (smile.isNight) smile.cardSurface else Color.White,
+                        border = BorderStroke(1.dp, smile.divider),
+                        shadowElevation = if (smile.isNight) 0.dp else 1.dp,
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .minimumInteractiveComponentSize()
@@ -750,12 +751,12 @@ fun SmilesleepTopBar(
                             Icon(
                                 imageVector = Icons.Rounded.LocationOn,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
                                 text = "Home • $serverName",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -763,15 +764,15 @@ fun SmilesleepTopBar(
                             if (homeServerMemberCount > 0) {
                                 Text(
                                     text = "($homeServerMemberCount)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = "Open home server details",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
                         }

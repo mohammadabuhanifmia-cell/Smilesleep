@@ -1280,3 +1280,52 @@ test("shared_knowledge enforces YouTube ID validation, signed-in reads, view inc
   // Admin can delete
   await assertSucceeds(admin.collection("shared_knowledge").doc("sk_1").delete());
 });
+
+test("utility_recommendations enforces owner create/read-own and admin-only review", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 5000);
+  const rec = {
+    title: "Shake for Flashlight",
+    description: "Toggle flashlight quickly when double-shaking the device.",
+    imageUrl: "https://example.com/ref.png",
+    submittedByUid: "alice-1",
+    submittedByName: "Alice",
+    submittedByEmail: "alice@example.com",
+    submittedByHandle: "alice",
+    status: "pending",
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertFails(unauth.collection("utility_recommendations").doc("u1").set(rec));
+  await assertFails(bob.collection("utility_recommendations").doc("u1").set(rec));
+  await assertSucceeds(alice.collection("utility_recommendations").doc("u1").set(rec));
+  await assertFails(bob.collection("utility_recommendations").doc("u1").get());
+  await assertSucceeds(alice.collection("utility_recommendations").doc("u1").get());
+  await assertSucceeds(admin.collection("utility_recommendations").get());
+  await assertFails(
+    alice.collection("utility_recommendations").doc("u1").update({
+      status: "done",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    admin.collection("utility_recommendations").doc("u1").update({
+      status: "done",
+      adminMessage: "Added in Smart Controls!",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.collection("utility_recommendations").doc("u1").delete());
+  await assertSucceeds(admin.collection("utility_recommendations").doc("u1").delete());
+});

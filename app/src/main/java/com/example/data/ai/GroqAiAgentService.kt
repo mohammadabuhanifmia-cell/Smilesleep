@@ -511,4 +511,33 @@ class GroqAiAgentService {
             txt
         }
     }
+
+    suspend fun recommendSmartControl(
+        query: String,
+        catalogDescription: String,
+    ): Result<Pair<String, String>> {
+        val sys = """
+            You are the built-in Smart Controls assistant inside Smilesleep.
+            Given a user's request and the list of available system utility controls (each with an exact id), choose the single best matching control id and explain in 1-2 short plain-English sentences how to use it.
+            If no control closely matches, return controlId as empty string and briefly suggest submitting it using the 3-dot menu -> "Recommend a Utility".
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"controlId":"exact_id_or_empty","explanation":"Short helpful explanation here"}
+        """.trimIndent()
+        val prompt = """
+            User request: "$query"
+            Available controls:
+            $catalogDescription
+        """.trimIndent()
+        return callJsonCompletion(
+            systemPrompt = sys,
+            userPrompt = prompt,
+            maxTokens = 220,
+            forceJsonObject = true,
+        ).mapCatching { obj ->
+            val id = obj.optString("controlId").trim()
+            val explanation = obj.optString("explanation").trim()
+            if (explanation.isBlank()) throw IllegalStateException("AI returned an empty answer.")
+            id to explanation
+        }
+    }
 }

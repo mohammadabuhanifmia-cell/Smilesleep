@@ -73,7 +73,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.style.TextAlign
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
@@ -85,6 +89,7 @@ enum class ExploreHubLaunchAction {
     SMILE_CLAW_MODELS,
     SMILE_CLAW_MEMORY,
     SHARE_KNOWLEDGE,
+    SMART_CONTROLS,
 }
 
 private data class ExploreHubTool(
@@ -101,6 +106,9 @@ private data class ExploreHubTool(
 @Composable
 fun ExploreHubScreen(
     viewModel: SmileClawViewModel,
+    isSignedIn: Boolean = false,
+    isSigningIn: Boolean = false,
+    onSignInClick: () -> Unit = {},
     onBack: () -> Unit,
     onOpenSmileClaw: (ExploreHubLaunchAction) -> Unit,
 ) {
@@ -113,7 +121,9 @@ fun ExploreHubScreen(
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
 
-    var showNoticeModal by rememberSaveable(hasSeenNotice) { mutableStateOf(!hasSeenNotice) }
+    var showNoticeModal by rememberSaveable(hasSeenNotice, isSignedIn) {
+        mutableStateOf(isSignedIn && !hasSeenNotice)
+    }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val modelStatusLabel = remember(engineState, downloadState) {
@@ -155,6 +165,19 @@ fun ExploreHubScreen(
                 fallbackIcon = Icons.Rounded.PlayCircleOutline,
                 badge = "Videos & Shorts",
                 action = ExploreHubLaunchAction.SHARE_KNOWLEDGE,
+            ),
+            ExploreHubTool(
+                id = "smart_controls",
+                title = "Smart Controls",
+                subtitle = "System & Quick Gestures",
+                keywords = listOf(
+                    "smart", "controls", "system", "settings", "custom", "double tap", "lock",
+                    "screen off", "turn off", "display", "battery", "dnd", "accessibility", "utility",
+                ),
+                iconUrl = SMART_CONTROLS_ICON_URL,
+                fallbackIcon = Icons.Rounded.Tune,
+                badge = "System Tools",
+                action = ExploreHubLaunchAction.SMART_CONTROLS,
             ),
         )
     }
@@ -237,6 +260,88 @@ fun ExploreHubScreen(
                 }
             }
 
+            if (!isSignedIn) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = smile.cardSurface,
+                        border = BorderStroke(1.dp, smile.divider),
+                        shadowElevation = if (smile.isNight) 0.dp else 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 420.dp)
+                            .testTag("explore_hub_signin_gate"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = smile.blueSoft,
+                                modifier = Modifier.size(64.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Sign in required",
+                                        tint = primary,
+                                        modifier = Modifier.size(32.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Sign In to Open Explore Hub",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "Explore Hub utilities — including Smile Offline Assistant, WisdomHub, and Smart Controls — require a Google account to protect your recommendations and keep your profile synced.",
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = onSignInClick,
+                                enabled = !isSigningIn,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primary,
+                                    contentColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("explore_hub_signin_button"),
+                            ) {
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Signing in...", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text("Continue with Google", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            TextButton(onClick = onBack) {
+                                Text("Go Back")
+                            }
+                        }
+                    }
+                }
+            } else {
             // Smart Search Bar
             ExploreHubSearchBar(
                 query = searchQuery,
@@ -315,10 +420,11 @@ fun ExploreHubScreen(
                     }
                 }
             }
+            }
         }
     }
 
-    if (showNoticeModal) {
+    if (isSignedIn && showNoticeModal) {
         ExploreHubWelcomeDialog(
             onDismiss = {
                 viewModel.markExploreHubNoticeSeen()
@@ -407,7 +513,11 @@ private fun ExploreHubToolCard(
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
     val accentColor = remember(tool.id, primary) {
-        if (tool.id == "share_knowledge") Color(0xFF0EA5E9) else primary
+        when (tool.id) {
+            "share_knowledge" -> Color(0xFF0EA5E9)
+            "smart_controls" -> if (smile.isNight) Color.White else Color(0xFF1F1F1F)
+            else -> primary
+        }
     }
 
     Surface(

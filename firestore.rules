@@ -1285,5 +1285,54 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() || (isSignedIn() && existing().authorUid == request.auth.uid);
     }
+
+    // Smart Controls Utility Recommendations: signed-in users submit & read own; admins review & mark done/declined.
+    function isValidUtilityRecStatus(status) {
+      return status in ['pending', 'done', 'declined'];
+    }
+
+    function isValidUtilityRecommendation(d) {
+      return d.keys().hasAll(['title', 'description', 'submittedByUid', 'submittedByName', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'title', 'description', 'imageUrl', 'imageBase64',
+          'submittedByUid', 'submittedByName', 'submittedByEmail',
+          'submittedByHandle', 'submittedByAvatarBase64',
+          'status', 'adminMessage', 'createdAt', 'updatedAt'
+        ])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 140
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 1500
+        && (!('imageUrl' in d) || isHttpsUrl(d.imageUrl))
+        && (!('imageBase64' in d) || (d.imageBase64 is string && d.imageBase64.size() <= 250000))
+        && d.submittedByUid is string && d.submittedByUid.size() >= 1 && d.submittedByUid.size() <= 128
+        && d.submittedByName is string && d.submittedByName.size() >= 1 && d.submittedByName.size() <= 100
+        && (!('submittedByEmail' in d) || (d.submittedByEmail is string && d.submittedByEmail.size() <= 160))
+        && (!('submittedByHandle' in d) || (d.submittedByHandle is string && d.submittedByHandle.size() <= 40))
+        && (!('submittedByAvatarBase64' in d) || (d.submittedByAvatarBase64 is string && d.submittedByAvatarBase64.size() <= 240000))
+        && d.status is string && isValidUtilityRecStatus(d.status)
+        && (!('adminMessage' in d) || (d.adminMessage is string && d.adminMessage.size() <= 300))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /utility_recommendations/{recId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(recId)
+        && isValidUtilityRecommendation(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminMessage' in incoming())
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isAdmin()
+        && isValidId(recId)
+        && isValidUtilityRecommendation(incoming())
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
+      allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
+    }
   }
 }

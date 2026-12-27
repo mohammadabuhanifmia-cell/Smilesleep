@@ -103,6 +103,7 @@ enum class NotificationTarget(val label: String) {
     CHAT_ARENA("Chat Arena"),
     PRAYER_ADHAN("Prayer & Adhan"),
     SLEEP_ANALYTICS("Sleep Analytics"),
+    SMART_CONTROLS("Smart Controls"),
     HOME("Go Home"),
 }
 

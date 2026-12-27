@@ -312,6 +312,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _allBugReports = MutableStateFlow<List<BugReport>>(emptyList())
     val allBugReports: StateFlow<List<BugReport>> = _allBugReports.asStateFlow()
 
+    private val smartControlsRepo = com.example.smartcontrols.SmartControlsRepository()
+    private val _allUtilityRecommendations = MutableStateFlow<List<com.example.smartcontrols.UtilityRecommendation>>(emptyList())
+    val allUtilityRecommendations: StateFlow<List<com.example.smartcontrols.UtilityRecommendation>> = _allUtilityRecommendations.asStateFlow()
+
     private val _myCreditOrders = MutableStateFlow<List<CreditTopUpOrder>>(emptyList())
     val myCreditOrders: StateFlow<List<CreditTopUpOrder>> = _myCreditOrders.asStateFlow()
 
@@ -410,6 +414,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var allRecsListenerJob: Job? = null
     private var myBugsListenerJob: Job? = null
     private var allBugsListenerJob: Job? = null
+    private var myUtilityRecsListenerJob: Job? = null
+    private var allUtilityRecsListenerJob: Job? = null
     private var myCreditOrdersListenerJob: Job? = null
     private var allCreditOrdersListenerJob: Job? = null
     private var subscriptionListenerJob: Job? = null
@@ -1901,6 +1907,48 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        myUtilityRecsListenerJob?.cancel()
+        myUtilityRecsListenerJob = viewModelScope.launch {
+            smartControlsRepo.observeMyRecommendations(user.uid).collect { res ->
+                res.onSuccess { list ->
+                    val relevant = list.filter { it.status == "done" || it.status == "declined" }
+                    relevant.forEach { rec ->
+                        val key = "utilrec_${rec.id}_${rec.status}"
+                        val notifyNow = shouldNotifyItem(key, rec.updatedAt)
+                        markNotifItemSeen(user.uid, key)
+                        if (notifyNow) {
+                            val title = if (rec.status == "done") {
+                                "Utility Request Done: ${rec.title}"
+                            } else {
+                                "Utility Request Update: ${rec.title}"
+                            }
+                            val body = rec.adminMessage?.takeIf { it.isNotBlank() }
+                                ?: if (rec.status == "done") {
+                                    "Your suggested Smart Controls utility \"${rec.title}\" has been completed!"
+                                } else {
+                                    "Your suggested utility \"${rec.title}\" was reviewed by the team."
+                                }
+                            repo.insertNotification(
+                                AppNotificationEntity(
+                                    title = title,
+                                    body = body,
+                                    type = if (rec.status == "done") "UTILITY_DONE" else "UTILITY_UPDATE",
+                                    targetScreen = NotificationTarget.SMART_CONTROLS.name,
+                                ),
+                            )
+                            ReminderScheduler.postSystemNotification(
+                                context = app,
+                                notificationId = 8850 + (rec.id.hashCode() and 0xFF),
+                                title = title,
+                                body = body,
+                                target = NotificationTarget.SMART_CONTROLS,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         myRecsListenerJob = viewModelScope.launch {
             repo.observeMyRecommendations(user.uid).collect { res ->
                 res.onSuccess { list ->
@@ -2194,6 +2242,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         allRecsListenerJob?.cancel()
         myBugsListenerJob?.cancel()
         allBugsListenerJob?.cancel()
+        myUtilityRecsListenerJob?.cancel()
+        allUtilityRecsListenerJob?.cancel()
         myCreditOrdersListenerJob?.cancel()
         allCreditOrdersListenerJob?.cancel()
         subscriptionListenerJob?.cancel()
@@ -2243,6 +2293,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         allRecsListenerJob = null
         myBugsListenerJob = null
         allBugsListenerJob = null
+        myUtilityRecsListenerJob = null
+        allUtilityRecsListenerJob = null
         myCreditOrdersListenerJob = null
         allCreditOrdersListenerJob = null
         subscriptionListenerJob = null
@@ -2278,6 +2330,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _allRecommendations.value = emptyList()
         _myBugReports.value = emptyList()
         _allBugReports.value = emptyList()
+        _allUtilityRecommendations.value = emptyList()
         _myCreditOrders.value = emptyList()
         _allCreditOrders.value = emptyList()
         _arenaProfile.value = null
@@ -3682,6 +3735,67 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             val res = repo.deleteBugReport(report.id)
             res.onSuccess { showMessage("Deleted bug report \"${report.title}\"") }
                 .onFailure { err -> showMessage(err.message ?: "Could not delete report.") }
+        }
+    }
+
+    fun submitUtilityRecommendation(
+        title: String,
+        description: String,
+        imageUrl: String?,
+        imageBase64: String?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            onDone(false, "Please sign in with Google to recommend a utility.")
+            return
+        }
+        val profile = _arenaProfile.value
+        val displayName = profile?.displayName?.takeIf { it.isNotBlank() }
+            ?: user.displayName?.takeIf { it.isNotBlank() }
+            ?: "Smilesleep User"
+        viewModelScope.launch {
+            val res = smartControlsRepo.submitRecommendation(
+                uid = user.uid,
+                displayName = displayName,
+                email = user.email,
+                handle = profile?.handle,
+                avatarBase64 = profile?.avatarBase64,
+                title = title,
+                description = description,
+                imageUrl = imageUrl,
+                imageBase64 = imageBase64,
+            )
+            res.onSuccess {
+                showMessage("Utility recommendation sent to Admin!")
+                onDone(true, "Sent! You'll be notified when it's reviewed or added.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not send recommendation.")
+            }
+        }
+    }
+
+    fun adminReviewUtilityRecommendation(
+        rec: com.example.smartcontrols.UtilityRecommendation,
+        newStatus: String,
+        adminNote: String?,
+    ) {
+        viewModelScope.launch {
+            val res = smartControlsRepo.reviewRecommendation(rec.id, newStatus, adminNote)
+            res.onSuccess {
+                val label = if (newStatus == "done") "Marked done & notified ${rec.submittedByName}" else "Updated \"${rec.title}\""
+                showMessage(label)
+            }.onFailure { err ->
+                showMessage(err.message ?: "Could not update utility recommendation.")
+            }
+        }
+    }
+
+    fun adminDeleteUtilityRecommendation(rec: com.example.smartcontrols.UtilityRecommendation) {
+        viewModelScope.launch {
+            val res = smartControlsRepo.deleteRecommendation(rec.id)
+            res.onSuccess { showMessage("Deleted \"${rec.title}\"") }
+                .onFailure { err -> showMessage(err.message ?: "Could not delete recommendation.") }
         }
     }
 
@@ -5840,6 +5954,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         allBugsListenerJob = viewModelScope.launch {
             repo.observeAllBugReports().collect { res ->
                 res.onSuccess { _allBugReports.value = it }
+            }
+        }
+        allUtilityRecsListenerJob?.cancel()
+        allUtilityRecsListenerJob = viewModelScope.launch {
+            smartControlsRepo.observeAllRecommendationsForAdmin().collect { res ->
+                res.onSuccess { _allUtilityRecommendations.value = it }
             }
         }
         allCreditOrdersListenerJob?.cancel()

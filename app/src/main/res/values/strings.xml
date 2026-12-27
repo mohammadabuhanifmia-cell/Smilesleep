@@ -40,4 +40,9 @@
     <!-- Google AdMob Live Production IDs for Smilesleep (Pro 1 Month Reward) -->
     <string name="admob_app_id" translatable="false">ca-app-pub-2942046694581159~5910708626</string>
     <string name="admob_rewarded_ad_unit_id" translatable="false">ca-app-pub-2942046694581159/4994725544</string>
+
+    <!-- Smart Controls Double-Tap Screen Off Accessibility Service -->
+    <string name="smart_screen_off_service_label">Smart Controls Double-Tap Screen Off</string>
+    <string name="smart_screen_off_service_summary">Locks your screen on double-tap and pauses during videos</string>
+    <string name="smart_screen_off_service_desc">Displays a small optional quick-lock zone you can double-tap to turn off and lock your screen. Also checks the active app package name solely on-device to pause locking while you watch videos (like YouTube). No screen text or personal data is ever read or sent anywhere.</string>
 </resources>

@@ -239,6 +239,9 @@ fun AdminScreen(
     userSurveys: List<com.example.data.UserSurveySubmission> = emptyList(),
     onToggleSurveyReviewed: (surveyId: String, reviewed: Boolean) -> Unit = { _, _ -> },
     onDeleteSurvey: (surveyId: String) -> Unit = {},
+    allUtilityRecommendations: List<com.example.smartcontrols.UtilityRecommendation> = emptyList(),
+    onReviewUtilityRecommendation: (com.example.smartcontrols.UtilityRecommendation, String, String?) -> Unit = { _, _, _ -> },
+    onDeleteUtilityRecommendation: (com.example.smartcontrols.UtilityRecommendation) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -250,6 +253,9 @@ fun AdminScreen(
     val pendingOrderCount = remember(allCreditOrders) { allCreditOrders.count { it.status == "pending" } }
     val safetyReportCount = allSafetyReports.size
     val unreviewedSurveyCount = remember(userSurveys) { userSurveys.count { !it.reviewed } }
+    val pendingUtilityCount = remember(allUtilityRecommendations) {
+        allUtilityRecommendations.count { it.status == "pending" }
+    }
     var trackToDelete by remember { mutableStateOf<CloudExploreTrack?>(null) }
     var storyToDelete by remember { mutableStateOf<SleepStory?>(null) }
 
@@ -483,6 +489,7 @@ fun AdminScreen(
                     "Updates",
                     if (unreviewedSurveyCount > 0) "Surveys ($unreviewedSurveyCount)" else "Surveys",
                     "Manage",
+                    if (pendingUtilityCount > 0) "Utilities ($pendingUtilityCount)" else "Utilities",
                 )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -643,6 +650,12 @@ fun AdminScreen(
                         onPlay = onPlayExploreTrack,
                         onDeleteRequest = { trackToDelete = it },
                         onGoAdd = { activeSection = 3 },
+                    )
+
+                    16 -> AdminUtilityRequestsSection(
+                        requests = allUtilityRecommendations,
+                        onReview = onReviewUtilityRecommendation,
+                        onDelete = onDeleteUtilityRecommendation,
                     )
                 }
             }

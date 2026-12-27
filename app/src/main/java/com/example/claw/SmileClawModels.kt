@@ -106,6 +106,10 @@ const val WISDOM_HUB_BG_TILE_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4Q6Yb7ieEucslIMYBngkedJvZUCrDw8t3hjW"
 const val WISDOM_HUB_LIKE_BURST_GIF_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqE1nRfSzYukHbWZVflhsSUqc4Fv96GQPOt1M5"
+const val SMART_CONTROLS_ICON_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqMfhSMn40p6d9ErxLCBP8JWK5f1GiwAeRYqT4"
+const val DOUBLE_TAP_PREVIEW_VIDEO_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqVuKlf5JNqlxwHnS7YPMJ4Fp9U521v3fOgr6t"
 
 val LFM3_DEFAULT_CATALOG: List<SmileClawModelVariant> = listOf(
     SmileClawModelVariant(

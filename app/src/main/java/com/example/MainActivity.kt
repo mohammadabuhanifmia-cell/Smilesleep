@@ -410,6 +410,7 @@ private fun SmilesleepMainApp(
     val allRecommendations by vm.allRecommendations.collectAsStateWithLifecycle()
     val myBugReports by vm.myBugReports.collectAsStateWithLifecycle()
     val allBugReports by vm.allBugReports.collectAsStateWithLifecycle()
+    val allUtilityRecommendations by vm.allUtilityRecommendations.collectAsStateWithLifecycle()
     val myCreditOrders by vm.myCreditOrders.collectAsStateWithLifecycle()
     val allCreditOrders by vm.allCreditOrders.collectAsStateWithLifecycle()
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
@@ -513,6 +514,7 @@ private fun SmilesleepMainApp(
     var showAiAssistant by remember { mutableStateOf(false) }
     var showExploreHub by remember { mutableStateOf(false) }
     var showShareKnowledge by remember { mutableStateOf(false) }
+    var showSmartControls by remember { mutableStateOf(false) }
     var showSmileClaw by remember { mutableStateOf(false) }
     var smileClawLaunchAction by remember { mutableStateOf(ExploreHubLaunchAction.SMILE_CLAW_CHAT) }
     var smileClawOpenSchedule by remember { mutableStateOf(false) }
@@ -655,6 +657,10 @@ private fun SmilesleepMainApp(
                 }
                 NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                 NotificationTarget.SLEEP_ANALYTICS -> showSleepAnalytics = true
+                NotificationTarget.SMART_CONTROLS -> {
+                    showExploreHub = true
+                    showSmartControls = true
+                }
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -1127,6 +1133,7 @@ private fun SmilesleepMainApp(
                                 onOpenFriendDuel = vm::openFriendDuel,
                                 onCancelFriendDuel = vm::cancelFriendDuel,
                                 onOpenNavDrawer = { showRightNavDrawer = true },
+                                onOpenChangeHomeServer = { showServerSwitcher = true },
                                 onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
@@ -1554,6 +1561,10 @@ private fun SmilesleepMainApp(
                             NotificationTarget.CHAT_ARENA -> currentTab = AppDestination.ARENA
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.SLEEP_ANALYTICS -> showSleepAnalytics = true
+                            NotificationTarget.SMART_CONTROLS -> {
+                                showExploreHub = true
+                                showSmartControls = true
+                            }
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -1652,14 +1663,19 @@ private fun SmilesleepMainApp(
             ) {
                 ExploreHubScreen(
                     viewModel = clawVm,
+                    isSignedIn = currentUser != null,
+                    isSigningIn = isSigningIn,
+                    onSignInClick = onSignInClick,
                     onBack = { showExploreHub = false },
                     onOpenSmileClaw = { action ->
-                        if (action == ExploreHubLaunchAction.SHARE_KNOWLEDGE) {
-                            showShareKnowledge = true
-                        } else {
-                            smileClawLaunchAction = action
-                            smileClawOpenSchedule = action == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
-                            showSmileClaw = true
+                        when (action) {
+                            ExploreHubLaunchAction.SHARE_KNOWLEDGE -> showShareKnowledge = true
+                            ExploreHubLaunchAction.SMART_CONTROLS -> showSmartControls = true
+                            else -> {
+                                smileClawLaunchAction = action
+                                smileClawOpenSchedule = action == ExploreHubLaunchAction.SMILE_CLAW_SCHEDULE_NOTES
+                                showSmileClaw = true
+                            }
                         }
                     },
                 )
@@ -1683,6 +1699,22 @@ private fun SmilesleepMainApp(
                     onToggleFollow = { targetUid, targetName -> vm.toggleFollowAuthor(targetUid, targetName) },
                     onSignInClick = onSignInClick,
                     onBack = { showShareKnowledge = false },
+                )
+            }
+
+            // Smart Controls (System Customization & Smart Utilities) Overlay
+            AnimatedVisibility(
+                visible = showSmartControls,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                com.example.smartcontrols.SmartControlsScreen(
+                    isSignedIn = currentUser != null,
+                    onSignInClick = onSignInClick,
+                    onSubmitUtilityRecommendation = { title, desc, imgUrl, imgBase64, onDone ->
+                        vm.submitUtilityRecommendation(title, desc, imgUrl, imgBase64, onDone)
+                    },
+                    onBack = { showSmartControls = false },
                 )
             }
 
@@ -2037,6 +2069,13 @@ private fun SmilesleepMainApp(
                     onDeleteSurvey = { surveyId ->
                         userSurveys.firstOrNull { it.id == surveyId }?.let { vm.adminDeleteSurvey(it) }
                     },
+                    allUtilityRecommendations = allUtilityRecommendations,
+                    onReviewUtilityRecommendation = { rec, status, note ->
+                        vm.adminReviewUtilityRecommendation(rec, status, note)
+                    },
+                    onDeleteUtilityRecommendation = { rec ->
+                        vm.adminDeleteUtilityRecommendation(rec)
+                    },
                     onDismiss = { showAdmin = false },
                 )
             }
@@ -2129,6 +2168,7 @@ private fun SmilesleepMainApp(
                 !showAiAssistant &&
                 !showExploreHub &&
                 !showShareKnowledge &&
+                !showSmartControls &&
                 !showSmileClaw &&
                 !showAdmin &&
                 !showCredits &&

@@ -77,12 +77,14 @@ import com.example.arena.ArenaNotificationHelper
 import com.example.data.ScheduledAiTaskEntity
 import com.example.data.AUTO_REPLY_COOLDOWN_MS
 import com.example.data.HOME_SERVER_SWITCH_COOLDOWN_MS
+import com.example.data.SleepAlarmSpec
 import com.example.data.SleepSessionLogEntity
 import com.example.data.SleepStory
 import com.example.data.SleepTemplate
 import com.example.data.SleepTemplateCodec
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
+import com.example.data.encodeMixerLevels
 import com.example.data.UserSurveySubmission
 import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
@@ -446,6 +448,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val roomUnreadListenerJobs = mutableMapOf<String, Job>()
     private var isAppInForeground: Boolean = true
     private var friendDuelsListenerJob: Job? = null
+    private var userAlarmsListenerJob: Job? = null
+    private var initialCloudAlarmsPushed: Boolean = false
+    private val pendingPlaybackCommands = mutableListOf<PlaybackCommand>()
+    private var playbackBootJob: Job? = null
     private val rewardedDuelIds = mutableSetOf<String>()
     private var lastPresenceTouchMs: Long = 0L
     private var lastTypingPingMs: Long = 0L
@@ -1031,20 +1037,36 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun ensureServiceAndRun(command: PlaybackCommand) {
-        if (PlaybackBridge.commandHandler == null) {
-            SmilesleepPlaybackService.startServiceIfNeeded(app)
-            viewModelScope.launch {
-                repeat(20) {
-                    if (PlaybackBridge.commandHandler != null) {
-                        PlaybackBridge.dispatch(command)
-                        return@launch
-                    }
-                    kotlinx.coroutines.delay(80L)
-                }
-                PlaybackBridge.dispatch(command)
-            }
-        } else {
+        val handler = PlaybackBridge.commandHandler
+        if (handler != null) {
             PlaybackBridge.dispatch(command)
+            return
+        }
+        synchronized(pendingPlaybackCommands) {
+            pendingPlaybackCommands.add(command)
+        }
+        SmilesleepPlaybackService.startServiceIfNeeded(app)
+        if (playbackBootJob?.isActive == true) return
+        playbackBootJob = viewModelScope.launch {
+            repeat(30) {
+                val ready = PlaybackBridge.commandHandler
+                if (ready != null) {
+                    val toRun = synchronized(pendingPlaybackCommands) {
+                        val copy = pendingPlaybackCommands.toList()
+                        pendingPlaybackCommands.clear()
+                        copy
+                    }
+                    toRun.forEach { ready.invoke(it) }
+                    return@launch
+                }
+                kotlinx.coroutines.delay(70L)
+            }
+            val fallback = synchronized(pendingPlaybackCommands) {
+                val copy = pendingPlaybackCommands.toList()
+                pendingPlaybackCommands.clear()
+                copy
+            }
+            fallback.forEach { PlaybackBridge.dispatch(it) }
         }
     }
 
@@ -1053,8 +1075,27 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             openExternalUrl(track.externalUrl)
             return
         }
-        val queue = tracks.value.filter { it.isPlayableInApp }
+        val baseQueue = tracks.value.filter { it.isPlayableInApp }
+        val queue = if (baseQueue.any { it.id == track.id && it.uri == track.uri }) {
+            baseQueue
+        } else {
+            listOf(track) + baseQueue
+        }
         ensureServiceAndRun(PlaybackCommand.PlayTrack(track, queue))
+    }
+
+    fun togglePreviewTrack(track: TrackEntity) {
+        val snap = playback.value
+        val isSamePlaying = snap.isMusicPlaying && snap.activeTrack?.uri == track.uri && snap.activeTrack.id == track.id
+        if (isSamePlaying) {
+            ensureServiceAndRun(PlaybackCommand.TogglePlayPause)
+        } else {
+            playTrack(track)
+        }
+    }
+
+    fun stopMusicPreview() {
+        ensureServiceAndRun(PlaybackCommand.ClosePlayer)
     }
 
     fun togglePlayPause() {
@@ -1174,6 +1215,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun setMusicVolume(volume: Float) {
         ensureServiceAndRun(PlaybackCommand.SetMusicVolume(volume))
         viewModelScope.launch { repo.setMasterMusicVolume(volume) }
+    }
+
+    fun setAmbientVolume(volume: Float) {
+        ensureServiceAndRun(PlaybackCommand.SetAmbientVolume(volume))
+    }
+
+    fun applySleepAmbientLevels(levels: Map<String, Float>) {
+        ensureServiceAndRun(PlaybackCommand.SetAmbientLevels(levels, autoStart = levels.isNotEmpty()))
     }
 
     fun startSleepTimer(minutes: Int, fadeOutSeconds: Int, autoWakeAfterEnd: Boolean) {
@@ -1373,6 +1422,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         return regularCount < FREE_MAX_ALARMS || entitlement.value.isProActive()
     }
 
+    private suspend fun nextUniqueAlarmCreatedAt(): Long {
+        val maxExisting = repo.getAllAlarmsOnce().maxOfOrNull { it.createdAt } ?: 0L
+        return maxOf(System.currentTimeMillis(), maxExisting + 1L)
+    }
+
+    private suspend fun syncAlarmRecordToCloud(alarm: AlarmEntity) {
+        val uid = activeCloudUid ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return
+        if (uid.isBlank()) return
+        val prefsNow = repo.preferencesFlow.first()
+        val cfg = com.example.alarm.AlarmChallengeCodec.configForAlarm(prefsNow.alarmChallengesJson, alarm.id)
+        val cfgJson = if (cfg.hasActiveMission) cfg.toJson().toString() else ""
+        repo.syncAlarmToCloud(alarm, cfgJson)
+    }
+
     fun saveAlarm(alarm: AlarmEntity) {
         viewModelScope.launch {
             if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
@@ -1381,14 +1444,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 return@launch
             }
-            val savedId = if (alarm.id == 0L) {
-                repo.upsertAlarm(alarm)
+            val preparedAlarm = if (alarm.id == 0L) {
+                alarm.copy(createdAt = nextUniqueAlarmCreatedAt())
             } else {
-                repo.updateAlarm(alarm)
-                alarm.id
+                alarm
             }
-            val finalAlarm = alarm.copy(id = savedId)
+            val savedId = if (preparedAlarm.id == 0L) {
+                repo.upsertAlarm(preparedAlarm)
+            } else {
+                repo.updateAlarm(preparedAlarm)
+                preparedAlarm.id
+            }
+            val finalAlarm = preparedAlarm.copy(id = savedId)
             val triggerAt = AlarmScheduler.scheduleAlarm(app, finalAlarm)
+            syncAlarmRecordToCloud(finalAlarm)
             if (finalAlarm.enabled && triggerAt != null) {
                 val until = com.example.util.FormatUtils.timeUntilMillisText(triggerAt)
                 showMessage("Alarm set • $until")
@@ -1401,14 +1470,16 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun toggleAlarmEnabled(alarm: AlarmEntity, enabled: Boolean) {
         viewModelScope.launch {
             repo.setAlarmEnabled(alarm.id, enabled)
+            val updatedAlarm = alarm.copy(enabled = enabled)
             if (enabled) {
-                val triggerAt = AlarmScheduler.scheduleAlarm(app, alarm.copy(enabled = true))
+                val triggerAt = AlarmScheduler.scheduleAlarm(app, updatedAlarm)
                 val until = triggerAt?.let { com.example.util.FormatUtils.timeUntilMillisText(it) } ?: ""
                 showMessage("Alarm enabled $until".trim())
             } else {
                 AlarmScheduler.cancelAlarm(app, alarm.id)
                 showMessage("Alarm turned off")
             }
+            syncAlarmRecordToCloud(updatedAlarm)
         }
     }
 
@@ -1416,20 +1487,27 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         alarm: AlarmEntity,
         challengeConfig: com.example.alarm.AlarmChallengeConfig,
         newForceClosePin: String?,
+        allowBypassFreeLimit: Boolean = false,
         onSavedId: (Long) -> Unit = {},
     ) {
         viewModelScope.launch {
-            if (alarm.id == 0L && !alarm.isOneShotSleepWake && !canCreateAnotherAlarm()) {
+            if (alarm.id == 0L && !alarm.isOneShotSleepWake && !allowBypassFreeLimit && !canCreateAnotherAlarm()) {
                 triggerSubscriptionPrompt(
                     "Free plan allows up to $FREE_MAX_ALARMS wake-up alarms. Watch 5 ads for Pro access and multi-alarm support!",
                 )
                 return@launch
             }
-            val savedId = if (alarm.id == 0L) {
-                repo.upsertAlarm(alarm)
+            val preparedAlarm = if (alarm.id == 0L) {
+                alarm.copy(createdAt = nextUniqueAlarmCreatedAt())
             } else {
-                repo.updateAlarm(alarm)
-                alarm.id
+                val existing = repo.getAlarmById(alarm.id)
+                alarm.copy(createdAt = existing?.createdAt ?: alarm.createdAt)
+            }
+            val savedId = if (preparedAlarm.id == 0L) {
+                repo.upsertAlarm(preparedAlarm)
+            } else {
+                repo.updateAlarm(preparedAlarm)
+                preparedAlarm.id
             }
             val prefsNow = repo.preferencesFlow.first()
             val updatedJson = com.example.alarm.AlarmChallengeCodec.updateAlarmConfig(
@@ -1443,8 +1521,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 val hash = com.example.alarm.EmergencyPinHelper.hashPin(newForceClosePin, salt)
                 repo.setAlarmForceClosePin(hash, salt)
             }
-            val finalAlarm = alarm.copy(id = savedId)
+            val finalAlarm = preparedAlarm.copy(id = savedId)
             val triggerAt = AlarmScheduler.scheduleAlarm(app, finalAlarm)
+            syncAlarmRecordToCloud(finalAlarm)
             val missionNote = if (challengeConfig.hasActiveMission) " • ${challengeConfig.summaryLabel()}" else ""
             if (finalAlarm.enabled && triggerAt != null) {
                 val until = com.example.util.FormatUtils.timeUntilMillisText(triggerAt)
@@ -1468,6 +1547,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             if (updatedJson != prefsNow.alarmChallengesJson) {
                 repo.setAlarmChallengesJson(updatedJson)
             }
+            repo.deleteCloudAlarm(alarm)
             showMessage("Alarm deleted")
         }
     }
@@ -1784,6 +1864,69 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         followingListenerJob = viewModelScope.launch {
             repo.observeFollowingUids(user.uid).collect { res ->
                 res.onSuccess { _followingUids.value = it }
+            }
+        }
+
+        initialCloudAlarmsPushed = false
+        userAlarmsListenerJob?.cancel()
+        userAlarmsListenerJob = viewModelScope.launch {
+            repo.observeCloudUserAlarms(user.uid).collect { res ->
+                res.onSuccess { cloudAlarms ->
+                    val localAlarms = repo.getAllAlarmsOnce()
+                    val localByCreatedAt = localAlarms.associateBy { it.createdAt }
+                    val cloudCreatedSet = cloudAlarms.map { it.localCreatedAt }.toSet()
+
+                    cloudAlarms.forEach { cloud ->
+                        val existing = localByCreatedAt[cloud.localCreatedAt]
+                        if (existing == null) {
+                            val insertedId = repo.upsertAlarm(cloud.toLocalEntity())
+                            val inserted = cloud.toLocalEntity(existingId = insertedId)
+                            if (inserted.enabled) {
+                                AlarmScheduler.scheduleAlarm(app, inserted)
+                            }
+                            if (cloud.challengeJson.isNotBlank()) {
+                                val cfg = com.example.alarm.AlarmChallengeConfig.fromJsonString(cloud.challengeJson)
+                                if (cfg.hasActiveMission) {
+                                    val prefsNow = repo.preferencesFlow.first()
+                                    val nextJson = com.example.alarm.AlarmChallengeCodec.updateAlarmConfig(
+                                        prefsNow.alarmChallengesJson,
+                                        insertedId,
+                                        cfg,
+                                    )
+                                    repo.setAlarmChallengesJson(nextJson)
+                                }
+                            }
+                        } else {
+                            val target = cloud.toLocalEntity(existingId = existing.id)
+                            if (target.hour != existing.hour ||
+                                target.minute != existing.minute ||
+                                target.label != existing.label ||
+                                target.enabled != existing.enabled ||
+                                target.repeatDaysMask != existing.repeatDaysMask ||
+                                target.ringtoneUri != existing.ringtoneUri ||
+                                target.snoozeMinutes != existing.snoozeMinutes ||
+                                target.fadeInSeconds != existing.fadeInSeconds ||
+                                target.vibrate != existing.vibrate
+                            ) {
+                                repo.updateAlarm(target)
+                                if (target.enabled) {
+                                    AlarmScheduler.scheduleAlarm(app, target)
+                                } else {
+                                    AlarmScheduler.cancelAlarm(app, target.id)
+                                }
+                            }
+                        }
+                    }
+
+                    if (!initialCloudAlarmsPushed) {
+                        initialCloudAlarmsPushed = true
+                        localAlarms.forEach { local ->
+                            if (local.createdAt !in cloudCreatedSet) {
+                                syncAlarmRecordToCloud(local)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -2332,12 +2475,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         roomUnreadListenerJobs.values.forEach { it.cancel() }
         roomUnreadListenerJobs.clear()
         friendDuelsListenerJob?.cancel()
+        userAlarmsListenerJob?.cancel()
         activePeerProfileJob = null
         followingListenerJob = null
         activeEventRoomJob = null
         activeChatRoomJob = null
         presenceHeartbeatJob = null
         friendDuelsListenerJob = null
+        userAlarmsListenerJob = null
+        initialCloudAlarmsPushed = false
         notifSyncReady = false
         _followingUids.value = emptySet()
         _activeEventRoom.value = null
@@ -2882,7 +3028,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun playExploreTrack(track: CloudExploreTrack) {
         val entity = track.toPlayableTrackEntity()
-        val queue = _exploreState.value.tracks.map { it.toPlayableTrackEntity() }
+        val baseQueue = _exploreState.value.tracks.map { it.toPlayableTrackEntity() }
+        val queue = if (baseQueue.any { it.uri == entity.uri && it.id == entity.id }) {
+            baseQueue
+        } else {
+            listOf(entity) + baseQueue
+        }
         ensureServiceAndRun(PlaybackCommand.PlayTrack(entity, queue))
     }
 
@@ -5344,29 +5495,109 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun startSleepModeSession(
         sleepType: String,
         targetMinutes: Int,
-        alarmId: Long,
+        alarmIds: List<Long>,
         selectedTrack: TrackEntity?,
         selectedAmbientLevels: Map<String, Float>,
+        musicVolume: Float,
         wakeNote: String,
     ) {
         val cleanType = if (sleepType == "NAP") "NAP" else "MAIN"
         val startedMs = System.currentTimeMillis()
+        val distinctIds = alarmIds.filter { it > 0L }.distinct()
+        val primaryAlarmId = distinctIds.firstOrNull() ?: 0L
+        val backupIds = distinctIds.drop(1)
+        val cleanVol = musicVolume.coerceIn(0f, 1f)
+
         viewModelScope.launch {
+            // Re-arm all alarms in the wake chain so every alarm in this session is scheduled
+            val chainAlarms = distinctIds.mapNotNull { id -> repo.getAlarmById(id) }
+            chainAlarms.forEach { al ->
+                val armed = if (al.enabled) al else al.copy(enabled = true)
+                if (!al.enabled) {
+                    repo.setAlarmEnabled(al.id, true)
+                }
+                AlarmScheduler.scheduleAlarm(app, armed)
+                syncAlarmRecordToCloud(armed)
+            }
+
+            repo.setMasterMusicVolume(cleanVol)
             repo.setSleepModeState(
                 active = true,
                 sleepType = cleanType,
                 startedAtMs = startedMs,
                 targetMinutes = targetMinutes.coerceIn(10, 840),
-                alarmId = alarmId,
+                alarmId = primaryAlarmId,
                 wakeNote = wakeNote.trim().take(400),
+                minimized = false,
+                backupAlarmIdsCsv = backupIds.joinToString(","),
+                musicVolume = cleanVol,
             )
-            // Start user-selected sleep audio & ambient soundscapes if any were picked
-            if (selectedTrack != null) {
-                playTrack(selectedTrack)
+
+            val alarmSummary = chainAlarms.joinToString(", ") { al ->
+                com.example.util.FormatUtils.formatAlarmTime(al.hour, al.minute)
+            }.takeIf { it.isNotBlank() }
+
+            ReminderScheduler.showSleepModeOngoingNotification(
+                context = app,
+                sleepType = cleanType,
+                targetMinutes = targetMinutes.coerceIn(10, 840),
+                startedAtMs = startedMs,
+                alarmSummary = alarmSummary,
+            )
+
+            // Apply chosen music + ambient mix cleanly
+            if (selectedTrack == null && selectedAmbientLevels.isEmpty()) {
+                if (playback.value.isPlaying || playback.value.hasActiveAudio) {
+                    ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+                }
+            } else {
+                if (selectedTrack != null) {
+                    playTrack(selectedTrack)
+                    ensureServiceAndRun(PlaybackCommand.SetMusicVolume(cleanVol))
+                } else if (playback.value.activeTrack != null) {
+                    // Clear any leftover music track if only ambient sounds were selected
+                    ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+                }
+                ensureServiceAndRun(
+                    PlaybackCommand.SetAmbientLevels(
+                        levels = selectedAmbientLevels,
+                        autoStart = selectedAmbientLevels.isNotEmpty(),
+                    ),
+                )
             }
-            if (selectedAmbientLevels.isNotEmpty()) {
-                ensureServiceAndRun(PlaybackCommand.SetAmbientLevels(selectedAmbientLevels, autoStart = true))
+        }
+    }
+
+    fun setSleepModeMinimized(minimized: Boolean) {
+        viewModelScope.launch {
+            repo.setSleepModeMinimized(minimized)
+            val p = repo.preferencesFlow.first()
+            if (p.sleepModeActive) {
+                val allIds = (listOfNotNull(p.sleepModeAlarmId.takeIf { it > 0L }) +
+                    p.sleepModeBackupAlarmIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }).distinct()
+                val alarmSummary = allIds.mapNotNull { repo.getAlarmById(it) }
+                    .joinToString(", ") { com.example.util.FormatUtils.formatAlarmTime(it.hour, it.minute) }
+                    .takeIf { it.isNotBlank() }
+                ReminderScheduler.showSleepModeOngoingNotification(
+                    context = app,
+                    sleepType = p.sleepModeType,
+                    targetMinutes = p.sleepModeTargetMinutes,
+                    startedAtMs = p.sleepModeStartedAtMs,
+                    alarmSummary = alarmSummary,
+                )
             }
+        }
+    }
+
+    fun switchActiveSleepTrack(track: TrackEntity?) {
+        if (track == null) {
+            val currentAmbients = playback.value.activeAmbientLevels
+            ensureServiceAndRun(PlaybackCommand.ClosePlayer)
+            if (currentAmbients.isNotEmpty()) {
+                ensureServiceAndRun(PlaybackCommand.SetAmbientLevels(currentAmbients, autoStart = true))
+            }
+        } else {
+            playTrack(track)
         }
     }
 
@@ -6910,14 +7141,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         super.onCleared()
     }
 
-    // --- Sleep Templates ---
+    // --- Sleep Templates (saves sleep type, duration, wake alarms, audio & wake note — excludes checklist tasks) ---
     fun saveSleepTemplate(
         name: String,
         description: String,
         sleepType: String,
         targetMinutes: Int,
-        alarmId: Long,
+        alarmIds: List<Long>,
         alarmLabel: String,
+        selectedTrack: TrackEntity?,
+        musicVolume: Float,
+        ambientLevels: Map<String, Float>,
         wakeNote: String,
     ) {
         val cleanName = name.trim().take(60)
@@ -6926,6 +7160,21 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         viewModelScope.launch {
+            val specs = alarmIds.filter { it > 0L }.distinct().mapNotNull { id ->
+                repo.getAlarmById(id)?.let { a ->
+                    SleepAlarmSpec(
+                        alarmId = a.id,
+                        hour = a.hour,
+                        minute = a.minute,
+                        label = a.label,
+                        ringtoneUri = a.ringtoneUri,
+                        ringtoneTitle = a.ringtoneTitle,
+                        fadeInSeconds = a.fadeInSeconds,
+                        snoozeMinutes = a.snoozeMinutes,
+                        vibrate = a.vibrate,
+                    )
+                }
+            }
             val current = SleepTemplateCodec.parse(preferences.value.sleepTemplatesJson)
             val entry = SleepTemplate(
                 id = "tpl_${System.currentTimeMillis()}",
@@ -6933,14 +7182,94 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 description = description.trim().take(180),
                 sleepType = if (sleepType == "NAP") "NAP" else "MAIN",
                 targetMinutes = targetMinutes.coerceIn(10, 960),
-                alarmId = alarmId,
-                alarmLabel = alarmLabel.trim().take(80),
+                alarmId = specs.firstOrNull()?.alarmId ?: alarmIds.firstOrNull() ?: 0L,
+                alarmLabel = alarmLabel.trim().take(140),
+                alarmSpecs = specs,
+                trackId = selectedTrack?.id ?: 0L,
+                trackUri = selectedTrack?.uri.orEmpty(),
+                trackTitle = selectedTrack?.title.orEmpty(),
+                trackArtist = selectedTrack?.artist.orEmpty(),
+                trackThumbUrl = selectedTrack?.thumbnailUri.orEmpty(),
+                trackSourceType = selectedTrack?.sourceType.orEmpty(),
+                musicVolume = musicVolume.coerceIn(0f, 1f),
+                ambientLevelsJson = encodeMixerLevels(ambientLevels),
                 wakeNote = wakeNote.trim().take(300),
                 createdAtMs = System.currentTimeMillis(),
             )
             val next = (listOf(entry) + current).take(20)
             repo.preferencesStore.setSleepTemplatesJson(SleepTemplateCodec.encode(next))
-            showMessage("Saved template \"$cleanName\"")
+            showMessage("Saved setting \"$cleanName\"")
+        }
+    }
+
+    fun restoreSleepTemplateAlarms(
+        template: SleepTemplate,
+        onRestoredIds: (List<Long>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val specs = template.alarmSpecs.ifEmpty {
+                val fallback = template.alarmId.takeIf { it > 0L }?.let { repo.getAlarmById(it) }
+                if (fallback != null) {
+                    listOf(
+                        SleepAlarmSpec(
+                            alarmId = fallback.id,
+                            hour = fallback.hour,
+                            minute = fallback.minute,
+                            label = fallback.label,
+                            ringtoneUri = fallback.ringtoneUri,
+                            ringtoneTitle = fallback.ringtoneTitle,
+                            fadeInSeconds = fallback.fadeInSeconds,
+                            snoozeMinutes = fallback.snoozeMinutes,
+                            vibrate = fallback.vibrate,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+            val resolvedIds = mutableListOf<Long>()
+            specs.forEach { spec ->
+                val existing = if (spec.alarmId > 0L) repo.getAlarmById(spec.alarmId) else null
+                if (existing != null) {
+                    val updated = existing.copy(
+                        hour = spec.hour,
+                        minute = spec.minute,
+                        label = spec.label,
+                        ringtoneUri = spec.ringtoneUri,
+                        ringtoneTitle = spec.ringtoneTitle,
+                        fadeInSeconds = spec.fadeInSeconds,
+                        snoozeMinutes = spec.snoozeMinutes,
+                        vibrate = spec.vibrate,
+                        isOneShotSleepWake = true,
+                        enabled = true,
+                    )
+                    repo.updateAlarm(updated)
+                    AlarmScheduler.scheduleAlarm(app, updated)
+                    syncAlarmRecordToCloud(updated)
+                    resolvedIds += updated.id
+                } else {
+                    val created = AlarmEntity(
+                        hour = spec.hour,
+                        minute = spec.minute,
+                        label = spec.label,
+                        repeatDaysMask = 0,
+                        enabled = true,
+                        ringtoneUri = spec.ringtoneUri,
+                        ringtoneTitle = spec.ringtoneTitle,
+                        fadeInSeconds = spec.fadeInSeconds,
+                        snoozeMinutes = spec.snoozeMinutes,
+                        vibrate = spec.vibrate,
+                        isOneShotSleepWake = true,
+                        createdAt = nextUniqueAlarmCreatedAt(),
+                    )
+                    val newId = repo.upsertAlarm(created)
+                    val finalAlarm = created.copy(id = newId)
+                    AlarmScheduler.scheduleAlarm(app, finalAlarm)
+                    syncAlarmRecordToCloud(finalAlarm)
+                    resolvedIds += newId
+                }
+            }
+            onRestoredIds(resolvedIds)
         }
     }
 

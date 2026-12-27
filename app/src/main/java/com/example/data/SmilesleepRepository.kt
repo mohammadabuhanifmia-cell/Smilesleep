@@ -186,11 +186,18 @@ class SmilesleepRepository(
     suspend fun setAlarmEnabled(id: Long, enabled: Boolean) = db.alarmDao().setEnabled(id, enabled)
     suspend fun deleteAlarm(alarm: AlarmEntity) = db.alarmDao().delete(alarm)
     suspend fun getEnabledAlarms(): List<AlarmEntity> = db.alarmDao().getEnabledAlarms()
+    suspend fun getAllAlarmsOnce(): List<AlarmEntity> = db.alarmDao().getAllOnce()
     suspend fun getAlarmById(id: Long): AlarmEntity? = db.alarmDao().getById(id)
     suspend fun replaceSleepWakeAlarm(alarm: AlarmEntity): Long {
         db.alarmDao().deleteSleepWakeAlarms()
         return db.alarmDao().insert(alarm.copy(isOneShotSleepWake = true))
     }
+
+    fun observeCloudUserAlarms(userId: String) = cloudExplore.observeUserAlarms(userId)
+    suspend fun syncAlarmToCloud(alarm: AlarmEntity, challengeJson: String = "") =
+        cloudExplore.upsertUserAlarm(alarm, challengeJson)
+    suspend fun deleteCloudAlarm(alarm: AlarmEntity) =
+        cloudExplore.deleteUserAlarm(alarm)
 
     suspend fun upsertCallReminder(reminder: CallReminderEntity): Long = db.callReminderDao().insert(reminder)
     suspend fun updateCallReminder(reminder: CallReminderEntity) = db.callReminderDao().update(reminder)
@@ -267,7 +274,26 @@ class SmilesleepRepository(
         targetMinutes: Int,
         alarmId: Long,
         wakeNote: String,
-    ) = preferencesStore.setSleepModeState(active, sleepType, startedAtMs, targetMinutes, alarmId, wakeNote)
+        minimized: Boolean = false,
+        backupAlarmIdsCsv: String = "",
+        musicVolume: Float = 0.85f,
+    ) = preferencesStore.setSleepModeState(
+        active = active,
+        type = sleepType,
+        startedAtMs = startedAtMs,
+        targetMinutes = targetMinutes,
+        alarmId = alarmId,
+        wakeNote = wakeNote,
+        minimized = minimized,
+        backupAlarmIdsCsv = backupAlarmIdsCsv,
+        musicVolume = musicVolume,
+    )
+
+    suspend fun setSleepModeMinimized(minimized: Boolean) =
+        preferencesStore.setSleepModeMinimized(minimized)
+
+    suspend fun setSleepModeAlarmChain(primaryId: Long, backupIds: List<Long>) =
+        preferencesStore.setSleepModeAlarmChain(primaryId, backupIds)
 
     // --- Notifications ---
     suspend fun insertNotification(notification: AppNotificationEntity): Long =

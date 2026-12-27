@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -663,6 +664,10 @@ private fun SmilesleepMainApp(
                     showExploreHub = true
                     showSmartControls = true
                 }
+                NotificationTarget.SLEEP_MODE -> {
+                    showSleepMode = false
+                    vm.setSleepModeMinimized(false)
+                }
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
             }
@@ -954,6 +959,83 @@ private fun SmilesleepMainApp(
                             ads = visibleTickerAds,
                             onDismissAd = vm::dismissAdvertisement,
                         )
+
+                        // Persistent Minimized Sleep Mode Return Banner (when hidden via "Hide")
+                        AnimatedVisibility(
+                            visible = prefs.sleepModeActive && prefs.sleepModeMinimized,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            Surface(
+                                color = Color(0xFF09090B),
+                                contentColor = Color.White,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showSleepMode = false
+                                        vm.setSleepModeMinimized(false)
+                                    }
+                                    .testTag("top_minimized_sleep_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bedtime,
+                                        contentDescription = "Sleep Mode Active",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (prefs.sleepModeType == "NAP") "Nap Mode Active" else "Sleep Mode Active",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Tap Return to view Sleep Status & wake alarms",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            showSleepMode = false
+                                            vm.setSleepModeMinimized(false)
+                                        },
+                                        modifier = Modifier.testTag("sleep_banner_return_btn"),
+                                    ) {
+                                        Text(
+                                            text = "Return",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { vm.finishSleepModeSession() },
+                                        modifier = Modifier.testTag("sleep_banner_wake_btn"),
+                                    ) {
+                                        Text(
+                                            text = "Wake Up",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         Box(modifier = Modifier.weight(1f)) {
                             PullToRefreshBox(
@@ -1581,6 +1663,10 @@ private fun SmilesleepMainApp(
                                 showExploreHub = true
                                 showSmartControls = true
                             }
+                            NotificationTarget.SLEEP_MODE -> {
+                                showSleepMode = false
+                                vm.setSleepModeMinimized(false)
+                            }
                             NotificationTarget.HOME -> currentTab = AppDestination.HOME
                         }
                     },
@@ -1923,22 +2009,33 @@ private fun SmilesleepMainApp(
             ) {
                 SleepModeScreen(
                     preferences = prefs,
+                    alarms = alarms,
                     exploreTracks = exploreState.tracks,
                     libraryTracks = tracks,
                     availableRingtones = ringtones,
+                    playback = playback,
+                    currentMusicVolume = prefs.masterMusicVolume,
                     hasForceClosePin = prefs.alarmForceClosePinHash.isNotBlank() && prefs.alarmForceClosePinSalt.isNotBlank(),
                     onSaveAlarmWithChallenge = vm::saveAlarmWithChallenge,
+                    onDeleteAlarm = vm::deleteAlarm,
+                    onTogglePreviewTrack = vm::togglePreviewTrack,
+                    onSetMusicVolume = vm::setMusicVolume,
+                    onTogglePreviewAmbient = vm::setAmbientLevel,
+                    onSetAmbientVolume = vm::setAmbientVolume,
+                    onStopPreview = vm::stopMusicPreview,
+                    onRestoreTemplateAlarms = vm::restoreSleepTemplateAlarms,
                     onOpenSettingsRoutine = {
                         showSleepMode = false
                         currentTab = AppDestination.SETTINGS
                     },
-                    onStartSleepSession = { sleepType, targetMinutes, alarmId, selectedTrack, selectedAmbientLevels, wakeNote ->
+                    onStartSleepSession = { sleepType, targetMinutes, alarmIds, selectedTrack, selectedAmbientLevels, musicVolume, wakeNote ->
                         vm.startSleepModeSession(
                             sleepType = sleepType,
                             targetMinutes = targetMinutes,
-                            alarmId = alarmId,
+                            alarmIds = alarmIds,
                             selectedTrack = selectedTrack,
                             selectedAmbientLevels = selectedAmbientLevels,
+                            musicVolume = musicVolume,
                             wakeNote = wakeNote,
                         )
                         showSleepMode = false
@@ -2366,12 +2463,19 @@ private fun SmilesleepMainApp(
             )
         }
 
-        if (prefs.sleepModeActive) {
+        if (prefs.sleepModeActive && !prefs.sleepModeMinimized) {
             ActiveSleepModeOverlay(
                 preferences = prefs,
                 alarms = alarms,
                 playback = playback,
+                exploreTracks = exploreState.tracks,
+                libraryTracks = tracks,
                 onTogglePlayPause = vm::togglePlayPause,
+                onSetMusicVolume = vm::setMusicVolume,
+                onSetAmbientVolume = vm::setAmbientVolume,
+                onSetAmbientLevel = vm::setAmbientLevel,
+                onSwitchTrack = vm::switchActiveSleepTrack,
+                onHide = { vm.setSleepModeMinimized(true) },
                 onWakeUp = { vm.finishSleepModeSession() },
             )
         }

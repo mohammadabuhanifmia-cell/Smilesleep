@@ -61,6 +61,9 @@ interface AlarmDao {
     @Query("SELECT * FROM alarms ORDER BY hour ASC, minute ASC, id ASC")
     fun observeAll(): Flow<List<AlarmEntity>>
 
+    @Query("SELECT * FROM alarms ORDER BY hour ASC, minute ASC, id ASC")
+    suspend fun getAllOnce(): List<AlarmEntity>
+
     @Query("SELECT * FROM alarms WHERE enabled = 1 ORDER BY hour ASC, minute ASC")
     suspend fun getEnabledAlarms(): List<AlarmEntity>
 

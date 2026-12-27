@@ -1329,3 +1329,59 @@ test("utility_recommendations enforces owner create/read-own and admin-only revi
   await assertFails(bob.collection("utility_recommendations").doc("u1").delete());
   await assertSucceeds(admin.collection("utility_recommendations").doc("u1").delete());
 });
+
+test("users/{userId}/alarms enforces strictly owner-only CRUD and alarm schema validation", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 2000);
+  const validAlarm = {
+    label: "Sleep Wake-Up #1",
+    hour: 6,
+    minute: 30,
+    repeatDaysMask: 0,
+    enabled: true,
+    ringtoneUri: "chime:sunrise",
+    ringtoneTitle: "Gentle Sunrise Chime",
+    fadeInSeconds: 15,
+    snoozeMinutes: 9,
+    vibrate: true,
+    oneShotSleepWake: true,
+    challengeJson: "",
+    localCreatedAt: 1735200000000,
+    updatedAt: past,
+  };
+
+  const docRef = (db) =>
+    db.collection("users").doc("alice-1").collection("alarms").doc("alarm_1735200000000");
+
+  await assertFails(docRef(unauth).get());
+  await assertFails(docRef(unauth).set(validAlarm));
+  await assertFails(docRef(bob).get());
+  await assertFails(docRef(bob).set(validAlarm));
+
+  await assertSucceeds(docRef(alice).set(validAlarm));
+  await assertSucceeds(alice.collection("users").doc("alice-1").collection("alarms").get());
+
+  await assertSucceeds(
+    docRef(alice).update({
+      hour: 6,
+      minute: 45,
+      enabled: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject out-of-range hour and future timestamp
+  await assertFails(docRef(alice).update({ hour: 25, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(docRef(alice).update({ updatedAt: new Date(Date.now() + 60000) }));
+
+  await assertFails(docRef(bob).delete());
+  await assertSucceeds(docRef(alice).delete());
+});
+

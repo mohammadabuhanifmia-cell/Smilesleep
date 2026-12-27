@@ -23,15 +23,19 @@ import java.util.Calendar
 object ReminderScheduler {
     const val CHANNEL_REMINDERS = "smilesleep_reminders"
     const val CHANNEL_PRAYER_SILENT = "smilesleep_prayer_silent"
+    const val CHANNEL_SLEEP_STATUS = "smilesleep_sleep_status"
     const val ACTION_BEDTIME_REMINDER = "com.example.smilesleep.ACTION_BEDTIME_REMINDER"
     const val ACTION_FAJR_REMINDER = "com.example.smilesleep.ACTION_FAJR_REMINDER"
+    const val ACTION_SLEEP_WAKE_UP = "com.example.smilesleep.ACTION_SLEEP_WAKE_UP"
     const val EXTRA_OPEN_TARGET = "extra_open_target"
 
     private const val REQ_BEDTIME = 7101
     private const val REQ_FAJR = 7102
+    private const val REQ_SLEEP_WAKE_UP = 7103
     const val NOTIF_ID_WELCOME = 8100
     const val NOTIF_ID_BEDTIME = 8101
     const val NOTIF_ID_FAJR = 8102
+    const val NOTIF_ID_SLEEP_STATUS = 8202
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,6 +64,89 @@ object ReminderScheduler {
                 }
                 nm.createNotificationChannel(silentCh)
             }
+            if (nm.getNotificationChannel(CHANNEL_SLEEP_STATUS) == null) {
+                val sleepCh = NotificationChannel(
+                    CHANNEL_SLEEP_STATUS,
+                    "Active Sleep Mode Status",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Ongoing status bar shortcut to return to Sleep Mode or mark yourself awake."
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(sleepCh)
+            }
+        }
+    }
+
+    fun showSleepModeOngoingNotification(
+        context: Context,
+        sleepType: String,
+        targetMinutes: Int,
+        startedAtMs: Long,
+        alarmSummary: String?,
+    ) {
+        ensureChannel(context)
+        if (!PermissionHelper.hasNotificationsPermission(context)) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TARGET, NotificationTarget.SLEEP_MODE.name)
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            NOTIF_ID_SLEEP_STATUS,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val wakeIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_SLEEP_WAKE_UP
+        }
+        val wakePi = PendingIntent.getBroadcast(
+            context,
+            REQ_SLEEP_WAKE_UP,
+            wakeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val modeTitle = if (sleepType == "NAP") "Nap Mode Active" else "Sleep Mode Active"
+        val targetLabel = com.example.util.FormatUtils.formatMinutesReadable(targetMinutes)
+        val bodyText = buildString {
+            append("Target: $targetLabel")
+            if (!alarmSummary.isNullOrBlank()) {
+                append(" • Alarms: $alarmSummary")
+            }
+            append(" • Tap to return")
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_SLEEP_STATUS)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setContentTitle(modeTitle)
+            .setContentText(bodyText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setWhen(startedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .setUsesChronometer(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(openPi)
+            .addAction(0, "Open Status", openPi)
+            .addAction(0, "Wake Up", wakePi)
+
+        AppIconManager.getActiveIconBitmap(context)?.let { builder.setLargeIcon(it) }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_SLEEP_STATUS, builder.build())
+        }
+    }
+
+    fun cancelSleepModeOngoingNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(NOTIF_ID_SLEEP_STATUS)
         }
     }
 

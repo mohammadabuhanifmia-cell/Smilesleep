@@ -157,6 +157,33 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function isValidUserAlarm(d) {
+      return d.keys().hasAll([
+          'label', 'hour', 'minute', 'repeatDaysMask', 'enabled',
+          'ringtoneUri', 'ringtoneTitle', 'fadeInSeconds', 'snoozeMinutes',
+          'vibrate', 'oneShotSleepWake', 'localCreatedAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'label', 'hour', 'minute', 'repeatDaysMask', 'enabled',
+          'ringtoneUri', 'ringtoneTitle', 'fadeInSeconds', 'snoozeMinutes',
+          'vibrate', 'oneShotSleepWake', 'challengeJson', 'localCreatedAt', 'updatedAt'
+        ])
+        && d.label is string && d.label.size() >= 1 && d.label.size() <= 80
+        && d.hour is int && d.hour >= 0 && d.hour <= 23
+        && d.minute is int && d.minute >= 0 && d.minute <= 59
+        && d.repeatDaysMask is int && d.repeatDaysMask >= 0 && d.repeatDaysMask <= 127
+        && d.enabled is bool
+        && d.ringtoneUri is string && d.ringtoneUri.size() >= 1 && d.ringtoneUri.size() <= 300
+        && d.ringtoneTitle is string && d.ringtoneTitle.size() >= 1 && d.ringtoneTitle.size() <= 120
+        && d.fadeInSeconds is int && d.fadeInSeconds >= 0 && d.fadeInSeconds <= 300
+        && d.snoozeMinutes is int && d.snoozeMinutes >= 1 && d.snoozeMinutes <= 60
+        && d.vibrate is bool
+        && d.oneShotSleepWake is bool
+        && (!('challengeJson' in d) || (d.challengeJson is string && d.challengeJson.size() <= 3500))
+        && d.localCreatedAt is number && d.localCreatedAt >= 1
+        && d.updatedAt is timestamp;
+    }
+
     function isValidFavorite(d) {
       return d.keys().hasAll(['title', 'artist', 'category', 'audioUrl', 'durationMs', 'createdAt'])
         && d.keys().hasOnly(['title', 'artist', 'category', 'audioUrl', 'thumbnailUrl', 'durationMs', 'createdAt'])
@@ -424,6 +451,15 @@ service cloud.firestore {
           && isValidFavorite(incoming())
           && incoming().createdAt <= request.time;
         allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+
+      match /alarms/{alarmId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(alarmId)
+          && isValidUserAlarm(incoming())
+          && incoming().updatedAt <= request.time;
         allow delete: if isOwner(userId);
       }
 

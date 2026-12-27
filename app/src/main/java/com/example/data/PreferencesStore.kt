@@ -112,10 +112,13 @@ data class UserPreferences(
     val homeWeatherAnimationEnabled: Boolean = true,
     val preSleepTasksJson: String = "[]",
     val sleepModeActive: Boolean = false,
+    val sleepModeMinimized: Boolean = false,
     val sleepModeType: String = "MAIN",
     val sleepModeStartedAtMs: Long = 0L,
     val sleepModeTargetMinutes: Int = 480,
     val sleepModeAlarmId: Long = 0L,
+    val sleepModeBackupAlarmIdsCsv: String = "",
+    val sleepModeMusicVolume: Float = 0.85f,
     val sleepModeWakeNote: String = "",
     val sleepTemplatesJson: String = "[]",
     val homeServerCode: String = "",
@@ -256,10 +259,13 @@ class PreferencesStore(private val context: Context) {
         val HOME_WEATHER_ANIM_ENABLED = booleanPreferencesKey("home_weather_anim_enabled")
         fun preSleepTasksKey(scope: String) = stringPreferencesKey("pre_sleep_tasks_json_${sanitizeScope(scope)}")
         val SLEEP_MODE_ACTIVE = booleanPreferencesKey("sleep_mode_active")
+        val SLEEP_MODE_MINIMIZED = booleanPreferencesKey("sleep_mode_minimized")
         val SLEEP_MODE_TYPE = stringPreferencesKey("sleep_mode_type")
         val SLEEP_MODE_STARTED_AT_MS = longPreferencesKey("sleep_mode_started_at_ms")
         val SLEEP_MODE_TARGET_MIN = intPreferencesKey("sleep_mode_target_min")
         val SLEEP_MODE_ALARM_ID = longPreferencesKey("sleep_mode_alarm_id")
+        val SLEEP_MODE_BACKUP_ALARM_IDS_CSV = stringPreferencesKey("sleep_mode_backup_alarm_ids_csv")
+        val SLEEP_MODE_MUSIC_VOLUME = floatPreferencesKey("sleep_mode_music_volume")
         val SLEEP_MODE_WAKE_NOTE = stringPreferencesKey("sleep_mode_wake_note")
         fun sleepTemplatesKey(scope: String) = stringPreferencesKey("sleep_templates_json_${sanitizeScope(scope)}")
         fun homeServerCodeKey(scope: String) = stringPreferencesKey("home_server_code_${sanitizeScope(scope)}")
@@ -478,10 +484,13 @@ class PreferencesStore(private val context: Context) {
                 prefs[Keys.preSleepTasksKey(scope)] ?: "[]"
             },
             sleepModeActive = prefs[Keys.SLEEP_MODE_ACTIVE] ?: false,
+            sleepModeMinimized = prefs[Keys.SLEEP_MODE_MINIMIZED] ?: false,
             sleepModeType = prefs[Keys.SLEEP_MODE_TYPE] ?: "MAIN",
             sleepModeStartedAtMs = prefs[Keys.SLEEP_MODE_STARTED_AT_MS] ?: 0L,
             sleepModeTargetMinutes = (prefs[Keys.SLEEP_MODE_TARGET_MIN] ?: 480).coerceIn(10, 960),
             sleepModeAlarmId = prefs[Keys.SLEEP_MODE_ALARM_ID] ?: 0L,
+            sleepModeBackupAlarmIdsCsv = prefs[Keys.SLEEP_MODE_BACKUP_ALARM_IDS_CSV] ?: "",
+            sleepModeMusicVolume = (prefs[Keys.SLEEP_MODE_MUSIC_VOLUME] ?: 0.85f).coerceIn(0f, 1f),
             sleepModeWakeNote = prefs[Keys.SLEEP_MODE_WAKE_NOTE] ?: "",
             sleepTemplatesJson = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
@@ -1137,14 +1146,34 @@ class PreferencesStore(private val context: Context) {
         targetMinutes: Int = 480,
         alarmId: Long = 0L,
         wakeNote: String = "",
+        minimized: Boolean = false,
+        backupAlarmIdsCsv: String = "",
+        musicVolume: Float = 0.85f,
     ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SLEEP_MODE_ACTIVE] = active
+            prefs[Keys.SLEEP_MODE_MINIMIZED] = if (active) minimized else false
             prefs[Keys.SLEEP_MODE_TYPE] = if (type == "NAP") "NAP" else "MAIN"
             prefs[Keys.SLEEP_MODE_STARTED_AT_MS] = startedAtMs.coerceAtLeast(0L)
             prefs[Keys.SLEEP_MODE_TARGET_MIN] = targetMinutes.coerceIn(10, 960)
             prefs[Keys.SLEEP_MODE_ALARM_ID] = alarmId.coerceAtLeast(0L)
+            prefs[Keys.SLEEP_MODE_BACKUP_ALARM_IDS_CSV] = backupAlarmIdsCsv.trim().take(240)
+            prefs[Keys.SLEEP_MODE_MUSIC_VOLUME] = musicVolume.coerceIn(0f, 1f)
             prefs[Keys.SLEEP_MODE_WAKE_NOTE] = wakeNote.trim().take(300)
+        }
+    }
+
+    suspend fun setSleepModeMinimized(minimized: Boolean) {
+        context.dataStore.edit { prefs ->
+            val isActive = prefs[Keys.SLEEP_MODE_ACTIVE] ?: false
+            prefs[Keys.SLEEP_MODE_MINIMIZED] = isActive && minimized
+        }
+    }
+
+    suspend fun setSleepModeAlarmChain(primaryId: Long, backupIds: List<Long>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SLEEP_MODE_ALARM_ID] = primaryId.coerceAtLeast(0L)
+            prefs[Keys.SLEEP_MODE_BACKUP_ALARM_IDS_CSV] = backupIds.filter { it > 0L && it != primaryId }.distinct().joinToString(",")
         }
     }
 

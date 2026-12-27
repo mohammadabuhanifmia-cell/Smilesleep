@@ -175,6 +175,11 @@ class SmilesleepPlaybackService : MediaSessionService() {
                 player?.volume = masterMusicVolume * currentFadeGain
                 PlaybackBridge.update { it.copy(musicVolume = masterMusicVolume) }
             }
+            is PlaybackCommand.SetAmbientVolume -> {
+                val vol = command.volume.coerceIn(0f, 1f)
+                ambientEngine.setMasterVolume(vol)
+                PlaybackBridge.update { it.copy(ambientVolume = vol) }
+            }
             is PlaybackCommand.StartSleepTimer -> startSleepTimer(command.minutes, command.fadeOutSeconds, command.autoWake)
             PlaybackCommand.CancelSleepTimer -> cancelSleepTimer()
             PlaybackCommand.ClearError -> PlaybackBridge.update { it.copy(errorMessage = null) }
@@ -183,7 +188,13 @@ class SmilesleepPlaybackService : MediaSessionService() {
 
     private fun playTrack(track: TrackEntity, queue: List<TrackEntity>) {
         val exo = player ?: return
-        val playableQueue = queue.filter { it.isPlayableInApp }.ifEmpty { listOf(track) }
+        val filteredQueue = queue.filter { it.isPlayableInApp }
+        val hasTarget = filteredQueue.any { it.id == track.id && it.uri == track.uri }
+        val playableQueue = when {
+            filteredQueue.isEmpty() -> listOf(track)
+            hasTarget -> filteredQueue
+            else -> listOf(track) + filteredQueue
+        }
         val startIdx = playableQueue.indexOfFirst { it.id == track.id && it.uri == track.uri }.coerceAtLeast(0)
         queueTracks = playableQueue
         currentQueueIndex = startIdx
@@ -194,7 +205,7 @@ class SmilesleepPlaybackService : MediaSessionService() {
         val mediaItems = playableQueue.map { item ->
             val parsedUri = if (item.uri.startsWith("/")) Uri.fromFile(java.io.File(item.uri)) else Uri.parse(item.uri)
             MediaItem.Builder()
-                .setMediaId(item.id.toString())
+                .setMediaId("${item.id}:${item.uri}")
                 .setUri(parsedUri)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
@@ -215,8 +226,10 @@ class SmilesleepPlaybackService : MediaSessionService() {
             ambientEngine.startIfNeeded()
         }
         sessionStartedAtMs = System.currentTimeMillis()
-        serviceScope.launch(Dispatchers.IO) {
-            (application as? SmilesleepApplication)?.repository?.markTrackPlayed(track.id)
+        if (track.id in 1L..999_999L) {
+            serviceScope.launch(Dispatchers.IO) {
+                (application as? SmilesleepApplication)?.repository?.markTrackPlayed(track.id)
+            }
         }
         promoteToForeground()
         syncBridgeAndForeground()

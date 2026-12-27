@@ -104,6 +104,7 @@ enum class NotificationTarget(val label: String) {
     PRAYER_ADHAN("Prayer & Adhan"),
     SLEEP_ANALYTICS("Sleep Analytics"),
     SMART_CONTROLS("Smart Controls"),
+    SLEEP_MODE("Sleep Mode"),
     HOME("Go Home"),
 }
 
@@ -1193,8 +1194,29 @@ data class SleepTemplate(
     val targetMinutes: Int = 480,
     val alarmId: Long = 0L,
     val alarmLabel: String = "",
+    val alarmSpecs: List<SleepAlarmSpec> = emptyList(),
+    val trackId: Long = 0L,
+    val trackUri: String = "",
+    val trackTitle: String = "",
+    val trackArtist: String = "",
+    val trackThumbUrl: String = "",
+    val trackSourceType: String = "",
+    val musicVolume: Float = 0.85f,
+    val ambientLevelsJson: String = "{}",
     val wakeNote: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+data class SleepAlarmSpec(
+    val alarmId: Long = 0L,
+    val hour: Int = 7,
+    val minute: Int = 0,
+    val label: String = "Wake Up",
+    val ringtoneUri: String = "chime:sunrise",
+    val ringtoneTitle: String = "Gentle Sunrise Chime",
+    val fadeInSeconds: Int = 0,
+    val snoozeMinutes: Int = 9,
+    val vibrate: Boolean = true,
 )
 
 object SleepTemplateCodec {
@@ -1207,6 +1229,27 @@ object SleepTemplateCodec {
                     val o = arr.optJSONObject(i) ?: continue
                     val name = o.optString("name").trim()
                     if (name.isBlank()) continue
+                    val specsArr = o.optJSONArray("alarmSpecs")
+                    val parsedSpecs = buildList {
+                        if (specsArr != null) {
+                            for (j in 0 until specsArr.length()) {
+                                val s = specsArr.optJSONObject(j) ?: continue
+                                add(
+                                    SleepAlarmSpec(
+                                        alarmId = s.optLong("alarmId", 0L).coerceAtLeast(0L),
+                                        hour = s.optInt("hour", 7).coerceIn(0, 23),
+                                        minute = s.optInt("minute", 0).coerceIn(0, 59),
+                                        label = s.optString("label").trim().ifBlank { "Wake Up" },
+                                        ringtoneUri = s.optString("ringtoneUri").ifBlank { "chime:sunrise" },
+                                        ringtoneTitle = s.optString("ringtoneTitle").ifBlank { "Gentle Sunrise Chime" },
+                                        fadeInSeconds = s.optInt("fadeInSeconds", 0).coerceIn(0, 300),
+                                        snoozeMinutes = s.optInt("snoozeMinutes", 9).coerceIn(1, 60),
+                                        vibrate = s.optBoolean("vibrate", true),
+                                    ),
+                                )
+                            }
+                        }
+                    }
                     add(
                         SleepTemplate(
                             id = o.optString("id").ifBlank { "tpl_${i}_${name.hashCode()}" },
@@ -1216,6 +1259,15 @@ object SleepTemplateCodec {
                             targetMinutes = o.optInt("targetMinutes", 480).coerceIn(10, 960),
                             alarmId = o.optLong("alarmId", 0L).coerceAtLeast(0L),
                             alarmLabel = o.optString("alarmLabel").trim(),
+                            alarmSpecs = parsedSpecs,
+                            trackId = o.optLong("trackId", 0L).coerceAtLeast(0L),
+                            trackUri = o.optString("trackUri").trim(),
+                            trackTitle = o.optString("trackTitle").trim(),
+                            trackArtist = o.optString("trackArtist").trim(),
+                            trackThumbUrl = o.optString("trackThumbUrl").trim(),
+                            trackSourceType = o.optString("trackSourceType").trim(),
+                            musicVolume = o.optDouble("musicVolume", 0.85).toFloat().coerceIn(0f, 1f),
+                            ambientLevelsJson = o.optString("ambientLevelsJson").ifBlank { "{}" },
                             wakeNote = o.optString("wakeNote").trim(),
                             createdAtMs = o.optLong("createdAtMs", 0L),
                         ),
@@ -1236,7 +1288,35 @@ object SleepTemplateCodec {
                     put("sleepType", if (t.sleepType == "NAP") "NAP" else "MAIN")
                     put("targetMinutes", t.targetMinutes.coerceIn(10, 960))
                     put("alarmId", t.alarmId)
-                    put("alarmLabel", t.alarmLabel.take(80))
+                    put("alarmLabel", t.alarmLabel.take(140))
+                    put(
+                        "alarmSpecs",
+                        org.json.JSONArray().apply {
+                            t.alarmSpecs.take(10).forEach { s ->
+                                put(
+                                    org.json.JSONObject().apply {
+                                        put("alarmId", s.alarmId)
+                                        put("hour", s.hour.coerceIn(0, 23))
+                                        put("minute", s.minute.coerceIn(0, 59))
+                                        put("label", s.label.take(80))
+                                        put("ringtoneUri", s.ringtoneUri.take(300))
+                                        put("ringtoneTitle", s.ringtoneTitle.take(120))
+                                        put("fadeInSeconds", s.fadeInSeconds.coerceIn(0, 300))
+                                        put("snoozeMinutes", s.snoozeMinutes.coerceIn(1, 60))
+                                        put("vibrate", s.vibrate)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    put("trackId", t.trackId)
+                    put("trackUri", t.trackUri.take(600))
+                    put("trackTitle", t.trackTitle.take(160))
+                    put("trackArtist", t.trackArtist.take(120))
+                    put("trackThumbUrl", t.trackThumbUrl.take(600))
+                    put("trackSourceType", t.trackSourceType.take(40))
+                    put("musicVolume", t.musicVolume.coerceIn(0f, 1f).toDouble())
+                    put("ambientLevelsJson", t.ambientLevelsJson.take(1000))
                     put("wakeNote", t.wakeNote.take(300))
                     put("createdAtMs", t.createdAtMs)
                 },

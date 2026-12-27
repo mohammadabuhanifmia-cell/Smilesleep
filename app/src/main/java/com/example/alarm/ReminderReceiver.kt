@@ -6,8 +6,11 @@ import android.content.Intent
 import com.example.SmilesleepApplication
 import com.example.data.AppNotificationEntity
 import com.example.data.NotificationTarget
+import com.example.audio.PlaybackBridge
+import com.example.audio.PlaybackCommand
 import com.example.util.FormatUtils
 import com.example.util.PrayerTimeCalculator
+import com.example.util.SleepActivityMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -22,6 +25,16 @@ class ReminderReceiver : BroadcastReceiver() {
                 val repo = (context.applicationContext as? SmilesleepApplication)?.repository ?: return@launch
                 val prefs = repo.preferencesFlow.first()
                 when (action) {
+                    ReminderScheduler.ACTION_SLEEP_WAKE_UP -> {
+                        PlaybackBridge.dispatch(PlaybackCommand.ClosePlayer)
+                        ReminderScheduler.cancelSleepModeOngoingNotification(context)
+                        SleepActivityMonitor.finalizeSleepModeIfActive(
+                            context = context,
+                            repository = repo,
+                            endedByAlarm = false,
+                        )
+                    }
+
                     ReminderScheduler.ACTION_BEDTIME_REMINDER -> {
                         if (prefs.bedtimeReminderEnabled) {
                             val title = "Time to Rest"

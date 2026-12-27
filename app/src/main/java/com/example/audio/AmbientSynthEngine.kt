@@ -31,6 +31,9 @@ class AmbientSynthEngine {
     private var masterFadeGain: Float = 1.0f
 
     @Volatile
+    private var ambientMasterVolume: Float = 1.0f
+
+    @Volatile
     private var paused: Boolean = false
 
     @Volatile
@@ -46,6 +49,10 @@ class AmbientSynthEngine {
 
     fun setMasterFadeGain(gain: Float) {
         masterFadeGain = gain.coerceIn(0f, 1f)
+    }
+
+    fun setMasterVolume(volume: Float) {
+        ambientMasterVolume = volume.coerceIn(0f, 1f)
     }
 
     fun setPaused(isPaused: Boolean) {
@@ -161,7 +168,7 @@ class AmbientSynthEngine {
             }
 
             val track = ensureTrack() ?: break
-            val fadeGain = masterFadeGain.toDouble()
+            val fadeGain = masterFadeGain.toDouble() * ambientMasterVolume.toDouble()
 
             val rainT = targetLevels["rain"] ?: 0f
             val stormT = targetLevels["storm"] ?: 0f

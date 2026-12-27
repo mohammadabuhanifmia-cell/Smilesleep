@@ -371,6 +371,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["chatId", "memberUids", "senderUid", "senderName", "senderHandle", "senderIsPro", "text", "messageType", "isEdited", "deletedForEveryone", "deletedForUids", "reactions", "deliveredToUids", "readByUids", "createdAt", "updatedAt"]
+    },
+    "UserAlarm": {
+      "title": "User Alarm",
+      "description": "Owner-only cloud backup of wake-up alarms (including Sleep Mode primary & backup alarm chains and challenge configs).",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "hour": { "type": "number" },
+        "minute": { "type": "number" },
+        "repeatDaysMask": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "ringtoneUri": { "type": "string" },
+        "ringtoneTitle": { "type": "string" },
+        "fadeInSeconds": { "type": "number" },
+        "snoozeMinutes": { "type": "number" },
+        "vibrate": { "type": "boolean" },
+        "oneShotSleepWake": { "type": "boolean" },
+        "challengeJson": { "type": "string" },
+        "localCreatedAt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "hour", "minute", "repeatDaysMask", "enabled", "ringtoneUri", "ringtoneTitle", "fadeInSeconds", "snoozeMinutes", "vibrate", "oneShotSleepWake", "localCreatedAt", "updatedAt"]
     }
   },
   "auth": {
@@ -420,6 +442,10 @@
     "/users/{userId}/favorites/{trackId}": {
       "schema": "FavoriteTrack",
       "description": "Owner-only synced Explore favorites."
+    },
+    "/users/{userId}/alarms/{alarmId}": {
+      "schema": "UserAlarm",
+      "description": "Owner-only synced wake-up alarms (primary + sequential backups)."
     },
     "/users/{userId}/subscription/{docId}": {
       "schema": "UserSubscription",

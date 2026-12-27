@@ -17,6 +17,7 @@ data class PlaybackSnapshot(
     val loopMode: LoopMode = LoopMode.ONE,
     val activeAmbientLevels: Map<String, Float> = emptyMap(),
     val musicVolume: Float = 0.85f,
+    val ambientVolume: Float = 1.0f,
     val sleepTimerRemainingMs: Long = 0L,
     val sleepTimerTotalMs: Long = 0L,
     val fadeOutSeconds: Int = 60,
@@ -74,6 +75,7 @@ sealed class PlaybackCommand {
     data class SetLoopMode(val mode: LoopMode) : PlaybackCommand()
     data class SetAmbientLevels(val levels: Map<String, Float>, val autoStart: Boolean = true) : PlaybackCommand()
     data class SetMusicVolume(val volume: Float) : PlaybackCommand()
+    data class SetAmbientVolume(val volume: Float) : PlaybackCommand()
     data class StartSleepTimer(val minutes: Int, val fadeOutSeconds: Int, val autoWake: Boolean) : PlaybackCommand()
     data object CancelSleepTimer : PlaybackCommand()
     data object ClearError : PlaybackCommand()

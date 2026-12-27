@@ -212,7 +212,15 @@ object SleepActivityMonitor {
             val nowMs = System.currentTimeMillis()
             val sleepType = prefs.sleepModeType
             val alarmId = prefs.sleepModeAlarmId
+            val backupAlarmIds = prefs.sleepModeBackupAlarmIdsCsv
+                .split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+                .filter { it > 0L }
+            val allChainIds = (listOfNotNull(alarmId.takeIf { it > 0L }) + backupAlarmIds).distinct()
             val wakeNote = prefs.sleepModeWakeNote.trim()
+
+            // Cancel ongoing Sleep Mode Status bar shortcut immediately
+            ReminderScheduler.cancelSleepModeOngoingNotification(context)
 
             // Clear persistent Sleep Mode flags first
             repository.setSleepModeState(
@@ -222,18 +230,24 @@ object SleepActivityMonitor {
                 targetMinutes = prefs.sleepModeTargetMinutes,
                 alarmId = 0L,
                 wakeNote = "",
+                minimized = false,
+                backupAlarmIdsCsv = "",
+                musicVolume = prefs.sleepModeMusicVolume,
             )
             if (prefs.activeSleepStartMs > 0L) {
                 repository.setActiveSleepStart(0L, "")
             }
 
-            // If user woke manually early, cancel any one-shot sleep-mode alarm so it won't ring later
-            if (!endedByAlarm && alarmId > 0L) {
-                val alarm = runCatching { repository.getAlarmById(alarmId) }.getOrNull()
-                if (alarm != null && alarm.isOneShotSleepWake) {
-                    runCatching {
-                        com.example.alarm.AlarmScheduler.cancelAlarm(context, alarm.id)
-                        repository.setAlarmEnabled(alarm.id, false)
+            // Cancel remaining one-shot sleep-mode alarms (both on manual early Wake Up OR after user dismisses a ringing alarm)
+            allChainIds.forEach { chainAlarmId ->
+                val alarm = runCatching { repository.getAlarmById(chainAlarmId) }.getOrNull()
+                if (alarm != null && (!endedByAlarm || alarm.isOneShotSleepWake)) {
+                    if (alarm.isOneShotSleepWake) {
+                        runCatching {
+                            com.example.alarm.AlarmScheduler.cancelAlarm(context, alarm.id)
+                            repository.setAlarmEnabled(alarm.id, false)
+                            repository.syncAlarmToCloud(alarm.copy(enabled = false))
+                        }
                     }
                 }
             }

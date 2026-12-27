@@ -3,6 +3,7 @@ package com.example.data.firebase
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
+import com.example.data.AlarmEntity
 import com.example.data.BUG_IMPORTANCE_LEVELS
 import com.example.data.BUG_REPORT_CATEGORIES
 import com.example.data.BugReport
@@ -123,6 +124,39 @@ data class SleepStoryDoc(
     )
 }
 
+data class CloudUserAlarm(
+    val docId: String,
+    val label: String,
+    val hour: Int,
+    val minute: Int,
+    val repeatDaysMask: Int,
+    val enabled: Boolean,
+    val ringtoneUri: String,
+    val ringtoneTitle: String,
+    val fadeInSeconds: Int,
+    val snoozeMinutes: Int,
+    val vibrate: Boolean,
+    val oneShotSleepWake: Boolean,
+    val challengeJson: String,
+    val localCreatedAt: Long,
+) {
+    fun toLocalEntity(existingId: Long = 0L): AlarmEntity = AlarmEntity(
+        id = existingId,
+        label = label.ifBlank { "Wake Up" },
+        hour = hour.coerceIn(0, 23),
+        minute = minute.coerceIn(0, 59),
+        repeatDaysMask = repeatDaysMask.coerceIn(0, 127),
+        enabled = enabled,
+        ringtoneUri = ringtoneUri.ifBlank { "chime:sunrise" },
+        ringtoneTitle = ringtoneTitle.ifBlank { "Gentle Sunrise Chime" },
+        fadeInSeconds = fadeInSeconds.coerceIn(0, 300),
+        snoozeMinutes = snoozeMinutes.coerceIn(1, 60),
+        vibrate = vibrate,
+        isOneShotSleepWake = oneShotSleepWake,
+        createdAt = localCreatedAt.coerceAtLeast(1L),
+    )
+}
+
 data class CloudCatalogStats(
     val trackCount: Int = 0,
     val storyCount: Int = 0,
@@ -149,6 +183,7 @@ class FirestoreExploreRepository(context: Context) {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_ARENA_FOLLOWS = "arena_follows"
         const val SUBCOLLECTION_FAVORITES = "favorites"
+        const val SUBCOLLECTION_ALARMS = "alarms"
         const val SUBCOLLECTION_SUBSCRIPTION = "subscription"
         const val SUBCOLLECTION_FOLLOWING = "following"
         const val SUBCOLLECTION_META = "meta"
@@ -1538,6 +1573,107 @@ class FirestoreExploreRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_CREDIT_ORDERS/$orderId")
+        Result.failure(Exception(msg, e))
+    }
+
+    // --- Per-User Synced Wake-Up Alarms (/users/{uid}/alarms/{alarmId}) ---
+    fun cloudAlarmDocId(alarm: AlarmEntity): String {
+        val keyTime = alarm.createdAt.takeIf { it > 0L } ?: alarm.id.takeIf { it > 0L } ?: System.currentTimeMillis()
+        return "alarm_$keyTime"
+    }
+
+    fun observeUserAlarms(userId: String): Flow<Result<List<CloudUserAlarm>>> =
+        db.collection(COLLECTION_USERS)
+            .document(userId)
+            .collection(SUBCOLLECTION_ALARMS)
+            .snapshots()
+            .map { snapshot ->
+                val list = snapshot.documents.mapNotNull { doc ->
+                    val data = doc.data ?: return@mapNotNull null
+                    val label = (data["label"] as? String)?.trim().orEmpty().ifBlank { "Wake Up" }
+                    val hour = (data["hour"] as? Number)?.toInt()?.coerceIn(0, 23) ?: return@mapNotNull null
+                    val minute = (data["minute"] as? Number)?.toInt()?.coerceIn(0, 59) ?: return@mapNotNull null
+                    CloudUserAlarm(
+                        docId = doc.id,
+                        label = label,
+                        hour = hour,
+                        minute = minute,
+                        repeatDaysMask = (data["repeatDaysMask"] as? Number)?.toInt()?.coerceIn(0, 127) ?: 0,
+                        enabled = (data["enabled"] as? Boolean) ?: true,
+                        ringtoneUri = (data["ringtoneUri"] as? String)?.trim().orEmpty().ifBlank { "chime:sunrise" },
+                        ringtoneTitle = (data["ringtoneTitle"] as? String)?.trim().orEmpty().ifBlank { "Gentle Sunrise Chime" },
+                        fadeInSeconds = (data["fadeInSeconds"] as? Number)?.toInt()?.coerceIn(0, 300) ?: 0,
+                        snoozeMinutes = (data["snoozeMinutes"] as? Number)?.toInt()?.coerceIn(1, 60) ?: 9,
+                        vibrate = (data["vibrate"] as? Boolean) ?: true,
+                        oneShotSleepWake = (data["oneShotSleepWake"] as? Boolean) ?: false,
+                        challengeJson = (data["challengeJson"] as? String)?.trim().orEmpty(),
+                        localCreatedAt = (data["localCreatedAt"] as? Number)?.toLong()?.coerceAtLeast(1L) ?: 1L,
+                    )
+                }.sortedBy { it.localCreatedAt }
+                Result.success(list)
+            }
+            .catch { error ->
+                val firestoreErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreErr != null) {
+                    val friendly = handleFirestoreError(firestoreErr, OperationType.LIST, "$COLLECTION_USERS/$userId/$SUBCOLLECTION_ALARMS")
+                    emit(Result.failure(Exception(friendly, firestoreErr)))
+                } else if (error is CancellationException) {
+                    throw error
+                } else {
+                    val friendly = handleFirestoreError(error, OperationType.LIST, "$COLLECTION_USERS/$userId/$SUBCOLLECTION_ALARMS")
+                    emit(Result.failure(Exception(friendly, error)))
+                }
+            }
+
+    suspend fun upsertUserAlarm(alarm: AlarmEntity, challengeJson: String = ""): Result<String> = try {
+        val uid = requireUid()
+        val docId = cloudAlarmDocId(alarm)
+        val payload = hashMapOf<String, Any>(
+            "label" to alarm.label.trim().take(80).ifBlank { "Wake Up" },
+            "hour" to alarm.hour.coerceIn(0, 23),
+            "minute" to alarm.minute.coerceIn(0, 59),
+            "repeatDaysMask" to alarm.repeatDaysMask.coerceIn(0, 127),
+            "enabled" to alarm.enabled,
+            "ringtoneUri" to alarm.ringtoneUri.trim().take(300).ifBlank { "chime:sunrise" },
+            "ringtoneTitle" to alarm.ringtoneTitle.trim().take(120).ifBlank { "Gentle Sunrise Chime" },
+            "fadeInSeconds" to alarm.fadeInSeconds.coerceIn(0, 300),
+            "snoozeMinutes" to alarm.snoozeMinutes.coerceIn(1, 60),
+            "vibrate" to alarm.vibrate,
+            "oneShotSleepWake" to alarm.isOneShotSleepWake,
+            "challengeJson" to challengeJson.trim().take(3500),
+            "localCreatedAt" to alarm.createdAt.coerceAtLeast(1L),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_ALARMS)
+            .document(docId)
+            .set(payload)
+            .await()
+        Result.success(docId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_USERS/$SUBCOLLECTION_ALARMS")
+        Result.failure(Exception(msg, e))
+    }
+
+    suspend fun deleteUserAlarm(alarm: AlarmEntity): Result<Unit> = try {
+        val uid = requireUid()
+        val docId = cloudAlarmDocId(alarm)
+        db.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(SUBCOLLECTION_ALARMS)
+            .document(docId)
+            .delete()
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val msg = handleFirestoreError(e, OperationType.DELETE, "$COLLECTION_USERS/$SUBCOLLECTION_ALARMS")
         Result.failure(Exception(msg, e))
     }
 }

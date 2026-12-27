@@ -1,31 +1,47 @@
 package com.example.smartcontrols
 
 import android.graphics.BitmapFactory
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,23 +55,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.text.KeyboardOptions
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,7 +102,7 @@ fun AppLockSecretSetupDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    var step by remember { mutableStateOf(1) } // 1 = enter, 2 = confirm
+    var step by remember { mutableIntStateOf(1) } // 1 = enter, 2 = confirm
     var firstEntry by remember { mutableStateOf("") }
     var inputValue by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -270,12 +303,88 @@ fun AppLockSecurityQuestionDialog(
 @Composable
 fun AppLockFaceEnrollDialog(
     onDismiss: () -> Unit,
-    onEnrolled: (FloatArray) -> Unit,
+    onEnrolled: (List<FloatArray>) -> Unit,
 ) {
     val context = LocalContext.current
-    var capturing by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf("Hold your phone comfortably at eye level in good lighting and tap Capture Face.") }
-    var previewBmp by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val view = LocalView.current
+
+    var livePreviewBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    var lastAnalysis by remember { mutableStateOf(FaceFrameAnalysis()) }
+    var scanProgress by remember { mutableFloatStateOf(0f) }
+    var enrolledCompleted by remember { mutableStateOf(false) }
+    var enrolledSnapshotBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var sessionRestartKey by remember { mutableIntStateOf(0) }
+    val collectedSamples = remember { mutableStateListOf<FloatArray>() }
+
+    DisposableEffect(sessionRestartKey, enrolledCompleted) {
+        if (enrolledCompleted) {
+            onDispose { }
+        } else {
+            val session = AppLockCameraHelper.LiveFaceCameraSession(
+                context = context,
+                onError = { err -> cameraError = err },
+                onFrame = { bmp, analysis ->
+                    cameraError = null
+                    livePreviewBmp = bmp.asImageBitmap()
+                    lastAnalysis = analysis
+
+                    if (enrolledCompleted) return@LiveFaceCameraSession
+
+                    if (analysis.faceDetected && !analysis.isTooDark && analysis.signature != null) {
+                        val nextProgress = (scanProgress + 0.08f).coerceAtMost(1f)
+                        scanProgress = nextProgress
+                        if (collectedSamples.isEmpty() && nextProgress >= 0.25f) {
+                            collectedSamples.add(analysis.signature)
+                        } else if (collectedSamples.size == 1 && nextProgress >= 0.62f) {
+                            collectedSamples.add(analysis.signature)
+                        } else if (collectedSamples.size <= 2 && nextProgress >= 0.99f) {
+                            collectedSamples.add(analysis.signature)
+                        }
+
+                        if (nextProgress >= 1f) {
+                            enrolledCompleted = true
+                            enrolledSnapshotBmp = bmp.asImageBitmap()
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onEnrolled(collectedSamples.toList().ifEmpty { listOf(analysis.signature) })
+                        }
+                    } else {
+                        scanProgress = (scanProgress - 0.055f).coerceAtLeast(0f)
+                        if (scanProgress < 0.1f) {
+                            collectedSamples.clear()
+                        }
+                    }
+                },
+            )
+            session.start()
+            onDispose { session.stop() }
+        }
+    }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (enrolledCompleted) 1f else scanProgress,
+        animationSpec = tween(durationMillis = 120),
+        label = "face_enroll_progress",
+    )
+    val tracerColor by animateColorAsState(
+        targetValue = when {
+            enrolledCompleted -> Color(0xFF16A34A)
+            lastAnalysis.faceDetected && !lastAnalysis.isTooDark -> Color(0xFF22C55E)
+            else -> Color(0xFFEF4444)
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "face_tracer_color",
+    )
+
+    val statusText = when {
+        cameraError != null -> cameraError.orEmpty()
+        enrolledCompleted -> "1 face recognized! Auto-captured and saved."
+        livePreviewBmp == null -> "Opening front camera…"
+        lastAnalysis.isTooDark -> "Too dark — move into brighter light so your face is clear."
+        !lastAnalysis.faceDetected -> "No face recognized — center your face inside the circle."
+        animatedProgress < 0.5f -> "Face detected — hold steady while the green ring fills…"
+        else -> "Almost there — keep looking at the camera…"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -287,72 +396,185 @@ fun AppLockFaceEnrollDialog(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(160.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF2F2F2)),
+                    modifier = Modifier.size(224.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (previewBmp != null) {
-                        Image(
-                            bitmap = previewBmp!!,
-                            contentDescription = "Captured face preview",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
+                    // Animated red / green circular ring tracer
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 6.dp.toPx()
+                        drawCircle(
+                            color = Color(0xFFE5E7EB),
+                            style = Stroke(width = strokePx),
                         )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Face,
-                            contentDescription = null,
-                            tint = Color(0xFF0F0F0F),
-                            modifier = Modifier.size(64.dp),
-                        )
+                        if (enrolledCompleted || (lastAnalysis.faceDetected && !lastAnalysis.isTooDark)) {
+                            drawArc(
+                                color = tracerColor,
+                                startAngle = -90f,
+                                sweepAngle = (360f * animatedProgress).coerceAtLeast(18f),
+                                useCenter = false,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                            )
+                        } else {
+                            drawCircle(
+                                color = Color(0xFFEF4444),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
                     }
-                    if (capturing) {
-                        CircularProgressIndicator(color = Color(0xFF0F0F0F))
+
+                    // Circular live front camera viewfinder
+                    Box(
+                        modifier = Modifier
+                            .size(200.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF141414)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val shownBmp = if (enrolledCompleted) enrolledSnapshotBmp ?: livePreviewBmp else livePreviewBmp
+                        if (shownBmp != null) {
+                            Image(
+                                bitmap = shownBmp,
+                                contentDescription = "Live front camera face preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (cameraError == null) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Face,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(64.dp),
+                            )
+                        }
+
+                        if (enrolledCompleted) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF16A34A).copy(alpha = 0.18f)),
+                            )
+                        }
                     }
                 }
+
+                // Live status badge
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = when {
+                        enrolledCompleted -> Color(0xFFE6F4EA)
+                        lastAnalysis.faceDetected && !lastAnalysis.isTooDark -> Color(0xFFE6F4EA)
+                        else -> Color(0xFFFEE2E2)
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (enrolledCompleted || (lastAnalysis.faceDetected && !lastAnalysis.isTooDark)) {
+                                Icons.Rounded.CheckCircle
+                            } else {
+                                Icons.Rounded.Face
+                            },
+                            contentDescription = null,
+                            tint = tracerColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = when {
+                                enrolledCompleted -> "1 face recognized"
+                                lastAnalysis.faceDetected && !lastAnalysis.isTooDark -> {
+                                    "Capturing ${(animatedProgress * 100).toInt().coerceIn(5, 100)}%"
+                                }
+                                else -> "No face recognized"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = tracerColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = Color(0xFF525252),
+                    textAlign = TextAlign.Center,
                 )
             }
         },
         confirmButton = {
-            Button(
-                enabled = !capturing,
-                onClick = {
-                    capturing = true
-                    statusText = "Capturing front camera snapshot…"
-                    AppLockCameraHelper.captureSingleFrontPhoto(
-                        context = context,
-                        saveToIntruders = false,
-                    ) { bmp, _ ->
-                        capturing = false
-                        if (bmp == null) {
-                            statusText = "Could not access the front camera on this device. Ensure Camera permission is granted."
-                        } else {
-                            val sig = AppLockCameraHelper.extractFaceSignature(bmp)
-                            previewBmp = bmp.asImageBitmap()
-                            statusText = "Face enrolled successfully!"
-                            onEnrolled(sig)
-                        }
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF0F0F0F),
-                    contentColor = Color.White,
-                ),
-            ) {
-                Text("Capture Face")
+            if (enrolledCompleted) {
+                Button(
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF0F0F0F),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("face_enroll_done_button"),
+                ) {
+                    Text("Done", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    enabled = lastAnalysis.faceDetected && !lastAnalysis.isTooDark && lastAnalysis.signature != null,
+                    onClick = {
+                        val sig = lastAnalysis.signature ?: return@Button
+                        val samples = (collectedSamples.toList() + listOf(sig)).distinct().take(3)
+                        enrolledCompleted = true
+                        enrolledSnapshotBmp = livePreviewBmp
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onEnrolled(samples)
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF0F0F0F),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("face_enroll_capture_button"),
+                ) {
+                    Text("Capture Face", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF606060))
+            if (enrolledCompleted) {
+                TextButton(
+                    onClick = {
+                        collectedSamples.clear()
+                        scanProgress = 0f
+                        enrolledSnapshotBmp = null
+                        enrolledCompleted = false
+                        sessionRestartKey += 1
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF0F0F0F))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Retake", color = Color(0xFF0F0F0F), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            } else {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Close", color = Color(0xFF606060), maxLines = 1)
+                }
             }
         },
     )
@@ -365,13 +587,24 @@ fun IntruderPhotosDialog(
     onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val formatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
+    val gridFormatter = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
+    val fullFormatter = remember { SimpleDateFormat("EEE, MMM d, yyyy • h:mm:ss a", Locale.US) }
+    var viewingIndex by remember { mutableStateOf<Int?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
         title = {
-            Text("Intruder Photos (${photos.size})", fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0F))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Intruder Photos (${photos.size})", fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0F))
+                if (photos.isNotEmpty()) {
+                    Text(
+                        text = "Tap any photo to open full-screen & zoom",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF606060),
+                    )
+                }
+            }
         },
         text = {
             if (photos.isEmpty()) {
@@ -387,9 +620,9 @@ fun IntruderPhotosDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = 380.dp),
                 ) {
-                    items(photos, key = { it.file.absolutePath }) { item ->
+                    itemsIndexed(photos, key = { _, item -> item.file.absolutePath }) { index, item ->
                         val bmp = remember(item.file.absolutePath) {
                             runCatching { BitmapFactory.decodeFile(item.file.absolutePath)?.asImageBitmap() }.getOrNull()
                         }
@@ -397,20 +630,40 @@ fun IntruderPhotosDialog(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFFF4F4F4),
                             border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { viewingIndex = index }
+                                .testTag("intruder_photo_card_$index"),
                         ) {
                             Column {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(110.dp)
+                                        .height(116.dp)
                                         .background(Color(0xFF1A1A1A)),
                                 ) {
                                     if (bmp != null) {
                                         Image(
                                             bitmap = bmp,
-                                            contentDescription = "Intruder selfie",
+                                            contentDescription = "Intruder selfie captured ${gridFormatter.format(Date(item.timestampMs))}",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ZoomIn,
+                                            contentDescription = "Zoom photo",
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .padding(4.dp)
+                                                .size(14.dp),
                                         )
                                     }
                                     IconButton(
@@ -430,9 +683,11 @@ fun IntruderPhotosDialog(
                                     }
                                 }
                                 Text(
-                                    text = formatter.format(Date(item.timestampMs)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF525252),
+                                    text = gridFormatter.format(Date(item.timestampMs)),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = Color(0xFF404040),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(6.dp),
                                 )
                             }
@@ -443,8 +698,11 @@ fun IntruderPhotosDialog(
         },
         confirmButton = {
             if (photos.isNotEmpty()) {
-                OutlinedButton(onClick = onClearAll) {
-                    Text("Clear All", color = Color(0xFFDC2626))
+                OutlinedButton(
+                    onClick = onClearAll,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Clear All", color = Color(0xFFDC2626), maxLines = 1, softWrap = false)
                 }
             }
         },
@@ -455,9 +713,159 @@ fun IntruderPhotosDialog(
                     containerColor = Color(0xFF0F0F0F),
                     contentColor = Color.White,
                 ),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Done")
+                Text("Done", maxLines = 1, softWrap = false)
             }
         },
     )
+
+    val activeIndex = viewingIndex?.takeIf { it in photos.indices }
+    if (activeIndex != null) {
+        val activeItem = photos[activeIndex]
+        val fullBmp = remember(activeItem.file.absolutePath) {
+            runCatching { BitmapFactory.decodeFile(activeItem.file.absolutePath)?.asImageBitmap() }.getOrNull()
+        }
+        var scale by remember(activeItem.file.absolutePath) { mutableFloatStateOf(1f) }
+        var offset by remember(activeItem.file.absolutePath) { mutableStateOf(Offset.Zero) }
+
+        Dialog(
+            onDismissRequest = { viewingIndex = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(activeItem.file.absolutePath) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = newScale
+                                if (newScale > 1f) {
+                                    offset += pan
+                                } else {
+                                    offset = Offset.Zero
+                                }
+                            }
+                        }
+                        .pointerInput(activeItem.file.absolutePath) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (fullBmp != null) {
+                        Image(
+                            bitmap = fullBmp,
+                            contentDescription = "Full-screen intruder photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y,
+                                ),
+                        )
+                    } else {
+                        Text("Could not load photo", color = Color.White.copy(alpha = 0.7f))
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    // Top overlay header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { viewingIndex = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close viewer", tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Intruder ${activeIndex + 1} of ${photos.size}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                            Text(
+                                text = fullFormatter.format(Date(activeItem.timestampMs)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val nextListSize = photos.size - 1
+                                onDelete(activeItem.file)
+                                viewingIndex = when {
+                                    nextListSize <= 0 -> null
+                                    activeIndex >= nextListSize -> nextListSize - 1
+                                    else -> activeIndex
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete intruder photo", tint = Color(0xFFEF4444))
+                        }
+                    }
+
+                    // Bottom controls for multi-photo stepping + zoom hint
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            enabled = activeIndex > 0,
+                            onClick = { viewingIndex = (activeIndex - 1).coerceAtLeast(0) },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = Color.White)
+                            Text("Prev", color = Color.White)
+                        }
+
+                        Text(
+                            text = if (scale > 1.05f) "${String.format(Locale.US, "%.1f", scale)}x zoom" else "Pinch or double-tap to zoom",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                        )
+
+                        OutlinedButton(
+                            enabled = activeIndex < photos.lastIndex,
+                            onClick = { viewingIndex = (activeIndex + 1).coerceAtMost(photos.lastIndex) },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Next", color = Color.White)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

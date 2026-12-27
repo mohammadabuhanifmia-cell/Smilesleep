@@ -501,18 +501,25 @@ fun FocusModeSheet(
                                         Toast.makeText(context, "Focus Mode turned off.", Toast.LENGTH_SHORT).show()
                                     },
                                     shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFFDC2626),
                                         contentColor = Color.White,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("focus_mode_turn_off_button"),
                                 ) {
                                     Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Turn Off Focus Mode", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Turn Off Focus Mode",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -1020,13 +1027,14 @@ fun FocusModeSheet(
                         }
                     },
                     shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isActive) Color(0xFFDC2626) else accentDark,
                         contentColor = if (isActive) Color.White else accentOnDark,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("focus_mode_primary_cta"),
                 ) {
                     Text(
@@ -1036,6 +1044,9 @@ fun FocusModeSheet(
                             else -> "Start Focus Mode (Until ${formatClockTime(config.endHour, config.endMinute)})"
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

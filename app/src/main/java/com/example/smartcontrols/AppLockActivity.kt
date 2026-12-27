@@ -10,19 +10,36 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,6 +52,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
@@ -42,9 +61,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,6 +69,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,10 +79,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,10 +97,22 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.delay
 import java.io.File
+
+private enum class FaceScanUiState {
+    IDLE,
+    SCANNING,
+    LOOK_AT_CAMERA,
+    RECOGNIZED,
+    NOT_RECOGNIZED,
+}
 
 class AppLockActivity : ComponentActivity() {
 
@@ -123,40 +161,6 @@ class AppLockActivity : ComponentActivity() {
                 onVerifySecurityAnswer = { answer ->
                     AppLockPrefs.verifySecurityAnswer(this, answer)
                 },
-                onAttemptFaceUnlock = { callback ->
-                    val template = AppLockPrefs.loadFaceTemplate(this)
-                    if (template == null) {
-                        callback(false, "No face enrolled yet. Enroll in App Lock settings.")
-                    } else if (!AppLockCameraHelper.hasCameraPermission(this)) {
-                        callback(false, "Camera permission is required for Face Unlock.")
-                    } else {
-                        AppLockCameraHelper.captureSingleFrontPhoto(
-                            context = this,
-                            saveToIntruders = false,
-                        ) { bmp, _ ->
-                            if (bmp == null) {
-                                runOnUiThread { callback(false, "Could not capture face. Try again or use passcode.") }
-                            } else {
-                                val candidate = AppLockCameraHelper.extractFaceSignature(bmp)
-                                bmp.recycle()
-                                val score = AppLockCameraHelper.compareSignatures(template, candidate)
-                                runOnUiThread {
-                                    if (score >= 0.72f) {
-                                        callback(true, "Face recognized")
-                                    } else {
-                                        if (cfg.intruderSelfieEnabled) {
-                                            AppLockCameraHelper.captureSingleFrontPhoto(
-                                                context = this,
-                                                saveToIntruders = true,
-                                            ) { b, _ -> b?.recycle() }
-                                        }
-                                        callback(false, "Face did not match. Improve lighting or enter passcode.")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
                 onUnlocked = {
                     if (!isTestMode && targetPackage.isNotBlank()) {
                         SmartScreenOffAccessibilityService.markAppUnlocked(targetPackage)
@@ -202,24 +206,43 @@ private fun AppLockScreenContent(
     onVerifySecret: (String) -> Boolean,
     onWrongAttempt: () -> Unit,
     onVerifySecurityAnswer: (String) -> Boolean,
-    onAttemptFaceUnlock: ((Boolean, String) -> Unit) -> Unit,
     onUnlocked: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
+
     val preset = remember(config.wallpaperId) {
         APP_LOCK_WALLPAPERS.firstOrNull { it.id == config.wallpaperId } ?: APP_LOCK_WALLPAPERS.first()
     }
+
     val customBitmap = remember(config.wallpaperId, config.customWallpaperPath) {
         if (config.wallpaperId == "custom" && config.customWallpaperPath.isNotBlank()) {
             val f = File(config.customWallpaperPath)
             if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull() else null
         } else null
     }
-    val isLight = customBitmap == null && preset.isLightSurface
+
+    val defaultWallFile = remember { AppLockPrefs.defaultWallpaperCacheFile(context) }
+    val defaultWallBitmap = remember(config.wallpaperId, defaultWallFile.exists()) {
+        if (config.wallpaperId == APP_LOCK_DEFAULT_WALLPAPER_ID && defaultWallFile.exists()) {
+            runCatching { BitmapFactory.decodeFile(defaultWallFile.absolutePath)?.asImageBitmap() }.getOrNull()
+        } else null
+    }
+
+    LaunchedEffect(config.wallpaperId) {
+        if (config.wallpaperId == APP_LOCK_DEFAULT_WALLPAPER_ID) {
+            AppLockPrefs.ensureDefaultWallpaperDownloaded(context)
+        }
+    }
+
+    val usesImageWallpaper = customBitmap != null ||
+        defaultWallBitmap != null ||
+        (config.wallpaperId == APP_LOCK_DEFAULT_WALLPAPER_ID)
+    val isLight = !usesImageWallpaper && preset.isLightSurface
     val inkPrimary = if (isLight) Color(0xFF0F0F0F) else Color.White
-    val inkSecondary = if (isLight) Color(0xFF525252) else Color.White.copy(alpha = 0.76f)
-    val buttonSurface = if (isLight) Color(0xFF0F0F0F).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+    val inkSecondary = if (isLight) Color(0xFF525252) else Color.White.copy(alpha = 0.80f)
+    val buttonSurface = if (isLight) Color(0xFF0F0F0F).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f)
     val accentBg = if (isLight) Color(0xFF0F0F0F) else Color.White
     val accentInk = if (isLight) Color.White else Color(0xFF0F0F0F)
 
@@ -228,8 +251,133 @@ private fun AppLockScreenContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var failedAttempts by remember { mutableIntStateOf(0) }
     var showForgotDialog by remember { mutableStateOf(false) }
-    var faceChecking by remember { mutableStateOf(false) }
-    var faceStatus by remember { mutableStateOf<String?>(null) }
+
+    val enrolledTemplates = remember(config.faceTemplateJson) {
+        AppLockPrefs.loadFaceTemplates(context)
+    }
+    val canAutoFaceUnlock = config.faceUnlockEnabled &&
+        enrolledTemplates.isNotEmpty() &&
+        AppLockCameraHelper.hasCameraPermission(context)
+
+    var faceScanState by remember(canAutoFaceUnlock) {
+        mutableStateOf(if (canAutoFaceUnlock) FaceScanUiState.SCANNING else FaceScanUiState.IDLE)
+    }
+    var faceStatusMessage by remember { mutableStateOf("Face ID") }
+    var faceSessionRunId by remember { mutableIntStateOf(0) }
+    var unlockedTriggered by remember { mutableStateOf(false) }
+
+    // Automatically run continuous front-camera preview face unlock upon opening lock screen
+    DisposableEffect(canAutoFaceUnlock, faceSessionRunId, showForgotDialog) {
+        if (!canAutoFaceUnlock || showForgotDialog || unlockedTriggered) {
+            onDispose { }
+        } else {
+            faceScanState = FaceScanUiState.SCANNING
+            faceStatusMessage = "Scanning face…"
+            var totalFrames = 0
+            var faceEvaluatedCount = 0
+            var consecutiveMatches = 0
+            var seenMismatchingFace = false
+            var ended = false
+
+            lateinit var session: AppLockCameraHelper.LiveFaceCameraSession
+            session = AppLockCameraHelper.LiveFaceCameraSession(
+                context = context,
+                onError = { msg ->
+                    if (!ended) {
+                        ended = true
+                        faceScanState = FaceScanUiState.NOT_RECOGNIZED
+                        faceStatusMessage = msg
+                    }
+                },
+                onFrame = { _, analysis ->
+                    if (ended || unlockedTriggered) return@LiveFaceCameraSession
+                    totalFrames += 1
+
+                    // Wait out initial ~2 dark AE warmup frames before judging dark/no face
+                    if (analysis.meanLuma < 18f && totalFrames <= 6) {
+                        return@LiveFaceCameraSession
+                    }
+
+                    if (!analysis.faceDetected || analysis.signature == null) {
+                        consecutiveMatches = 0
+                        if (totalFrames > 5) {
+                            faceScanState = FaceScanUiState.LOOK_AT_CAMERA
+                            faceStatusMessage = if (analysis.isTooDark) {
+                                "Brighten screen • Look at camera"
+                            } else {
+                                "Look at camera…"
+                            }
+                        }
+                        if (totalFrames >= 42) {
+                            ended = true
+                            session.stop()
+                            faceScanState = FaceScanUiState.NOT_RECOGNIZED
+                            faceStatusMessage = "No face detected • Tap to retry"
+                        }
+                        return@LiveFaceCameraSession
+                    }
+
+                    faceEvaluatedCount += 1
+                    val score = AppLockCameraHelper.compareSignatures(enrolledTemplates, analysis.signature)
+
+                    if (score >= 0.74f) {
+                        consecutiveMatches += 1
+                        if (score >= 0.80f || consecutiveMatches >= 2) {
+                            ended = true
+                            unlockedTriggered = true
+                            session.stop()
+                            faceScanState = FaceScanUiState.RECOGNIZED
+                            faceStatusMessage = "Face Recognized"
+                            if (config.hapticSoundEnabled) {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            }
+                        } else {
+                            faceScanState = FaceScanUiState.SCANNING
+                            faceStatusMessage = "Hold still…"
+                        }
+                    } else {
+                        consecutiveMatches = 0
+                        seenMismatchingFace = true
+                        if (faceEvaluatedCount >= 18 || totalFrames >= 45) {
+                            ended = true
+                            session.stop()
+                            faceScanState = FaceScanUiState.NOT_RECOGNIZED
+                            faceStatusMessage = "Not recognized • Tap to retry"
+                            if (seenMismatchingFace) {
+                                onWrongAttempt()
+                            }
+                        } else {
+                            faceScanState = FaceScanUiState.SCANNING
+                            faceStatusMessage = "Checking face…"
+                        }
+                    }
+                },
+            )
+            session.start()
+            onDispose { session.stop() }
+        }
+    }
+
+    // Smooth celebratory pause after Apple Face ID green checkmark before closing overlay
+    LaunchedEffect(faceScanState) {
+        if (faceScanState == FaceScanUiState.RECOGNIZED) {
+            delay(260L)
+            onUnlocked()
+        }
+    }
+
+    fun restartFaceScan() {
+        if (!config.faceUnlockEnabled || enrolledTemplates.isEmpty()) return
+        if (!AppLockCameraHelper.hasCameraPermission(context)) {
+            faceScanState = FaceScanUiState.NOT_RECOGNIZED
+            faceStatusMessage = "Camera permission needed"
+            return
+        }
+        unlockedTriggered = false
+        faceScanState = FaceScanUiState.SCANNING
+        faceStatusMessage = "Scanning face…"
+        faceSessionRunId += 1
+    }
 
     fun feedback() {
         if (!config.hapticSoundEnabled) return
@@ -263,17 +411,47 @@ private fun AppLockScreenContent(
                     ),
                 ),
         ) {
-            if (customBitmap != null) {
-                Image(
-                    bitmap = customBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            when {
+                customBitmap != null -> {
+                    Image(
+                        bitmap = customBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                defaultWallBitmap != null -> {
+                    Image(
+                        bitmap = defaultWallBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                config.wallpaperId == APP_LOCK_DEFAULT_WALLPAPER_ID -> {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(APP_LOCK_DEFAULT_WALLPAPER_URL)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            if (usesImageWallpaper) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.52f)),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.48f),
+                                    Color.Black.copy(alpha = 0.58f),
+                                ),
+                            ),
+                        ),
                 )
             }
 
@@ -281,21 +459,31 @@ private fun AppLockScreenContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Header: app icon + name
+                // Header with Apple Face ID dynamic capsule + app icon + name
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 18.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (config.faceUnlockEnabled && enrolledTemplates.isNotEmpty()) {
+                        AppleFaceIdCapsule(
+                            state = faceScanState,
+                            message = faceStatusMessage,
+                            onTapRetry = { restartFaceScan() },
+                        )
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = buttonSurface,
                         border = BorderStroke(1.dp, inkPrimary.copy(alpha = 0.14f)),
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(62.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (appIconBitmap != null) {
@@ -303,7 +491,7 @@ private fun AppLockScreenContent(
                                     bitmap = appIconBitmap,
                                     contentDescription = "$appLabel icon",
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(44.dp)
                                         .clip(RoundedCornerShape(10.dp)),
                                 )
                             } else {
@@ -311,7 +499,7 @@ private fun AppLockScreenContent(
                                     imageVector = Icons.Rounded.Lock,
                                     contentDescription = "App locked",
                                     tint = inkPrimary,
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(28.dp),
                                 )
                             }
                         }
@@ -321,10 +509,12 @@ private fun AppLockScreenContent(
                         text = appLabel,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 22.sp,
+                            fontSize = 21.sp,
                         ),
                         color = inkPrimary,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = if (isTestMode) {
@@ -343,17 +533,9 @@ private fun AppLockScreenContent(
                             textAlign = TextAlign.Center,
                         )
                     }
-                    if (faceStatus != null) {
-                        Text(
-                            text = faceStatus.orEmpty(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = inkSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
                 }
 
-                // Input area by lock type
+                // Input area by lock type (always interactive even while Face ID scans above!)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -364,13 +546,12 @@ private fun AppLockScreenContent(
                         AppLockType.PIN -> {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
-                                // PIN display
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.height(40.dp),
+                                    modifier = Modifier.height(38.dp),
                                 ) {
                                     if (config.visibilityEnabled) {
                                         Text(
@@ -416,7 +597,7 @@ private fun AppLockScreenContent(
                                                         else -> buttonSurface
                                                     },
                                                     modifier = Modifier
-                                                        .size(68.dp)
+                                                        .size(66.dp)
                                                         .clip(CircleShape)
                                                         .clickable {
                                                             feedback()
@@ -477,7 +658,7 @@ private fun AppLockScreenContent(
                                 accentColor = inkPrimary,
                                 idleDotColor = inkPrimary.copy(alpha = 0.45f),
                                 modifier = Modifier
-                                    .widthIn(max = 280.dp)
+                                    .widthIn(max = 276.dp)
                                     .padding(8.dp),
                                 onPatternCompleted = { pattern ->
                                     if (pattern.split("-").size < 4) {
@@ -550,84 +731,75 @@ private fun AppLockScreenContent(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = accentBg,
                                         contentColor = accentInk,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(50.dp)
+                                        .heightIn(min = 50.dp)
                                         .testTag("lock_password_unlock_button"),
                                 ) {
-                                    Text("Unlock", fontWeight = FontWeight.Bold)
+                                    Text("Unlock", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
                     }
                 }
 
-                // Bottom actions: Face Unlock, Forgot?, Exit
+                // Bottom actions: Home/Close, Face ID retry, Forgot?
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 6.dp),
+                        .padding(bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.testTag("lock_cancel_button"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("lock_cancel_button"),
                     ) {
                         Text(
                             text = if (isTestMode) "Close" else "Home",
                             color = inkSecondary,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
 
-                    if (config.faceUnlockEnabled && config.hasFaceTemplate) {
+                    if (config.faceUnlockEnabled && enrolledTemplates.isNotEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = buttonSurface,
                             border = BorderStroke(1.dp, inkPrimary.copy(alpha = 0.16f)),
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
-                                .clickable(enabled = !faceChecking) {
-                                    faceChecking = true
-                                    faceStatus = "Checking face…"
-                                    onAttemptFaceUnlock { ok, msg ->
-                                        faceChecking = false
-                                        faceStatus = msg
-                                        if (ok) onUnlocked()
-                                    }
-                                }
+                                .clickable { restartFaceScan() }
                                 .testTag("lock_face_unlock_button"),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (faceChecking) {
-                                    CircularProgressIndicator(
-                                        color = inkPrimary,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Face,
-                                        contentDescription = "Unlock with Face",
-                                        tint = inkPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Face,
+                                    contentDescription = "Retry Face ID",
+                                    tint = inkPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
                                 Text(
-                                    text = "Face Unlock",
+                                    text = "Face ID",
                                     color = inkPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -636,12 +808,16 @@ private fun AppLockScreenContent(
                     if (config.hasSecurityQuestion) {
                         TextButton(
                             onClick = { showForgotDialog = true },
-                            modifier = Modifier.testTag("lock_forgot_button"),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("lock_forgot_button"),
                         ) {
                             Text(
                                 text = "Forgot?",
                                 color = inkPrimary,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     } else {
@@ -706,15 +882,189 @@ private fun AppLockScreenContent(
                         containerColor = Color(0xFF0F0F0F),
                         contentColor = Color.White,
                     ),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Verify & Unlock")
+                    Text("Verify & Unlock", maxLines = 1, softWrap = false)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showForgotDialog = false }) {
+                TextButton(
+                    onClick = { showForgotDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Cancel", color = Color(0xFF606060))
                 }
             },
+        )
+    }
+}
+
+/**
+ * Apple Face ID inspired dynamic pill that sits unobtrusively near the top of the lock screen,
+ * animating a live bracket scan beam while verifying the front-camera face descriptor.
+ */
+@Composable
+private fun AppleFaceIdCapsule(
+    state: FaceScanUiState,
+    message: String,
+    onTapRetry: () -> Unit,
+) {
+    val pillBg by animateColorAsState(
+        targetValue = when (state) {
+            FaceScanUiState.RECOGNIZED -> Color(0xFF0A2E1A)
+            FaceScanUiState.NOT_RECOGNIZED -> Color(0xFF2B1111)
+            else -> Color(0xFF0D0D0F).copy(alpha = 0.92f)
+        },
+        animationSpec = tween(260),
+        label = "face_pill_bg",
+    )
+    val accentColor by animateColorAsState(
+        targetValue = when (state) {
+            FaceScanUiState.RECOGNIZED -> Color(0xFF22C55E)
+            FaceScanUiState.NOT_RECOGNIZED -> Color(0xFFEF4444)
+            FaceScanUiState.LOOK_AT_CAMERA -> Color(0xFFFBBF24)
+            else -> Color.White
+        },
+        animationSpec = tween(220),
+        label = "face_pill_accent",
+    )
+
+    val transition = rememberInfiniteTransition(label = "apple_face_id_scan")
+    val sweepFraction by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "scan_sweep",
+    )
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = pillBg,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.34f)),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onTapRetry)
+            .testTag("apple_face_id_pill"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AnimatedContent(
+                targetState = state,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                label = "face_pill_icon",
+            ) { s ->
+                when (s) {
+                    FaceScanUiState.RECOGNIZED -> Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Face recognized",
+                        tint = Color(0xFF22C55E),
+                        modifier = Modifier.size(24.dp),
+                    )
+                    FaceScanUiState.NOT_RECOGNIZED -> Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = "Face not recognized",
+                        tint = Color(0xFFEF4444),
+                        modifier = Modifier.size(24.dp),
+                    )
+                    else -> AppleFaceBracketCanvas(
+                        tint = accentColor,
+                        sweepFraction = sweepFraction,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                ),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppleFaceBracketCanvas(
+    tint: Color,
+    sweepFraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.dp.toPx()
+        val cornerLen = w * 0.28f
+        val r = w * 0.16f
+
+        // 4 Apple Face ID corner brackets
+        val brackets = Path().apply {
+            // Top-left
+            moveTo(0f, cornerLen)
+            lineTo(0f, r)
+            quadraticTo(0f, 0f, r, 0f)
+            lineTo(cornerLen, 0f)
+            // Top-right
+            moveTo(w - cornerLen, 0f)
+            lineTo(w - r, 0f)
+            quadraticTo(w, 0f, w, r)
+            lineTo(w, cornerLen)
+            // Bottom-left
+            moveTo(0f, h - cornerLen)
+            lineTo(0f, h - r)
+            quadraticTo(0f, h, r, h)
+            lineTo(cornerLen, h)
+            // Bottom-right
+            moveTo(w - cornerLen, h)
+            lineTo(w - r, h)
+            quadraticTo(w, h, w, h - r)
+            lineTo(w, h - cornerLen)
+        }
+        drawPath(
+            path = brackets,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+
+        // Subtle eyes + smile
+        val eyeY = h * 0.38f
+        drawCircle(color = tint, radius = w * 0.055f, center = Offset(w * 0.36f, eyeY))
+        drawCircle(color = tint, radius = w * 0.055f, center = Offset(w * 0.64f, eyeY))
+        val smile = Path().apply {
+            moveTo(w * 0.36f, h * 0.63f)
+            quadraticTo(w * 0.50f, h * 0.76f, w * 0.64f, h * 0.63f)
+        }
+        drawPath(
+            path = smile,
+            color = tint,
+            style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
+        )
+
+        // Animated horizontal laser sweep
+        val beamY = h * (0.18f + sweepFraction * 0.64f)
+        drawRoundRect(
+            color = Color(0xFF38BDF8).copy(alpha = 0.85f),
+            topLeft = Offset(w * 0.14f, beamY - 1.dp.toPx()),
+            size = Size(w * 0.72f, 2.dp.toPx()),
+            cornerRadius = CornerRadius(4f, 4f),
         )
     }
 }

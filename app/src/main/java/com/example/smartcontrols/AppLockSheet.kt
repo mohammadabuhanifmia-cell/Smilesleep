@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -81,6 +82,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,7 +91,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -178,6 +183,9 @@ fun AppLockSheet(
     }
 
     LaunchedEffect(Unit) {
+        launch(Dispatchers.IO) {
+            AppLockPrefs.ensureDefaultWallpaperDownloaded(context)
+        }
         loadingApps = true
         installedApps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
@@ -389,15 +397,22 @@ fun AppLockSheet(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = inkPrimary, contentColor = Color.White),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("app_lock_service_button"),
                                 ) {
                                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (isServiceReady) "Service Settings" else "Enable Service", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = if (isServiceReady) "Service Settings" else "Enable Service",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -412,12 +427,19 @@ fun AppLockSheet(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                     border = BorderStroke(1.dp, dividerColor),
                                     modifier = Modifier
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("app_lock_test_button"),
                                 ) {
-                                    Text("Test Lock", color = inkPrimary, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Test Lock",
+                                        color = inkPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
                         }
@@ -476,10 +498,11 @@ fun AppLockSheet(
                         OutlinedButton(
                             onClick = { showSecurityQDialog = true },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             border = BorderStroke(1.dp, dividerColor),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("app_lock_security_question_button"),
                         ) {
                             Text(
@@ -490,6 +513,9 @@ fun AppLockSheet(
                                 },
                                 color = inkPrimary,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -541,10 +567,13 @@ fun AppLockSheet(
                         )
                         TextButton(
                             onClick = {
+                                AppLockPrefs.clearUnreadIntruderCount(context)
                                 intruderPhotos = AppLockPrefs.listIntruderPhotos(context)
                                 showIntruderDialog = true
                             },
-                            modifier = Modifier.testTag("app_lock_view_intruders_button"),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("app_lock_view_intruders_button"),
                         ) {
                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -552,14 +581,33 @@ fun AppLockSheet(
                                 text = "View Intruder Photos (${intruderPhotos.size})",
                                 color = inkPrimary,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
+                            if (config.unreadIntruderCount > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFDC2626),
+                                ) {
+                                    Text(
+                                        text = config.unreadIntruderCount.coerceAtMost(99).toString(),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 11.sp,
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
                         AppLockToggleRow(
                             title = "Smart Face Unlock",
                             subtitle = if (config.hasFaceTemplate) {
-                                "Face enrolled — works on any phone with a front camera"
+                                "1 face enrolled — automatically recognizes your face on lock open"
                             } else {
-                                "Enroll your face to unlock apps without typing your passcode"
+                                "Enroll your face to unlock apps automatically with Apple-style Face ID"
                             },
                             checked = config.faceUnlockEnabled && config.hasFaceTemplate,
                             icon = Icons.Rounded.Face,
@@ -578,17 +626,52 @@ fun AppLockSheet(
                             },
                         )
                         if (config.hasFaceTemplate) {
-                            TextButton(
-                                onClick = {
-                                    if (!AppLockCameraHelper.hasCameraPermission(context)) {
-                                        pendingCameraAction = "face"
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    } else {
-                                        showFaceEnrollDialog = true
-                                    }
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(start = 34.dp),
                             ) {
-                                Text("Re-enroll Face", color = inkPrimary, fontWeight = FontWeight.SemiBold)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFE6F4EA),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFF0F7B3F),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = "${config.enrolledFaceCount} face recognized",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFF0F7B3F),
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (!AppLockCameraHelper.hasCameraPermission(context)) {
+                                            pendingCameraAction = "face"
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        } else {
+                                            showFaceEnrollDialog = true
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = "Re-enroll Face",
+                                        color = inkPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -636,7 +719,9 @@ fun AppLockSheet(
                                         .size(width = 74.dp, height = 96.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            AppLockPrefs.update(context) { it.copy(wallpaperId = "custom") }
+                                            AppLockPrefs.update(context) {
+                                                it.copy(wallpaperId = "custom", wallpaperUserSelected = true)
+                                            }
                                         },
                                 ) {
                                     Box {
@@ -645,6 +730,7 @@ fun AppLockSheet(
                                             text = "Device",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = Color.White,
+                                            textAlign = TextAlign.Center,
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
@@ -664,7 +750,9 @@ fun AppLockSheet(
                                         .size(width = 74.dp, height = 96.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            AppLockPrefs.update(context) { it.copy(wallpaperId = preset.id) }
+                                            AppLockPrefs.update(context) {
+                                                it.copy(wallpaperId = preset.id, wallpaperUserSelected = true)
+                                            }
                                         }
                                         .testTag("app_lock_wall_${preset.id}"),
                                 ) {
@@ -673,14 +761,39 @@ fun AppLockSheet(
                                             .fillMaxSize()
                                             .background(Brush.verticalGradient(listOf(Color(preset.startHex), Color(preset.endHex)))),
                                     ) {
-                                        Text(
-                                            text = preset.label.split(" ").first(),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (preset.isLightSurface) Color(0xFF0F0F0F) else Color.White,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .padding(bottom = 6.dp),
-                                        )
+                                        if (preset.imageUrl != null) {
+                                            val cachedFile = remember { AppLockPrefs.defaultWallpaperCacheFile(context) }
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(if (cachedFile.exists()) cachedFile else preset.imageUrl)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = "${preset.label} wallpaper",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Text(
+                                                text = preset.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                    .padding(vertical = 3.dp),
+                                                maxLines = 1,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = preset.label.split(" ").first(),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = if (preset.isLightSurface) Color(0xFF0F0F0F) else Color.White,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 6.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -837,9 +950,9 @@ fun AppLockSheet(
     if (showFaceEnrollDialog) {
         AppLockFaceEnrollDialog(
             onDismiss = { showFaceEnrollDialog = false },
-            onEnrolled = { sig ->
-                AppLockPrefs.saveFaceTemplate(context, sig)
-                Toast.makeText(context, "Smart Face Unlock enrolled!", Toast.LENGTH_SHORT).show()
+            onEnrolled = { samples ->
+                AppLockPrefs.saveFaceTemplates(context, samples)
+                Toast.makeText(context, "1 face recognized & saved!", Toast.LENGTH_SHORT).show()
             },
         )
     }

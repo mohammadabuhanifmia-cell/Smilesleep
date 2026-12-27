@@ -6,18 +6,26 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
 
 const val APP_LOCK_PREVIEW_VIDEO_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqNJzp2zAr4FwgSu2jPvp5IXYLyRmxBEH0KZ6U"
+
+const val APP_LOCK_DEFAULT_WALLPAPER_ID = "default_aurora"
+const val APP_LOCK_DEFAULT_WALLPAPER_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4ZRh8HeEucslIMYBngkedJvZUCrDw8t3hjWf"
 
 enum class AppLockType(val id: String, val label: String, val hint: String) {
     PIN("pin", "PIN", "4 to 6 digit numeric passcode"),
@@ -35,9 +43,18 @@ data class AppLockWallpaperPreset(
     val startHex: Long,
     val endHex: Long,
     val isLightSurface: Boolean = false,
+    val imageUrl: String? = null,
 )
 
 val APP_LOCK_WALLPAPERS: List<AppLockWallpaperPreset> = listOf(
+    AppLockWallpaperPreset(
+        id = APP_LOCK_DEFAULT_WALLPAPER_ID,
+        label = "Default",
+        startHex = 0xFF0A0F18L,
+        endHex = 0xFF172133L,
+        isLightSurface = false,
+        imageUrl = APP_LOCK_DEFAULT_WALLPAPER_URL,
+    ),
     AppLockWallpaperPreset("pure_black", "Pure Black", 0xFF050505L, 0xFF141414L, isLightSurface = false),
     AppLockWallpaperPreset("snow_white", "Snow White", 0xFFFFFFFFL, 0xFFF2F2F2L, isLightSurface = true),
     AppLockWallpaperPreset("matte_slate", "Matte Slate", 0xFF1C2026L, 0xFF2D333BL, isLightSurface = false),
@@ -57,15 +74,18 @@ data class AppLockConfig(
     val visibilityEnabled: Boolean = true,
     val hapticSoundEnabled: Boolean = true,
     val intruderSelfieEnabled: Boolean = false,
+    val unreadIntruderCount: Int = 0,
     val faceUnlockEnabled: Boolean = false,
     val faceTemplateJson: String = "",
-    val wallpaperId: String = "pure_black",
+    val wallpaperId: String = APP_LOCK_DEFAULT_WALLPAPER_ID,
+    val wallpaperUserSelected: Boolean = false,
     val customWallpaperPath: String = "",
     val lockedPackages: Set<String> = emptySet(),
 ) {
     val hasSecret: Boolean get() = secretHash.isNotBlank() && secretSalt.isNotBlank()
     val hasSecurityQuestion: Boolean get() = securityQuestion.isNotBlank() && securityAnswerHash.isNotBlank()
     val hasFaceTemplate: Boolean get() = faceTemplateJson.isNotBlank()
+    val enrolledFaceCount: Int get() = if (hasFaceTemplate) 1 else 0
     val isReadyToLock: Boolean get() = enabled && hasSecret && lockedPackages.isNotEmpty()
 }
 
@@ -114,9 +134,11 @@ object AppLockPrefs {
     private const val KEY_VISIBILITY = "visibility_enabled"
     private const val KEY_HAPTIC_SOUND = "haptic_sound_enabled"
     private const val KEY_INTRUDER_SELFIE = "intruder_selfie_enabled"
+    private const val KEY_UNREAD_INTRUDERS = "unread_intruder_count"
     private const val KEY_FACE_UNLOCK = "face_unlock_enabled"
     private const val KEY_FACE_TEMPLATE = "face_template_json"
     private const val KEY_WALLPAPER_ID = "wallpaper_id"
+    private const val KEY_WALLPAPER_USER_SET = "wallpaper_user_selected"
     private const val KEY_CUSTOM_WALLPAPER = "custom_wallpaper_path"
     private const val KEY_LOCKED_PACKAGES = "locked_packages"
 
@@ -132,6 +154,14 @@ object AppLockPrefs {
     fun load(context: Context): AppLockConfig {
         val p = prefs(context)
         val rawSet = p.getStringSet(KEY_LOCKED_PACKAGES, emptySet()).orEmpty()
+        val userSelectedWall = p.getBoolean(KEY_WALLPAPER_USER_SET, false)
+        val storedWall = p.getString(KEY_WALLPAPER_ID, APP_LOCK_DEFAULT_WALLPAPER_ID).orEmpty()
+        val resolvedWall = if (userSelectedWall && storedWall.isNotBlank()) {
+            storedWall
+        } else {
+            APP_LOCK_DEFAULT_WALLPAPER_ID
+        }
+
         val cfg = AppLockConfig(
             enabled = p.getBoolean(KEY_ENABLED, false),
             lockType = AppLockType.fromId(p.getString(KEY_LOCK_TYPE, AppLockType.PIN.id)),
@@ -143,9 +173,11 @@ object AppLockPrefs {
             visibilityEnabled = p.getBoolean(KEY_VISIBILITY, true),
             hapticSoundEnabled = p.getBoolean(KEY_HAPTIC_SOUND, true),
             intruderSelfieEnabled = p.getBoolean(KEY_INTRUDER_SELFIE, false),
+            unreadIntruderCount = p.getInt(KEY_UNREAD_INTRUDERS, 0).coerceAtLeast(0),
             faceUnlockEnabled = p.getBoolean(KEY_FACE_UNLOCK, false),
             faceTemplateJson = p.getString(KEY_FACE_TEMPLATE, "").orEmpty(),
-            wallpaperId = p.getString(KEY_WALLPAPER_ID, "pure_black").orEmpty().ifBlank { "pure_black" },
+            wallpaperId = resolvedWall,
+            wallpaperUserSelected = userSelectedWall,
             customWallpaperPath = p.getString(KEY_CUSTOM_WALLPAPER, "").orEmpty(),
             lockedPackages = HashSet(rawSet),
         )
@@ -169,15 +201,23 @@ object AppLockPrefs {
             .putBoolean(KEY_VISIBILITY, next.visibilityEnabled)
             .putBoolean(KEY_HAPTIC_SOUND, next.hapticSoundEnabled)
             .putBoolean(KEY_INTRUDER_SELFIE, next.intruderSelfieEnabled)
+            .putInt(KEY_UNREAD_INTRUDERS, next.unreadIntruderCount.coerceAtLeast(0))
             .putBoolean(KEY_FACE_UNLOCK, next.faceUnlockEnabled)
             .putString(KEY_FACE_TEMPLATE, next.faceTemplateJson)
             .putString(KEY_WALLPAPER_ID, next.wallpaperId)
+            .putBoolean(KEY_WALLPAPER_USER_SET, next.wallpaperUserSelected)
             .putString(KEY_CUSTOM_WALLPAPER, next.customWallpaperPath)
             .putStringSet(KEY_LOCKED_PACKAGES, HashSet(next.lockedPackages))
             .apply()
         _config.value = next
         return next
     }
+
+    fun incrementUnreadIntruderCount(context: Context): AppLockConfig =
+        update(context) { it.copy(unreadIntruderCount = it.unreadIntruderCount + 1) }
+
+    fun clearUnreadIntruderCount(context: Context): AppLockConfig =
+        update(context) { it.copy(unreadIntruderCount = 0) }
 
     fun saveSecret(context: Context, type: AppLockType, rawSecret: String): AppLockConfig {
         val salt = AppLockCrypto.generateSalt()
@@ -218,23 +258,83 @@ object AppLockPrefs {
         )
     }
 
-    fun saveFaceTemplate(context: Context, signature: FloatArray): AppLockConfig {
-        val arr = JSONArray()
-        for (v in signature) {
-            arr.put(v.toDouble())
+    fun saveFaceTemplates(context: Context, signatures: List<FloatArray>): AppLockConfig {
+        val outer = JSONArray()
+        for (sig in signatures) {
+            if (sig.isEmpty()) continue
+            val inner = JSONArray()
+            for (v in sig) {
+                inner.put(v.toDouble())
+            }
+            outer.put(inner)
         }
         return update(context) {
-            it.copy(faceTemplateJson = arr.toString(), faceUnlockEnabled = true)
+            it.copy(faceTemplateJson = outer.toString(), faceUnlockEnabled = true)
         }
     }
 
-    fun loadFaceTemplate(context: Context): FloatArray? {
+    fun saveFaceTemplate(context: Context, signature: FloatArray): AppLockConfig =
+        saveFaceTemplates(context, listOf(signature))
+
+    fun loadFaceTemplates(context: Context): List<FloatArray> {
         val raw = get(context).faceTemplateJson
-        if (raw.isBlank()) return null
+        if (raw.isBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
-            FloatArray(arr.length()) { i -> arr.optDouble(i, 0.0).toFloat() }
-        }.getOrNull()?.takeIf { it.isNotEmpty() }
+            if (arr.length() == 0) return@runCatching emptyList()
+            val firstInner = arr.optJSONArray(0)
+            if (firstInner != null) {
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val sub = arr.optJSONArray(i) ?: continue
+                        if (sub.length() > 0) {
+                            add(FloatArray(sub.length()) { j -> sub.optDouble(j, 0.0).toFloat() })
+                        }
+                    }
+                }
+            } else {
+                listOf(FloatArray(arr.length()) { i -> arr.optDouble(i, 0.0).toFloat() })
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun defaultWallpaperCacheFile(context: Context): File =
+        File(context.filesDir, "app_lock_default_wallpaper.jpg")
+
+    suspend fun ensureDefaultWallpaperDownloaded(context: Context): String? = withContext(Dispatchers.IO) {
+        val target = defaultWallpaperCacheFile(context)
+        if (target.exists() && target.length() > 2048L) {
+            return@withContext target.absolutePath
+        }
+        runCatching {
+            val temp = File(context.filesDir, "app_lock_default_wallpaper.tmp")
+            val conn = (URL(APP_LOCK_DEFAULT_WALLPAPER_URL).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 15_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) SmilesleepApp/1.0")
+            }
+            conn.connect()
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { input ->
+                    FileOutputStream(temp).use { out ->
+                        input.copyTo(out)
+                    }
+                }
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(temp.absolutePath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    if (target.exists()) target.delete()
+                    temp.renameTo(target)
+                    target.absolutePath
+                } else {
+                    temp.delete()
+                    null
+                }
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     fun saveCustomWallpaperFromUri(context: Context, uri: Uri): String? = runCatching {
@@ -261,7 +361,11 @@ object AppLockPrefs {
         }
         if (scaled !== decoded) decoded.recycle()
         update(context) {
-            it.copy(wallpaperId = "custom", customWallpaperPath = outFile.absolutePath)
+            it.copy(
+                wallpaperId = "custom",
+                wallpaperUserSelected = true,
+                customWallpaperPath = outFile.absolutePath,
+            )
         }
         outFile.absolutePath
     }.getOrNull()

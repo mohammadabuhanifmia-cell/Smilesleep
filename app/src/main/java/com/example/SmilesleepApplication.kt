@@ -8,6 +8,7 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import okhttp3.OkHttpClient
 import com.example.alarm.AiTaskScheduler
 import com.example.alarm.AlarmScheduler
 import com.example.data.AppDatabase
@@ -23,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 class SmilesleepApplication : Application(), ImageLoaderFactory {
     lateinit var repository: SmilesleepRepository
@@ -30,8 +32,20 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
+    override fun newImageLoader(): ImageLoader {
+        val imageHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) SmilesleepApp/1.0")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+
+        return ImageLoader.Builder(this)
+            .okHttpClient(imageHttpClient)
             .components {
                 // Prioritize APNG (disguised .png with acTL), Animated WebP, and GIF native decoders
                 add(ApngAndAwebpCoilDecoder.Factory())
@@ -55,6 +69,7 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
             .respectCacheHeaders(false)
             .crossfade(false)
             .build()
+    }
 
     override fun onCreate() {
         super.onCreate()

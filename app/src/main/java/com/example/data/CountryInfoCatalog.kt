@@ -236,20 +236,11 @@ object CountryInfoCatalog {
             val rawUrl = obj.optString("image_url").trim()
             val sourceUrl = obj.optString("source_url").trim().ifBlank { null }
 
-            val landmarkLower = rawLandmark.lowercase(Locale.US)
-            val urlLower = rawUrl.lowercase(Locale.US)
-            val isJunkTitle = landmarkLower in invalidLandmarkTitles || landmarkLower == "landmark"
-            val isJunkUrl = rawUrl.isBlank() ||
-                !rawUrl.startsWith("https://") ||
-                urlLower.endsWith(".svg") ||
-                invalidLandmarkKeywords.any { urlLower.contains(it) }
-
-            val safeUrl = if (isJunkTitle || isJunkUrl) null else rawUrl
-            val safeLandmark = if (isJunkTitle) "" else rawLandmark
+            val safeUrl = if (rawUrl.startsWith("https://")) rawUrl else null
 
             result[normalizeName(name)] = CountryLandmarkInfo(
                 countryName = name,
-                landmarkName = safeLandmark,
+                landmarkName = rawLandmark,
                 imageUrl = safeUrl,
                 sourceUrl = sourceUrl,
             )

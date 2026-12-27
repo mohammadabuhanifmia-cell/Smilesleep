@@ -643,6 +643,23 @@ fun SmartControlsScreen(
                                             )
                                         }
                                     }
+                                    if (item.id == "app_lock" && appLockConfig.unreadIntruderCount > 0) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFFDC2626),
+                                            modifier = Modifier.testTag("smart_control_app_lock_intruder_badge"),
+                                        ) {
+                                            Text(
+                                                text = "${appLockConfig.unreadIntruderCount.coerceAtMost(99)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 10.sp,
+                                                ),
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                 }
                                 Text(
                                     text = item.subtitle,

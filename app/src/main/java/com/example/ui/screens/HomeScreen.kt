@@ -55,7 +55,11 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mosque
@@ -80,6 +84,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1471,253 +1477,297 @@ fun HomeScreen(
             val proRemaining = (5 - weeklySwitchesUsed).coerceAtLeast(0)
             var landmarkImageFailed by remember(code, landmarkInfo.imageUrl) { mutableStateOf(false) }
 
-            ModalBottomSheet(
+            Dialog(
                 onDismissRequest = { showServerInfoSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = Color.White,
-                dragHandle = null,
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
             ) {
-                Column(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 720.dp)
-                        .background(Color.White)
-                        .testTag("home_server_info_sheet"),
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.52f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { showServerInfoSheet = false },
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    // Scrollable upper area: full-bleed famous landmark + country row + full rules
-                    Column(
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        color = Color.White,
                         modifier = Modifier
-                            .weight(1f, fill = false)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .widthIn(max = 600.dp)
+                            .fillMaxHeight(0.86f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { /* consume clicks so sheet body doesn't dismiss */ }
+                            .testTag("home_server_info_sheet"),
                     ) {
-                        // Full-bleed edge-to-edge landmark hero image
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp)
-                                .background(Color(0xFF111111)),
+                                .fillMaxSize()
+                                .background(Color.White)
+                                .navigationBarsPadding(),
                         ) {
-                            if (!landmarkInfo.imageUrl.isNullOrBlank() && !landmarkImageFailed) {
-                                AsyncImage(
-                                    model = landmarkInfo.imageUrl,
-                                    contentDescription = landmarkInfo.landmarkName.ifBlank { "$serverName landmark" },
-                                    contentScale = ContentScale.Crop,
-                                    onError = { landmarkImageFailed = true },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color.Black.copy(alpha = 0.25f),
-                                                    Color.Transparent,
-                                                    Color.Black.copy(alpha = 0.72f),
-                                                ),
-                                            ),
-                                        ),
-                                )
-                            } else {
-                                // Sleek monochrome architectural fallback when no landmark photo is available
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = listOf(Color(0xFF0A0A0A), Color(0xFF262626)),
-                                            ),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Public,
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(48.dp),
-                                        )
-                                        Text(
-                                            text = serverName.uppercase(),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 1.6.sp,
-                                            ),
-                                            color = Color.White,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Subtle centered drag handle over top edge of hero image
-                            Box(
+                            LazyColumn(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 10.dp)
-                                    .width(42.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.78f)),
-                            )
-
-                            // Landmark caption pill inside bottom-left of hero
-                            if (landmarkInfo.landmarkName.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.Black.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(14.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            ) {
+                                item(key = "landmark_hero") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(220.dp)
+                                            .background(Color(0xFF111111)),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocationOn,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp),
+                                        if (!landmarkInfo.imageUrl.isNullOrBlank() && !landmarkImageFailed) {
+                                            AsyncImage(
+                                                model = landmarkInfo.imageUrl,
+                                                contentDescription = landmarkInfo.landmarkName.ifBlank { "$serverName landmark" },
+                                                contentScale = ContentScale.Crop,
+                                                onError = { landmarkImageFailed = true },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colors = listOf(
+                                                                Color.Black.copy(alpha = 0.28f),
+                                                                Color.Transparent,
+                                                                Color.Black.copy(alpha = 0.72f),
+                                                            ),
+                                                        ),
+                                                    ),
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            colors = listOf(Color(0xFF0A0A0A), Color(0xFF262626)),
+                                                        ),
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Public,
+                                                        contentDescription = null,
+                                                        tint = Color.White.copy(alpha = 0.85f),
+                                                        modifier = Modifier.size(48.dp),
+                                                    )
+                                                    Text(
+                                                        text = serverName.uppercase(),
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            letterSpacing = 1.6.sp,
+                                                        ),
+                                                        color = Color.White,
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .padding(top = 10.dp)
+                                                .width(42.dp)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.78f)),
                                         )
+
+                                        IconButton(
+                                            onClick = { showServerInfoSheet = false },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .testTag("home_server_info_close_button"),
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.55f),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Close server details",
+                                                    tint = Color.White,
+                                                    modifier = Modifier
+                                                        .padding(6.dp)
+                                                        .size(18.dp),
+                                                )
+                                            }
+                                        }
+
+                                        if (landmarkInfo.landmarkName.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color.Black.copy(alpha = 0.65f),
+                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(14.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.LocationOn,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = landmarkInfo.landmarkName,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                item(key = "country_identity") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFFF4F4F4),
+                                            border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
+                                            modifier = Modifier.size(54.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                CountryIllustrationBadge(
+                                                    countryCode = code,
+                                                    size = 46.dp,
+                                                )
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "HOME SERVER",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.9.sp,
+                                                ),
+                                                color = Color(0xFF6B6B6B),
+                                            )
+                                            Text(
+                                                text = serverName,
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 22.sp,
+                                                ),
+                                                color = Color(0xFF0F0F0F),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xFFF2F2F2),
+                                            border = BorderStroke(1.dp, Color(0xFFE2E2E2)),
+                                        ) {
+                                            Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                                MemberCountBadge(count = members, iconSize = 15.dp)
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
+                                }
+
+                                item(key = "country_rules") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
                                         Text(
-                                            text = landmarkInfo.landmarkName,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
+                                            text = "Communication Rules & Etiquette",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 15.sp,
                                             ),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            color = Color(0xFF0F0F0F),
                                         )
+                                        CountryRulesContent(rules = countryRules)
                                     }
                                 }
                             }
-                        }
 
-                        // Country logo + name + member count right under image
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFF4F4F4),
-                                border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
-                                modifier = Modifier.size(54.dp),
+                            HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.White)
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    CountryIllustrationBadge(
-                                        countryCode = code,
-                                        size = 46.dp,
+                                Text(
+                                    text = when {
+                                        isProActive && proRemaining > 0 -> "Pro benefit: $proRemaining of 5 server switches remaining this week."
+                                        isProActive -> "Pro weekly limit reached (5/5 switches used)."
+                                        adsWatched >= 3 -> "Switch unlocked (3/3 ads watched). Tap Change Server below."
+                                        else -> "Free accounts: watch 3 ads ($adsWatched/3 watched) or upgrade to Pro to switch."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = Color(0xFF525252),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Button(
+                                    onClick = {
+                                        showServerInfoSheet = false
+                                        onOpenChangeHomeServer()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF0F0F0F),
+                                        contentColor = Color.White,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("home_change_server_button"),
+                                ) {
+                                    Text(
+                                        text = "Change Server",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "HOME SERVER",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.9.sp,
-                                    ),
-                                    color = Color(0xFF6B6B6B),
-                                )
-                                Text(
-                                    text = serverName,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 22.sp,
-                                    ),
-                                    color = Color(0xFF0F0F0F),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFFF2F2F2),
-                                border = BorderStroke(1.dp, Color(0xFFE2E2E2)),
-                            ) {
-                                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                    MemberCountBadge(count = members, iconSize = 15.dp)
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
-
-                        // Full country communication rules section
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "Communication Rules & Etiquette",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp,
-                                ),
-                                color = Color(0xFF0F0F0F),
-                            )
-                            CountryRulesContent(rules = countryRules)
-                        }
-                    }
-
-                    // Bottom pinned action bar (pure white & black — no blue)
-                    HorizontalDivider(color = Color(0xFFEAEAEA), thickness = 1.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White)
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                isProActive && proRemaining > 0 -> "Pro benefit: $proRemaining of 5 server switches remaining this week."
-                                isProActive -> "Pro weekly limit reached (5/5 switches used)."
-                                adsWatched >= 3 -> "Switch unlocked (3/3 ads watched). Tap Change Server below."
-                                else -> "Free accounts: watch 3 ads ($adsWatched/3 watched) or upgrade to Pro to switch."
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color(0xFF525252),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Button(
-                            onClick = {
-                                showServerInfoSheet = false
-                                onOpenChangeHomeServer()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF0F0F0F),
-                                contentColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("home_change_server_button"),
-                        ) {
-                            Text(
-                                text = "Change Server",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
                         }
                     }
                 }

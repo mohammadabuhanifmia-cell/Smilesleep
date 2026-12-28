@@ -121,16 +121,22 @@ class AppLockActivity : ComponentActivity() {
         val cfg = AppLockPrefs.load(this)
         val targetPackage = intent?.getStringExtra(EXTRA_TARGET_PACKAGE).orEmpty()
         val isTestMode = intent?.getBooleanExtra(EXTRA_TEST_MODE, false) ?: false
+        val isVaultMode = intent?.getBooleanExtra(EXTRA_VAULT_MODE, false) ?: false
+        val isVaultAppLaunch = intent?.getBooleanExtra(EXTRA_VAULT_APP_LAUNCH, false) ?: false
 
-        val appLabel = if (targetPackage.isBlank() || isTestMode) {
-            "App Lock Preview"
-        } else {
-            runCatching {
+        val appLabel = when {
+            isVaultMode -> "Smart Files Hider Vault"
+            isVaultAppLaunch && targetPackage.isNotBlank() -> runCatching {
+                val ai = packageManager.getApplicationInfo(targetPackage, 0)
+                packageManager.getApplicationLabel(ai).toString()
+            }.getOrDefault("Hidden Vault App")
+            targetPackage.isBlank() || isTestMode -> "App Lock Preview"
+            else -> runCatching {
                 val ai = packageManager.getApplicationInfo(targetPackage, 0)
                 packageManager.getApplicationLabel(ai).toString()
             }.getOrDefault(targetPackage)
         }
-        val appIconDrawable: Drawable? = if (targetPackage.isNotBlank() && !isTestMode) {
+        val appIconDrawable: Drawable? = if (targetPackage.isNotBlank() && !isTestMode && !isVaultMode) {
             runCatching { packageManager.getApplicationIcon(targetPackage) }.getOrNull()
         } else {
             null
@@ -139,7 +145,13 @@ class AppLockActivity : ComponentActivity() {
 
         setContent {
             BackHandler {
-                if (isTestMode) finish() else goHomeLauncher()
+                when {
+                    isTestMode || isVaultMode -> {
+                        if (isVaultMode) setResult(RESULT_CANCELED)
+                        finish()
+                    }
+                    else -> goHomeLauncher()
+                }
             }
 
             AppLockScreenContent(
@@ -147,10 +159,12 @@ class AppLockActivity : ComponentActivity() {
                 appLabel = appLabel,
                 appIconBitmap = appIconBitmap,
                 isTestMode = isTestMode,
+                isVaultMode = isVaultMode,
                 onVerifySecret = { entered ->
                     AppLockPrefs.verifySecret(this, entered)
                 },
                 onWrongAttempt = {
+                    // ONLY called from handleAttempt() on wrong PIN / Pattern / Password!
                     if (cfg.intruderSelfieEnabled) {
                         AppLockCameraHelper.captureSingleFrontPhoto(
                             context = this,
@@ -162,17 +176,36 @@ class AppLockActivity : ComponentActivity() {
                     AppLockPrefs.verifySecurityAnswer(this, answer)
                 },
                 onUnlocked = {
-                    if (!isTestMode && targetPackage.isNotBlank()) {
-                        SmartControlsService.markAppUnlocked(targetPackage)
-                    } else if (isTestMode) {
-                        Toast.makeText(this, "Unlocked successfully!", Toast.LENGTH_SHORT).show()
+                    when {
+                        isVaultMode -> {
+                            setResult(RESULT_OK)
+                        }
+                        isVaultAppLaunch && targetPackage.isNotBlank() -> {
+                            SmartControlsService.markAppUnlocked(targetPackage)
+                            val launch = packageManager.getLaunchIntentForPackage(targetPackage)
+                            if (launch != null) {
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { startActivity(launch) }
+                            }
+                        }
+                        !isTestMode && targetPackage.isNotBlank() -> {
+                            SmartControlsService.markAppUnlocked(targetPackage)
+                        }
+                        isTestMode -> {
+                            Toast.makeText(this, "Unlocked successfully!", Toast.LENGTH_SHORT).show()
+                        }
                     }
                     finish()
                     @Suppress("DEPRECATION")
                     overridePendingTransition(0, 0)
                 },
                 onCancel = {
-                    if (isTestMode) finish() else goHomeLauncher()
+                    if (isTestMode || isVaultMode) {
+                        if (isVaultMode) setResult(RESULT_CANCELED)
+                        finish()
+                    } else {
+                        goHomeLauncher()
+                    }
                 },
             )
         }
@@ -194,6 +227,8 @@ class AppLockActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TARGET_PACKAGE = "extra_target_package"
         const val EXTRA_TEST_MODE = "extra_test_mode"
+        const val EXTRA_VAULT_MODE = "extra_vault_mode"
+        const val EXTRA_VAULT_APP_LAUNCH = "extra_vault_app_launch"
     }
 }
 
@@ -203,6 +238,7 @@ private fun AppLockScreenContent(
     appLabel: String,
     appIconBitmap: androidx.compose.ui.graphics.ImageBitmap?,
     isTestMode: Boolean,
+    isVaultMode: Boolean = false,
     onVerifySecret: (String) -> Boolean,
     onWrongAttempt: () -> Unit,
     onVerifySecurityAnswer: (String) -> Boolean,
@@ -265,18 +301,40 @@ private fun AppLockScreenContent(
     var faceStatusMessage by remember { mutableStateOf("Face ID") }
     var faceSessionRunId by remember { mutableIntStateOf(0) }
     var unlockedTriggered by remember { mutableStateOf(false) }
+    var fillLightActive by remember { mutableStateOf(false) }
+
+    // Temporarily brighten screen like Apple Retina Flash when Fill-Light activates in dark rooms
+    DisposableEffect(fillLightActive, context) {
+        val window = (context as? android.app.Activity)?.window
+        val previousBrightness = window?.attributes?.screenBrightness ?: -1f
+        if (fillLightActive && window != null) {
+            runCatching {
+                val attrs = window.attributes
+                attrs.screenBrightness = 0.94f
+                window.attributes = attrs
+            }
+        }
+        onDispose {
+            if (fillLightActive && window != null) {
+                runCatching {
+                    val attrs = window.attributes
+                    attrs.screenBrightness = previousBrightness
+                    window.attributes = attrs
+                }
+            }
+        }
+    }
 
     // Automatically run continuous front-camera preview face unlock upon opening lock screen
     DisposableEffect(canAutoFaceUnlock, faceSessionRunId, showForgotDialog) {
         if (!canAutoFaceUnlock || showForgotDialog || unlockedTriggered) {
+            fillLightActive = false
             onDispose { }
         } else {
             faceScanState = FaceScanUiState.SCANNING
             faceStatusMessage = "Scanning face…"
             var totalFrames = 0
-            var faceEvaluatedCount = 0
             var consecutiveMatches = 0
-            var seenMismatchingFace = false
             var ended = false
 
             lateinit var session: AppLockCameraHelper.LiveFaceCameraSession
@@ -285,6 +343,7 @@ private fun AppLockScreenContent(
                 onError = { msg ->
                     if (!ended) {
                         ended = true
+                        fillLightActive = false
                         faceScanState = FaceScanUiState.NOT_RECOGNIZED
                         faceStatusMessage = msg
                     }
@@ -293,38 +352,48 @@ private fun AppLockScreenContent(
                     if (ended || unlockedTriggered) return@LiveFaceCameraSession
                     totalFrames += 1
 
-                    // Wait out initial ~2 dark AE warmup frames before judging dark/no face
-                    if (analysis.meanLuma < 18f && totalFrames <= 6) {
+                    // Activate white Fill-Light halo whenever ambient lighting is dim
+                    if (analysis.needsFillLight || analysis.isTooDark) {
+                        fillLightActive = true
+                    } else if (analysis.meanLuma > 92f && fillLightActive) {
+                        fillLightActive = false
+                    }
+
+                    // Brief AE warmup frames after Fill-Light kicks in
+                    if (analysis.meanLuma < 14f && totalFrames <= 5) {
+                        faceStatusMessage = "Lighting up face…"
                         return@LiveFaceCameraSession
                     }
 
                     if (!analysis.faceDetected || analysis.signature == null) {
                         consecutiveMatches = 0
-                        if (totalFrames > 5) {
+                        if (totalFrames > 4) {
                             faceScanState = FaceScanUiState.LOOK_AT_CAMERA
-                            faceStatusMessage = if (analysis.isTooDark) {
-                                "Brighten screen • Look at camera"
+                            faceStatusMessage = if (analysis.isTooDark || analysis.needsFillLight) {
+                                "Fill light on • Look at camera"
                             } else {
                                 "Look at camera…"
                             }
                         }
-                        if (totalFrames >= 42) {
+                        if (totalFrames >= 54) {
                             ended = true
+                            fillLightActive = false
                             session.stop()
                             faceScanState = FaceScanUiState.NOT_RECOGNIZED
-                            faceStatusMessage = "No face detected • Tap to retry"
+                            faceStatusMessage = "No face found • Tap to retry"
                         }
                         return@LiveFaceCameraSession
                     }
 
-                    faceEvaluatedCount += 1
-                    val score = AppLockCameraHelper.compareSignatures(enrolledTemplates, analysis.signature)
+                    val candidates = analysis.shiftedSignatures.ifEmpty { listOf(analysis.signature) }
+                    val score = AppLockCameraHelper.compareAnyShifted(enrolledTemplates, candidates)
 
-                    if (score >= 0.74f) {
+                    if (score >= 0.62f) {
                         consecutiveMatches += 1
-                        if (score >= 0.80f || consecutiveMatches >= 2) {
+                        if (score >= 0.72f || consecutiveMatches >= 2) {
                             ended = true
                             unlockedTriggered = true
+                            fillLightActive = false
                             session.stop()
                             faceScanState = FaceScanUiState.RECOGNIZED
                             faceStatusMessage = "Face Recognized"
@@ -337,24 +406,26 @@ private fun AppLockScreenContent(
                         }
                     } else {
                         consecutiveMatches = 0
-                        seenMismatchingFace = true
-                        if (faceEvaluatedCount >= 18 || totalFrames >= 45) {
+                        if (totalFrames >= 54) {
                             ended = true
+                            fillLightActive = false
                             session.stop()
                             faceScanState = FaceScanUiState.NOT_RECOGNIZED
-                            faceStatusMessage = "Not recognized • Tap to retry"
-                            if (seenMismatchingFace) {
-                                onWrongAttempt()
-                            }
+                            faceStatusMessage = "Not recognized • Enter passcode"
+                            // NOTE: Never capture Intruder Selfie on failed Face Unlock!
+                            // Intruder Selfie ONLY fires inside handleAttempt() on wrong PIN/Pattern/Password.
                         } else {
                             faceScanState = FaceScanUiState.SCANNING
-                            faceStatusMessage = "Checking face…"
+                            faceStatusMessage = if (fillLightActive) "Fill light on • Matching…" else "Checking face…"
                         }
                     }
                 },
             )
             session.start()
-            onDispose { session.stop() }
+            onDispose {
+                fillLightActive = false
+                session.stop()
+            }
         }
     }
 
@@ -455,6 +526,24 @@ private fun AppLockScreenContent(
                 )
             }
 
+            // Automatic soft-white Screen Fill-Light Ring around edges when room lighting is low
+            if (fillLightActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.25f),
+                                    Color.White.copy(alpha = 0.92f),
+                                ),
+                            ),
+                        )
+                        .testTag("app_lock_fill_light_ring"),
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -517,10 +606,10 @@ private fun AppLockScreenContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (isTestMode) {
-                            "Preview mode • Enter your ${config.lockType.label}"
-                        } else {
-                            "Enter your ${config.lockType.label} to unlock"
+                        text = when {
+                            isVaultMode -> "Unlock Vault • Enter your ${config.lockType.label}"
+                            isTestMode -> "Preview mode • Enter your ${config.lockType.label}"
+                            else -> "Enter your ${config.lockType.label} to unlock"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = inkSecondary,
@@ -763,7 +852,7 @@ private fun AppLockScreenContent(
                             .testTag("lock_cancel_button"),
                     ) {
                         Text(
-                            text = if (isTestMode) "Close" else "Home",
+                            text = if (isTestMode || isVaultMode) "Close" else "Home",
                             color = inkSecondary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

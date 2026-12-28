@@ -64,12 +64,17 @@ class SmartControlsService : Service(), SensorEventListener {
     private var activeForegroundPackage: String = ""
 
     private var sensorManager: SensorManager? = null
-    private var accelerometer: Sensor? = null
+    private var wakeSensor: Sensor? = null
+    private var usingLinearAccel = false
+    private var screenOffWakeLock: PowerManager.WakeLock? = null
     private var screenReceiverRegistered = false
     private var sensorRegistered = false
     private var lastKnockElapsedMs: Long = 0L
     private var lastWakeElapsedMs: Long = 0L
-    private var lastAccelMagnitude: Float = -1f
+    private val gravityEst = FloatArray(3)
+    private var gravityInitialized = false
+    private var lastVaultGuardLaunchElapsedMs: Long = 0L
+    private var lastVaultGuardTargetPkg: String = ""
 
     @Volatile
     private var unlockedPackage: String = ""
@@ -115,10 +120,18 @@ class SmartControlsService : Service(), SensorEventListener {
         _serviceRunning.value = true
         windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
-        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val linear = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        if (linear != null) {
+            wakeSensor = linear
+            usingLinearAccel = true
+        } else {
+            wakeSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            usingLinearAccel = false
+        }
         SmartScreenOffPrefs.load(this)
         FocusModePrefs.load(this)
         AppLockPrefs.load(this)
+        SmartVaultPrefs.load(this)
         lastEventQueryMs = System.currentTimeMillis() - 4_000L
         registerScreenStateReceiver()
     }
@@ -133,6 +146,7 @@ class SmartControlsService : Service(), SensorEventListener {
         SmartScreenOffPrefs.load(this)
         FocusModePrefs.load(this)
         AppLockPrefs.load(this)
+        SmartVaultPrefs.load(this)
 
         if (!isAnySmartControlActive(this)) {
             stopForegroundCompat()
@@ -177,7 +191,9 @@ class SmartControlsService : Service(), SensorEventListener {
         val appLockCfg = AppLockPrefs.get(this)
         val focusCfg = FocusModePrefs.get(this)
         val tapCfg = SmartScreenOffPrefs.get(this)
+        val vaultCfg = SmartVaultPrefs.get(this)
         return appLockCfg.isReadyToLock ||
+            (vaultCfg.stealthGuardEnabled && vaultCfg.hiddenAppPackages.isNotEmpty()) ||
             (focusCfg.isEffectivelyActive() && focusCfg.showWarningOverlay) ||
             (tapCfg.enabled && tapCfg.smartVideoProtection)
     }
@@ -234,6 +250,27 @@ class SmartControlsService : Service(), SensorEventListener {
         if (unlockedPackage.isNotEmpty() && rawPkg != unlockedPackage) {
             if (isLauncherPackage(rawPkg) || rawPkg != unlockedPackage) {
                 unlockedPackage = ""
+            }
+        }
+
+        // 0) Hidden Vault App stealth guard (blocks opening vaulted apps outside Smart Files Hider)
+        val vaultCfg = SmartVaultPrefs.get(this)
+        if (vaultCfg.stealthGuardEnabled && rawPkg in vaultCfg.hiddenAppPackages && rawPkg != unlockedPackage) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val isSameRecentVault = rawPkg == lastVaultGuardTargetPkg &&
+                (nowElapsed - lastVaultGuardLaunchElapsedMs) < 550L
+            if (!isSameRecentVault) {
+                lastVaultGuardTargetPkg = rawPkg
+                lastVaultGuardLaunchElapsedMs = nowElapsed
+                val guardIntent = Intent(this, SmartVaultHiddenGuardActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    putExtra(SmartVaultHiddenGuardActivity.EXTRA_TARGET_PACKAGE, rawPkg)
+                }
+                runCatching { startActivity(guardIntent) }
+                return
             }
         }
 
@@ -311,19 +348,44 @@ class SmartControlsService : Service(), SensorEventListener {
         screenReceiverRegistered = false
     }
 
+    private fun acquireScreenOffWakeLockIfNeeded() {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+        if (screenOffWakeLock?.isHeld == true) return
+        runCatching {
+            val wl = screenOffWakeLock ?: pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "smilesleep:knock_sensor_guard",
+            ).apply {
+                setReferenceCounted(false)
+                screenOffWakeLock = this
+            }
+            wl.acquire(60 * 60 * 1000L) // Safe 1-hour cap renewed on next screen-off
+        }
+    }
+
+    private fun releaseScreenOffWakeLock() {
+        runCatching {
+            if (screenOffWakeLock?.isHeld == true) {
+                screenOffWakeLock?.release()
+            }
+        }
+    }
+
     private fun updateWakeSensorRegistration() {
         val cfg = SmartScreenOffPrefs.get(this)
         val pm = getSystemService(POWER_SERVICE) as? PowerManager
         val isInteractive = pm?.isInteractive ?: true
-        if (cfg.doubleTapTurnOnEnabled && !isInteractive && accelerometer != null) {
+        if (cfg.doubleTapTurnOnEnabled && !isInteractive && wakeSensor != null) {
+            acquireScreenOffWakeLockIfNeeded()
             if (!sensorRegistered) {
                 lastKnockElapsedMs = 0L
-                lastAccelMagnitude = -1f
+                gravityInitialized = false
                 sensorRegistered = runCatching {
                     sensorManager?.registerListener(
                         this,
-                        accelerometer,
-                        SensorManager.SENSOR_DELAY_FASTEST,
+                        wakeSensor,
+                        SensorManager.SENSOR_DELAY_GAME,
+                        0, // Zero batching latency so taps wake immediately
                     ) == true
                 }.getOrDefault(false)
             }
@@ -333,47 +395,69 @@ class SmartControlsService : Service(), SensorEventListener {
     }
 
     private fun unregisterWakeSensor() {
+        releaseScreenOffWakeLock()
         if (!sensorRegistered) return
         runCatching { sensorManager?.unregisterListener(this) }
         sensorRegistered = false
         lastKnockElapsedMs = 0L
-        lastAccelMagnitude = -1f
+        gravityInitialized = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        if (event == null) return
         val cfg = SmartScreenOffPrefs.get(this)
         if (!cfg.doubleTapTurnOnEnabled) {
             unregisterWakeSensor()
             return
         }
-        val x = event.values.getOrNull(0) ?: return
-        val y = event.values.getOrNull(1) ?: return
-        val z = event.values.getOrNull(2) ?: return
-        val mag = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
-        if (lastAccelMagnitude < 0f) {
-            lastAccelMagnitude = mag
+        val rawX = event.values.getOrNull(0) ?: return
+        val rawY = event.values.getOrNull(1) ?: return
+        val rawZ = event.values.getOrNull(2) ?: return
+
+        val lx: Float
+        val ly: Float
+        val lz: Float
+        if (usingLinearAccel && event.sensor?.type == Sensor.TYPE_LINEAR_ACCELERATION) {
+            lx = rawX
+            ly = rawY
+            lz = rawZ
+        } else if (event.sensor?.type == Sensor.TYPE_ACCELEROMETER) {
+            if (!gravityInitialized) {
+                gravityEst[0] = rawX
+                gravityEst[1] = rawY
+                gravityEst[2] = rawZ
+                gravityInitialized = true
+                return
+            }
+            val alpha = 0.82f
+            gravityEst[0] = alpha * gravityEst[0] + (1f - alpha) * rawX
+            gravityEst[1] = alpha * gravityEst[1] + (1f - alpha) * rawY
+            gravityEst[2] = alpha * gravityEst[2] + (1f - alpha) * rawZ
+            lx = rawX - gravityEst[0]
+            ly = rawY - gravityEst[1]
+            lz = rawZ - gravityEst[2]
+        } else {
             return
         }
-        val delta = kotlin.math.abs(mag - lastAccelMagnitude)
-        lastAccelMagnitude = mag
 
+        // Emphasize crisp Z-axis screen knocks alongside overall linear impulse magnitude
+        val mag = sqrt((lx * lx + ly * ly + lz * lz * 1.4f).toDouble()).toFloat()
         val knockThreshold = when (cfg.wakeSensitivity) {
-            1 -> 2.2f
-            3 -> 5.2f
-            else -> 3.4f
+            1 -> 1.15f // Gentle screen tap
+            3 -> 2.85f // Firm double-knock
+            else -> 1.85f // Balanced
         }
-        if (delta < knockThreshold) return
+        if (mag < knockThreshold) return
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastWakeElapsedMs < 1_200L) return
 
         val gap = now - lastKnockElapsedMs
-        if (gap in 80L..800L) {
+        if (gap in 90L..900L) {
             lastKnockElapsedMs = 0L
             lastWakeElapsedMs = now
             wakeScreen()
-        } else {
+        } else if (gap > 900L || lastKnockElapsedMs == 0L) {
             lastKnockElapsedMs = now
         }
     }
@@ -584,6 +668,7 @@ class SmartControlsService : Service(), SensorEventListener {
         ensureServiceChannel()
         val parts = buildList {
             if (AppLockPrefs.get(this@SmartControlsService).isReadyToLock) add("App Lock")
+            if (SmartVaultPrefs.get(this@SmartControlsService).hiddenAppPackages.isNotEmpty()) add("Vault")
             if (FocusModePrefs.get(this@SmartControlsService).isEffectivelyActive()) add("Focus Mode")
             val tapCfg = SmartScreenOffPrefs.get(this@SmartControlsService)
             if (tapCfg.enabled || tapCfg.doubleTapTurnOnEnabled) add("Double-Tap")
@@ -662,9 +747,10 @@ class SmartControlsService : Service(), SensorEventListener {
 
         fun isAnySmartControlActive(context: Context): Boolean {
             val appLock = AppLockPrefs.get(context).isReadyToLock
+            val vault = SmartVaultPrefs.get(context).let { it.stealthGuardEnabled && it.hiddenAppPackages.isNotEmpty() }
             val focus = FocusModePrefs.get(context).isEffectivelyActive()
             val tap = SmartScreenOffPrefs.get(context)
-            return appLock || focus || tap.enabled || tap.doubleTapTurnOnEnabled
+            return appLock || vault || focus || tap.enabled || tap.doubleTapTurnOnEnabled
         }
 
         fun syncFromPrefs(context: Context) {

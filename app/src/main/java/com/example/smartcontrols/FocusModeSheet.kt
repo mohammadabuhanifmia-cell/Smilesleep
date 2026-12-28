@@ -162,6 +162,7 @@ fun FocusModeSheet(
     val accentOnDark = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
 
     val config by FocusModePrefs.config.collectAsStateWithLifecycle()
+    val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
 
     var usageAccessGranted by remember {
         mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context))
@@ -193,12 +194,14 @@ fun FocusModeSheet(
 
     DisposableEffect(context, lifecycleOwner) {
         FocusModePrefs.load(context)
+        SmartVaultPrefs.load(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 usageAccessGranted = SmartControlsPermissions.hasUsageStatsAccess(context)
                 overlayAccessGranted = SmartControlsPermissions.hasOverlayPermission(context)
                 dndAccessGranted = SmartControlsPermissions.hasDndPolicyAccess(context)
                 FocusModePrefs.load(context)
+                SmartVaultPrefs.load(context)
                 SmartControlsService.syncFromPrefs(context)
             }
         }
@@ -289,12 +292,15 @@ fun FocusModeSheet(
         cal.timeInMillis
     }
 
-    val filteredApps = remember(installedApps, appSearchQuery) {
+    val filteredApps = remember(installedApps, appSearchQuery, vaultConfig.hiddenAppPackages, vaultConfig.hideAppsFromSearch) {
         val q = appSearchQuery.trim().lowercase(Locale.US)
-        if (q.isEmpty()) installedApps
-        else installedApps.filter {
-            it.label.lowercase(Locale.US).contains(q) ||
-                it.packageName.lowercase(Locale.US).contains(q)
+        val hidden = if (vaultConfig.hideAppsFromSearch) vaultConfig.hiddenAppPackages else emptySet()
+        installedApps.filter { entry ->
+            entry.packageName !in hidden && (
+                q.isEmpty() ||
+                    entry.label.lowercase(Locale.US).contains(q) ||
+                    entry.packageName.lowercase(Locale.US).contains(q)
+                )
         }
     }
 

@@ -45,4 +45,8 @@
     <string name="smart_screen_off_service_label">Smart Controls Double-Tap Screen Off</string>
     <string name="smart_screen_off_service_summary">Locks your screen on double-tap and pauses during videos</string>
     <string name="smart_screen_off_service_desc">Displays a small optional quick-lock zone you can double-tap to turn off and lock your screen. Also checks the active app package name solely on-device to pause locking while you watch videos (like YouTube). No screen text or personal data is ever read or sent anywhere.</string>
+
+    <!-- Smart Controls Device Admin (force-lock only, Play-Protect-safe) -->
+    <string name="smart_device_admin_label">Smilesleep Quick Screen Lock</string>
+    <string name="smart_device_admin_desc">Allows Smilesleep\'s Double-Tap Screen Off zone to turn off and lock your display instantly. Never reads, modifies, or erases your data.</string>
 </resources>

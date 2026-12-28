@@ -23,21 +23,29 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 data class FaceFrameAnalysis(
     val faceDetected: Boolean = false,
     val isTooDark: Boolean = false,
+    val needsFillLight: Boolean = false,
     val meanLuma: Float = 0f,
     val confidence: Float = 0f,
     val signature: FloatArray? = null,
+    val shiftedSignatures: List<FloatArray> = emptyList(),
 )
 
 /**
- * Camera2 front-camera engine (API 24+, zero extra Gradle dependencies).
- * Uses repeating TEMPLATE_PREVIEW YUV_420_888 streams so Auto-Exposure always converges
- * (preventing dark/black snapshots), renders live camera previews in Compose,
- * runs on-device eye-aligned FaceDetector matching, and captures exposed Intruder Selfies.
+ * Fast, lighting-resilient Camera2 front-camera engine (API 24+, zero extra dependencies).
+ *
+ * Key accuracy & speed upgrades:
+ * - Adaptive gamma + gain brightening applied to BOTH FaceDetector input AND descriptor extraction.
+ * - Flags `needsFillLight` whenever ambient luma < 68 so the UI automatically illuminates a white
+ *   screen Fill-Light ring around the camera/edge to brighten the user's face in dark rooms.
+ * - Combines side-light-balanced 16x16 facial luminance with 12x12 gradient structure (eyes, nose,
+ *   mouth geometry) so recognition succeeds rapidly even under shifting indoor/backlight lighting.
  */
 object AppLockCameraHelper {
 
@@ -124,7 +132,6 @@ object AppLockCameraHelper {
         val matrix = Matrix().apply {
             postRotate(sensorOrientation.toFloat())
             if (mirrorHorizontal) {
-                // postScale applies around rotated center/origin cleanly after createBitmap transforms bounds
                 postScale(-1f, 1f)
             }
         }
@@ -144,118 +151,224 @@ object AppLockCameraHelper {
     }.getOrNull()
 
     /**
-     * Detects a face on an upright bitmap using Android FaceDetector and computes an eye-aligned
-     * 20x20 contrast-normalized luminance vector invariant to ambient exposure shifts.
+     * Detects a face on an upright bitmap using Android FaceDetector with adaptive low-light gamma
+     * lift (for BOTH detection & signature extraction) and builds a lighting-invariant descriptor.
      */
     fun analyzeFaceFrame(bitmap: Bitmap, meanLuma: Float): FaceFrameAnalysis {
-        if (meanLuma < 18f) {
-            return FaceFrameAnalysis(faceDetected = false, isTooDark = true, meanLuma = meanLuma)
+        val needsFill = meanLuma < 68f
+        if (meanLuma < 10f) {
+            return FaceFrameAnalysis(
+                faceDetected = false,
+                isTooDark = true,
+                needsFillLight = true,
+                meanLuma = meanLuma,
+            )
         }
         val evenWidth = bitmap.width and 1.inv()
         if (evenWidth < 32 || bitmap.height < 32) {
-            return FaceFrameAnalysis(faceDetected = false, isTooDark = false, meanLuma = meanLuma)
+            return FaceFrameAnalysis(
+                faceDetected = false,
+                isTooDark = false,
+                needsFillLight = needsFill,
+                meanLuma = meanLuma,
+            )
         }
 
-        val rgb565 = Bitmap.createBitmap(evenWidth, bitmap.height, Bitmap.Config.RGB_565)
+        val w = evenWidth
+        val h = bitmap.height
+        val enhanced = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val rgb565 = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
         try {
-            val w = evenWidth
-            val h = bitmap.height
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
-            // Gently brighten indoor low-light frames purely for FaceDetector reliability
-            if (meanLuma < 85f) {
-                val gain = (95f / meanLuma.coerceAtLeast(18f)).coerceIn(1f, 3.2f)
+            // Apply adaptive gamma + gain lift whenever lighting is below bright daylight
+            if (meanLuma < 118f) {
+                val gamma = when {
+                    meanLuma < 32f -> 0.50
+                    meanLuma < 60f -> 0.62
+                    meanLuma < 90f -> 0.76
+                    else -> 0.88
+                }
+                val gain = (112f / meanLuma.coerceAtLeast(16f)).coerceIn(1.0f, 3.0f)
+                val lut = IntArray(256) { v ->
+                    val lifted = ((v / 255.0).pow(gamma) * 255.0 * (0.65 + 0.35 * gain)).toInt()
+                    lifted.coerceIn(0, 255)
+                }
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    val r = (((p shr 16) and 0xFF) * gain).toInt().coerceIn(0, 255)
-                    val g = (((p shr 8) and 0xFF) * gain).toInt().coerceIn(0, 255)
-                    val b = ((p and 0xFF) * gain).toInt().coerceIn(0, 255)
+                    val r = lut[(p shr 16) and 0xFF]
+                    val g = lut[(p shr 8) and 0xFF]
+                    val b = lut[p and 0xFF]
                     pixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
+            enhanced.setPixels(pixels, 0, w, 0, 0, w, h)
             rgb565.setPixels(pixels, 0, w, 0, 0, w, h)
 
             val detector = FaceDetector(w, h, 1)
             val faces = arrayOfNulls<FaceDetector.Face>(1)
             val found = detector.findFaces(rgb565, faces)
             val face = if (found > 0) faces[0] else null
-            if (face == null || face.confidence() < 0.30f || face.eyesDistance() < 12f) {
+            if (face == null || face.confidence() < 0.24f || face.eyesDistance() < 10f) {
                 return FaceFrameAnalysis(
                     faceDetected = false,
-                    isTooDark = meanLuma < 26f,
+                    isTooDark = meanLuma < 24f,
+                    needsFillLight = needsFill || meanLuma < 82f,
                     meanLuma = meanLuma,
                 )
             }
 
-            val sig = extractEyeAlignedSignature(bitmap, face)
+            // Compute main descriptor + tiny alignment-shifted variants for instant matching
+            val mid = PointF()
+            face.getMidPoint(mid)
+            val eyesDist = face.eyesDistance().coerceAtLeast(12f)
+            val primarySig = extractDescriptor(enhanced, mid.x, mid.y, eyesDist)
+                ?: return FaceFrameAnalysis(
+                    faceDetected = false,
+                    isTooDark = meanLuma < 22f,
+                    needsFillLight = needsFill,
+                    meanLuma = meanLuma,
+                )
+
+            val shiftPx = (eyesDist * 0.08f).coerceAtLeast(2f)
+            val shifted = buildList {
+                add(primarySig)
+                extractDescriptor(enhanced, mid.x - shiftPx, mid.y, eyesDist)?.let(::add)
+                extractDescriptor(enhanced, mid.x + shiftPx, mid.y, eyesDist)?.let(::add)
+                extractDescriptor(enhanced, mid.x, mid.y - shiftPx * 0.7f, eyesDist)?.let(::add)
+                extractDescriptor(enhanced, mid.x, mid.y + shiftPx * 0.7f, eyesDist)?.let(::add)
+            }
+
             return FaceFrameAnalysis(
-                faceDetected = sig != null,
+                faceDetected = true,
                 isTooDark = false,
+                needsFillLight = needsFill,
                 meanLuma = meanLuma,
                 confidence = face.confidence(),
-                signature = sig,
+                signature = primarySig,
+                shiftedSignatures = shifted,
             )
         } finally {
+            enhanced.recycle()
             rgb565.recycle()
         }
     }
 
-    private fun extractEyeAlignedSignature(bitmap: Bitmap, face: FaceDetector.Face): FloatArray? {
-        val mid = PointF()
-        face.getMidPoint(mid)
-        val eyesDist = face.eyesDistance().coerceAtLeast(14f)
-        val cropSide = (eyesDist * 2.75f).toInt().coerceIn(28, minOf(bitmap.width, bitmap.height))
-        val centerX = mid.x
-        val centerY = mid.y + eyesDist * 0.30f
+    /**
+     * Extracts a 400-dim hybrid descriptor compatible with existing saved template storage:
+     * - 16x16 (=256) side-light-balanced local-contrast facial luminance
+     * - 12x12 (=144) horizontal + vertical gradient magnitude (structure / geometry)
+     */
+    private fun extractDescriptor(
+        bitmap: Bitmap,
+        centerX: Float,
+        eyeMidY: Float,
+        eyesDist: Float,
+    ): FloatArray? {
+        val cropSide = (eyesDist * 2.70f).toInt().coerceIn(28, minOf(bitmap.width, bitmap.height))
+        val targetY = eyeMidY + eyesDist * 0.30f
         val left = (centerX - cropSide / 2f).toInt().coerceIn(0, (bitmap.width - cropSide).coerceAtLeast(0))
-        val top = (centerY - cropSide / 2f).toInt().coerceIn(0, (bitmap.height - cropSide).coerceAtLeast(0))
+        val top = (targetY - cropSide / 2f).toInt().coerceIn(0, (bitmap.height - cropSide).coerceAtLeast(0))
         val actualW = cropSide.coerceAtMost(bitmap.width - left)
         val actualH = cropSide.coerceAtMost(bitmap.height - top)
         if (actualW < 20 || actualH < 20) return null
 
         val cropped = Bitmap.createBitmap(bitmap, left, top, actualW, actualH)
-        val grid = 20
-        val scaled = Bitmap.createScaledBitmap(cropped, grid, grid, true)
+        val lGrid = 16
+        val gGrid = 12
+        val scaledL = Bitmap.createScaledBitmap(cropped, lGrid, lGrid, true)
+        val scaledG = Bitmap.createScaledBitmap(cropped, gGrid + 2, gGrid + 2, true)
         if (cropped !== bitmap) cropped.recycle()
 
-        val vec = FloatArray(grid * grid)
-        var minL = 255f
-        var maxL = 0f
-        var idx = 0
-        for (y in 0 until grid) {
-            for (x in 0 until grid) {
-                val p = scaled.getPixel(x, y)
-                val luma = 0.299f * ((p shr 16) and 0xFF) +
-                    0.587f * ((p shr 8) and 0xFF) +
-                    0.114f * (p and 0xFF)
-                vec[idx++] = luma
-                if (luma < minL) minL = luma
-                if (luma > maxL) maxL = luma
+        try {
+            // 1) Side-light-balanced 16x16 luminance (256 dims)
+            val lumaPart = FloatArray(lGrid * lGrid)
+            var minL = 255f
+            var maxL = 0f
+            var idx = 0
+            for (y in 0 until lGrid) {
+                for (x in 0 until lGrid) {
+                    val p = scaledL.getPixel(x, y)
+                    val l = 0.299f * ((p shr 16) and 0xFF) +
+                        0.587f * ((p shr 8) and 0xFF) +
+                        0.114f * (p and 0xFF)
+                    lumaPart[idx++] = l
+                    if (l < minL) minL = l
+                    if (l > maxL) maxL = l
+                }
             }
-        }
-        if (scaled !== cropped && scaled !== bitmap) scaled.recycle()
+            // Remove linear left-to-right shading drift (handles side windows / lamp lighting!)
+            var leftSum = 0f
+            var rightSum = 0f
+            val half = lGrid / 2
+            for (y in 0 until lGrid) {
+                for (x in 0 until half) leftSum += lumaPart[y * lGrid + x]
+                for (x in half until lGrid) rightSum += lumaPart[y * lGrid + x]
+            }
+            val driftSlope = ((rightSum - leftSum) / (lGrid * half).toFloat()) / lGrid.toFloat()
+            val range = (maxL - minL).coerceAtLeast(10f)
+            var lMean = 0f
+            for (y in 0 until lGrid) {
+                for (x in 0 until lGrid) {
+                    val pos = y * lGrid + x
+                    val balanced = (lumaPart[pos] - driftSlope * (x - lGrid / 2f) - minL) / range
+                    lumaPart[pos] = balanced
+                    lMean += balanced
+                }
+            }
+            lMean /= lumaPart.size.toFloat()
+            var lNormSq = 0f
+            for (i in lumaPart.indices) {
+                lumaPart[i] -= lMean
+                lNormSq += lumaPart[i] * lumaPart[i]
+            }
+            val lNorm = sqrt(lNormSq.toDouble()).toFloat().coerceAtLeast(1e-4f)
+            for (i in lumaPart.indices) lumaPart[i] /= lNorm
 
-        // Local contrast normalization before zero-mean L2 unit-norm
-        val range = (maxL - minL).coerceAtLeast(8f)
-        var mean = 0f
-        for (i in vec.indices) {
-            val stretched = (vec[i] - minL) / range
-            vec[i] = stretched
-            mean += stretched
-        }
-        mean /= vec.size.toFloat()
+            // 2) Gradient structure magnitude 12x12 (144 dims) — highly invariant to brightness
+            val gw = gGrid + 2
+            val gray = FloatArray(gw * gw)
+            for (y in 0 until gw) {
+                for (x in 0 until gw) {
+                    val p = scaledG.getPixel(x, y)
+                    gray[y * gw + x] = 0.299f * ((p shr 16) and 0xFF) +
+                        0.587f * ((p shr 8) and 0xFF) +
+                        0.114f * (p and 0xFF)
+                }
+            }
+            val gradPart = FloatArray(gGrid * gGrid)
+            var gMean = 0f
+            var gIdx = 0
+            for (y in 1..gGrid) {
+                for (x in 1..gGrid) {
+                    val gx = abs(gray[y * gw + (x + 1)] - gray[y * gw + (x - 1)])
+                    val gy = abs(gray[(y + 1) * gw + x] - gray[(y - 1) * gw + x])
+                    val mag = sqrt((gx * gx + gy * gy).toDouble()).toFloat()
+                    gradPart[gIdx++] = mag
+                    gMean += mag
+                }
+            }
+            gMean /= gradPart.size.toFloat()
+            var gNormSq = 0f
+            for (i in gradPart.indices) {
+                gradPart[i] -= gMean
+                gNormSq += gradPart[i] * gradPart[i]
+            }
+            val gNorm = sqrt(gNormSq.toDouble()).toFloat().coerceAtLeast(1e-4f)
+            for (i in gradPart.indices) gradPart[i] /= gNorm
 
-        var normSq = 0f
-        for (i in vec.indices) {
-            vec[i] -= mean
-            normSq += vec[i] * vec[i]
+            // Combine with balanced weighting (60% geometry gradient, 40% balanced luminance) -> 400 dims
+            val combined = FloatArray(lumaPart.size + gradPart.size)
+            val wL = sqrt(0.45f)
+            val wG = sqrt(0.55f)
+            for (i in lumaPart.indices) combined[i] = lumaPart[i] * wL
+            for (i in gradPart.indices) combined[lumaPart.size + i] = gradPart[i] * wG
+            return combined
+        } finally {
+            scaledL.recycle()
+            scaledG.recycle()
         }
-        val norm = sqrt(normSq.toDouble()).toFloat().coerceAtLeast(1e-4f)
-        for (i in vec.indices) {
-            vec[i] /= norm
-        }
-        return vec
     }
 
     fun compareSignatures(enrolledList: List<FloatArray>, candidate: FloatArray): Float {
@@ -272,9 +385,18 @@ object AppLockCameraHelper {
         return best.coerceIn(-1f, 1f)
     }
 
+    fun compareAnyShifted(enrolledList: List<FloatArray>, candidates: List<FloatArray>): Float {
+        var best = -1f
+        for (cand in candidates) {
+            val score = compareSignatures(enrolledList, cand)
+            if (score > best) best = score
+        }
+        return best
+    }
+
     /**
      * Continuous live front-camera preview session using Camera2 TEMPLATE_PREVIEW so Auto-Exposure
-     * settles quickly and live frames render smoothly in Compose UI.
+     * converges quickly, live frames render smoothly in Compose UI, and dark frames trigger Fill-Light.
      */
     class LiveFaceCameraSession(
         private val context: Context,
@@ -317,7 +439,7 @@ object AppLockCameraHelper {
             val sensorOrientation = getSensorOrientation(context, cameraId)
 
             runCatching {
-                val reader = ImageReader.newInstance(320, 240, ImageFormat.YUV_420_888, 2)
+                val reader = ImageReader.newInstance(480, 360, ImageFormat.YUV_420_888, 2)
                 imageReader = reader
                 reader.setOnImageAvailableListener({ ir ->
                     val img = runCatching { ir.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
@@ -326,7 +448,7 @@ object AppLockCameraHelper {
                         return@setOnImageAvailableListener
                     }
                     val now = System.currentTimeMillis()
-                    if (now - lastDeliveredMs < 75L || !processing.compareAndSet(false, true)) {
+                    if (now - lastDeliveredMs < 55L || !processing.compareAndSet(false, true)) {
                         img.close()
                         return@setOnImageAvailableListener
                     }
@@ -376,6 +498,7 @@ object AppLockCameraHelper {
                                                     addTarget(surface)
                                                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                                                     set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                                                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, 1)
                                                     set(
                                                         CaptureRequest.CONTROL_AF_MODE,
                                                         CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
@@ -432,7 +555,7 @@ object AppLockCameraHelper {
 
     /**
      * Captures a properly exposed front-camera photo using repeating TEMPLATE_PREVIEW warmup frames
-     * (skipping initial unexposed dark frames) so Intruder Selfies are bright and crisp.
+     * (ONLY called on wrong PIN / Pattern / Password attempts — never on face detection failures!).
      */
     @Suppress("MissingPermission")
     fun captureSingleFrontPhoto(
@@ -499,7 +622,6 @@ object AppLockCameraHelper {
             deliver(chosen, savedFile)
         }
 
-        // Safety timeout so background capture always resolves with best warmed frame
         handler.postDelayed({ finalizeWithBitmap(bestBmp) }, 2_400L)
 
         runCatching {
@@ -520,7 +642,6 @@ object AppLockCameraHelper {
                     } else {
                         bmp.recycle()
                     }
-                    // Allow at least 6 preview frames (~350-500ms) for Auto-Exposure to brighten
                     if (frameCount >= 6 && (bestLuma >= 26f || frameCount >= 12)) {
                         val chosen = bestBmp
                         bestBmp = null

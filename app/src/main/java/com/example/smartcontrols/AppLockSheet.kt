@@ -225,10 +225,16 @@ fun AppLockSheet(
         loadingApps = false
     }
 
-    val filteredApps = remember(installedApps, appSearchQuery) {
+    val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
+    val filteredApps = remember(installedApps, appSearchQuery, vaultConfig.hiddenAppPackages, vaultConfig.hideAppsFromSearch) {
+        val visibleBase = if (vaultConfig.hideAppsFromSearch && vaultConfig.hiddenAppPackages.isNotEmpty()) {
+            installedApps.filterNot { it.packageName in vaultConfig.hiddenAppPackages }
+        } else {
+            installedApps
+        }
         val q = appSearchQuery.trim().lowercase(Locale.US)
-        if (q.isEmpty()) installedApps
-        else installedApps.filter {
+        if (q.isEmpty()) visibleBase
+        else visibleBase.filter {
             it.label.lowercase(Locale.US).contains(q) || it.packageName.lowercase(Locale.US).contains(q)
         }
     }
@@ -565,7 +571,7 @@ fun AppLockSheet(
                         )
                         AppLockToggleRow(
                             title = "Intruder Selfie",
-                            subtitle = "Capture a front-camera photo silently after a wrong unlock attempt",
+                            subtitle = "Capture a front-camera photo only when a wrong PIN, pattern, or password is entered",
                             checked = config.intruderSelfieEnabled,
                             icon = Icons.Rounded.CameraAlt,
                             testTag = "app_lock_intruder_switch",

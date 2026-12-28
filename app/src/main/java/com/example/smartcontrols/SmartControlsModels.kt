@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.graphics.vector.ImageVector
 
 data class UtilityRecommendation(
@@ -71,6 +72,18 @@ val SMART_CONTROLS_CATALOG: List<SmartControlItem> = listOf(
             "privacy", "security", "protect", "settings lock", "wallpaper", "security question",
         ),
         icon = Icons.Rounded.Lock,
+        isBuiltInSheet = true,
+    ),
+    SmartControlItem(
+        id = "smart_files_hider",
+        title = "Smart Files Hider",
+        subtitle = "Encrypt & hide private photos, videos, files & apps inside an uninstall-safe vault",
+        category = "Privacy & Vault",
+        keywords = listOf(
+            "hide", "hider", "vault", "files", "photos", "videos", "hide apps", "secret",
+            "private", "encrypt", "gallery", "backup", "restore", "smart files hider",
+        ),
+        icon = Icons.Rounded.VisibilityOff,
         isBuiltInSheet = true,
     ),
 )

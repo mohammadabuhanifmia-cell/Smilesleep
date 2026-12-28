@@ -316,6 +316,29 @@ fun AppLockFaceEnrollDialog(
     var cameraError by remember { mutableStateOf<String?>(null) }
     var sessionRestartKey by remember { mutableIntStateOf(0) }
     val collectedSamples = remember { mutableStateListOf<FloatArray>() }
+    val fillLightActive = !enrolledCompleted && (lastAnalysis.needsFillLight || lastAnalysis.isTooDark)
+
+    // Gently boost display brightness while enrolling in a dim room so the face is illuminated cleanly
+    DisposableEffect(fillLightActive, context) {
+        val window = (context as? android.app.Activity)?.window
+        val prevBrightness = window?.attributes?.screenBrightness ?: -1f
+        if (fillLightActive && window != null) {
+            runCatching {
+                val attrs = window.attributes
+                attrs.screenBrightness = 0.94f
+                window.attributes = attrs
+            }
+        }
+        onDispose {
+            if (fillLightActive && window != null) {
+                runCatching {
+                    val attrs = window.attributes
+                    attrs.screenBrightness = prevBrightness
+                    window.attributes = attrs
+                }
+            }
+        }
+    }
 
     DisposableEffect(sessionRestartKey, enrolledCompleted) {
         if (enrolledCompleted) {
@@ -332,13 +355,17 @@ fun AppLockFaceEnrollDialog(
                     if (enrolledCompleted) return@LiveFaceCameraSession
 
                     if (analysis.faceDetected && !analysis.isTooDark && analysis.signature != null) {
-                        val nextProgress = (scanProgress + 0.08f).coerceAtMost(1f)
+                        val nextProgress = (scanProgress + 0.13f).coerceAtMost(1f)
                         scanProgress = nextProgress
-                        if (collectedSamples.isEmpty() && nextProgress >= 0.25f) {
-                            collectedSamples.add(analysis.signature)
-                        } else if (collectedSamples.size == 1 && nextProgress >= 0.62f) {
-                            collectedSamples.add(analysis.signature)
-                        } else if (collectedSamples.size <= 2 && nextProgress >= 0.99f) {
+                        val targetCount = when {
+                            nextProgress >= 0.95f -> 5
+                            nextProgress >= 0.74f -> 4
+                            nextProgress >= 0.54f -> 3
+                            nextProgress >= 0.34f -> 2
+                            nextProgress >= 0.12f -> 1
+                            else -> 0
+                        }
+                        if (collectedSamples.size < targetCount) {
                             collectedSamples.add(analysis.signature)
                         }
 
@@ -349,8 +376,8 @@ fun AppLockFaceEnrollDialog(
                             onEnrolled(collectedSamples.toList().ifEmpty { listOf(analysis.signature) })
                         }
                     } else {
-                        scanProgress = (scanProgress - 0.055f).coerceAtLeast(0f)
-                        if (scanProgress < 0.1f) {
+                        scanProgress = (scanProgress - 0.045f).coerceAtLeast(0f)
+                        if (scanProgress < 0.08f) {
                             collectedSamples.clear()
                         }
                     }
@@ -380,15 +407,16 @@ fun AppLockFaceEnrollDialog(
         cameraError != null -> cameraError.orEmpty()
         enrolledCompleted -> "1 face recognized! Auto-captured and saved."
         livePreviewBmp == null -> "Opening front camera…"
-        lastAnalysis.isTooDark -> "Too dark — move into brighter light so your face is clear."
+        lastAnalysis.isTooDark -> "Fill light ring active — keep looking at the camera."
+        fillLightActive && !lastAnalysis.faceDetected -> "Bright ring light on — center your face inside the circle."
         !lastAnalysis.faceDetected -> "No face recognized — center your face inside the circle."
         animatedProgress < 0.5f -> "Face detected — hold steady while the green ring fills…"
-        else -> "Almost there — keep looking at the camera…"
+        else -> "Almost there — capturing your face automatically…"
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = if (fillLightActive) Color(0xFFFFFFFF) else Color.White,
         title = {
             Text("Smart Face Unlock Setup", fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0F))
         },
@@ -399,11 +427,24 @@ fun AppLockFaceEnrollDialog(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(
-                    modifier = Modifier.size(224.dp),
+                    modifier = Modifier.size(240.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Glowing white Fill-Light Ring when ambient lighting is low
+                    if (fillLightActive) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            border = BorderStroke(14.dp, Color.White),
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .size(240.dp)
+                                .testTag("face_enroll_fill_light_ring"),
+                        ) {}
+                    }
+
                     // Animated red / green circular ring tracer
-                    Canvas(modifier = Modifier.fillMaxSize()) {
+                    Canvas(modifier = Modifier.size(220.dp)) {
                         val strokePx = 6.dp.toPx()
                         drawCircle(
                             color = Color(0xFFE5E7EB),
@@ -413,7 +454,7 @@ fun AppLockFaceEnrollDialog(
                             drawArc(
                                 color = tracerColor,
                                 startAngle = -90f,
-                                sweepAngle = (360f * animatedProgress).coerceAtLeast(18f),
+                                sweepAngle = (360f * animatedProgress).coerceAtLeast(22f),
                                 useCenter = false,
                                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
                             )

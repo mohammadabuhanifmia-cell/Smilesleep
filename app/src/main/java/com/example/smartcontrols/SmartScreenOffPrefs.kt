@@ -89,5 +89,6 @@ object SmartScreenOffPrefs {
         _config.value = next
         SmartControlsService.syncFromPrefs(context)
         SmartControlsService.refreshOverlayFromPrefs()
+        SmartControlsService.refreshWakeSensorFromPrefs()
     }
 }

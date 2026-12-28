@@ -286,25 +286,36 @@
             android:name=".smartcontrols.FocusModeReceiver"
             android:exported="false" />
 
+        <activity
+            android:name=".smartcontrols.SmartVaultHiddenGuardActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MyApplication" />
+
         <service
             android:name=".smartcontrols.SmartControlsService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs local foreground app detection for App Lock and Focus Mode, quick-lock overlay and knock-wake sensor, and Focus Do Not Disturb control." />
+                android:value="Runs local foreground app detection for App Lock, Focus Mode, and Hidden Vault Apps, quick-lock overlay and knock-wake sensor, and Focus Do Not Disturb control." />
         </service>
 
         <receiver
             android:name=".smartcontrols.SmartDeviceAdminReceiver"
+            android:description="@string/smart_device_admin_desc"
             android:exported="true"
-            android:label="Smilesleep Quick Screen Lock"
+            android:label="@string/smart_device_admin_label"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"
                 android:resource="@xml/smart_device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLED" />
             </intent-filter>
         </receiver>
     </application>

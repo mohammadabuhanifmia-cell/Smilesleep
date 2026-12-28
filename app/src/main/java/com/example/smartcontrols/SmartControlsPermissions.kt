@@ -120,18 +120,72 @@ object SmartControlsPermissions {
         return runCatching { dpm.isAdminActive(adminComponent(context)) }.getOrDefault(false)
     }
 
-    fun openDeviceAdminPrompt(context: Context): Boolean {
-        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+    /**
+     * Builds ACTION_ADD_DEVICE_ADMIN WITHOUT FLAG_ACTIVITY_NEW_TASK so ActivityResultLauncher /
+     * startActivityForResult preserves calling identity on Oppo/Realme/ColorOS, Samsung, Xiaomi, etc.
+     */
+    fun buildDeviceAdminPromptIntent(context: Context): Intent =
+        Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
             putExtra(
                 DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Allows Smilesleep's Double-Tap Screen Off zone to lock your display instantly.",
+                "Allows Smilesleep's Double-Tap Screen Off zone to turn off and lock your display instantly. Never reads, modifies, or erases your data.",
             )
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+
+    fun openDeviceAdminPrompt(context: Context): Boolean {
+        val baseIntent = buildDeviceAdminPromptIntent(context)
+        if (context is android.app.Activity) {
+            return runCatching {
+                @Suppress("DEPRECATION")
+                context.startActivityForResult(baseIntent, REQ_CODE_DEVICE_ADMIN)
+                true
+            }.getOrElse { openDeviceAdminSettings(context) }
+        }
+        return openDeviceAdminSettings(context)
     }
+
+    /**
+     * Fallback that opens Android's Device Admin Apps list directly so users on strict ROMs
+     * can toggle "Smilesleep Quick Screen Lock" manually without the popup auto-closing.
+     */
+    fun openDeviceAdminSettings(context: Context): Boolean {
+        val candidates = listOf(
+            Intent("android.app.action.DEVICE_ADMIN_SETTINGS"),
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return true
+        }
+        return false
+    }
+
+    /**
+     * Best-effort launcher into OEM Privacy / Security Settings where users can also toggle
+     * system-level "Hide apps" (ColorOS Private Safe, Samsung Secure Folder, Xiaomi Hidden Apps).
+     */
+    fun openSystemPrivacySettings(context: Context): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_PRIVACY_SETTINGS),
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return true
+        }
+        return false
+    }
+
+    private const val REQ_CODE_DEVICE_ADMIN = 9514
 }

@@ -5,6 +5,8 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +108,35 @@ fun DoubleTapScreenOffSheet(
     }
     var hasUsageAccess by remember {
         mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context))
+    }
+    var adminPopupAttempted by remember { mutableStateOf(false) }
+
+    val deviceAdminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val active = SmartControlsPermissions.isDeviceAdminActive(context)
+        hasDeviceAdmin = active
+        SmartControlsService.syncFromPrefs(context)
+        if (active) {
+            Toast.makeText(context, "Screen Lock (Device Admin) enabled!", Toast.LENGTH_SHORT).show()
+        } else if (adminPopupAttempted) {
+            Toast.makeText(
+                context,
+                "If that screen closed right away, tap 'Open Device Admin List' below.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    fun launchDeviceAdmin() {
+        adminPopupAttempted = true
+        runCatching {
+            deviceAdminLauncher.launch(SmartControlsPermissions.buildDeviceAdminPromptIntent(context))
+        }.onFailure {
+            if (!SmartControlsPermissions.openDeviceAdminSettings(context)) {
+                Toast.makeText(context, "Could not open Device Admin settings.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     DisposableEffect(context, lifecycleOwner) {
@@ -309,15 +340,39 @@ fun DoubleTapScreenOffSheet(
                             title = "2. Screen Lock (Device Admin)",
                             subtitle = "Locks & turns off the screen immediately on double-tap",
                             granted = hasDeviceAdmin,
-                            onAllow = {
-                                if (!SmartControlsPermissions.openDeviceAdminPrompt(context)) {
-                                    Toast.makeText(context, "Could not open Device Admin prompt.", Toast.LENGTH_SHORT).show()
-                                }
-                            },
+                            onAllow = { launchDeviceAdmin() },
                             inkPrimary = inkPrimary,
                             inkSecondary = inkSecondary,
                             testTag = "double_tap_admin_perm_button",
                         )
+
+                        if (!hasDeviceAdmin) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!SmartControlsPermissions.openDeviceAdminSettings(context)) {
+                                        Toast.makeText(context, "Could not open Device Admin Apps list.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, dividerColor),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("double_tap_admin_list_fallback_button"),
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Open Device Admin List",
+                                    color = inkPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
 
                         DoubleTapPermRow(
                             title = "3. Usage Access (Smart Video Guard)",
@@ -340,7 +395,7 @@ fun DoubleTapScreenOffSheet(
                             OutlinedButton(
                                 onClick = {
                                     if (!hasDeviceAdmin) {
-                                        SmartControlsPermissions.openDeviceAdminPrompt(context)
+                                        launchDeviceAdmin()
                                     } else if (!SmartControlsService.triggerTestLock(context)) {
                                         Toast.makeText(context, "Enable Device Admin to lock screen.", Toast.LENGTH_SHORT).show()
                                     }
@@ -360,7 +415,7 @@ fun DoubleTapScreenOffSheet(
                             OutlinedButton(
                                 onClick = {
                                     if (!hasDeviceAdmin) {
-                                        SmartControlsPermissions.openDeviceAdminPrompt(context)
+                                        launchDeviceAdmin()
                                     } else {
                                         val ok = SmartControlsService.triggerTestWakeAfterDelay(context, 3_000L)
                                         Toast.makeText(

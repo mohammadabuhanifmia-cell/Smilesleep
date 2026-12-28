@@ -1,0 +1,1051 @@
+package com.example.smartcontrols
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private enum class VaultTab(val label: String) {
+    MEDIA("Media"),
+    FILES("Files"),
+    APPS("Apps"),
+}
+
+private data class VaultAppEntry(
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap?,
+)
+
+@Composable
+fun SmartFilesHiderSheet(
+    onDismiss: () -> Unit,
+) {
+    BackHandler {
+        onDismiss()
+    }
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    val sheetBg = Color.White
+    val inkPrimary = Color(0xFF0F0F0F)
+    val inkSecondary = Color(0xFF606060)
+    val dividerColor = Color(0xFFE5E5E5)
+    val surfaceSubtle = Color(0xFFF3F3F3)
+
+    val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
+    val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
+
+    var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
+    var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
+    var vaultUnlocked by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(VaultTab.MEDIA) }
+    var working by remember { mutableStateOf(false) }
+    var workingLabel by remember { mutableStateOf("") }
+
+    var showSetupPasscodeDialog by remember { mutableStateOf(false) }
+    var viewingItem by remember { mutableStateOf<VaultMediaItem?>(null) }
+
+    var installedApps by remember { mutableStateOf<List<VaultAppEntry>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(false) }
+    var appSearchQuery by remember { mutableStateOf("") }
+
+    // Clear any temporary decrypted preview files whenever leaving the Vault
+    DisposableEffect(context, lifecycleOwner) {
+        SmartVaultPrefs.load(context)
+        AppLockPrefs.load(context)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                AppLockPrefs.load(context)
+                SmartVaultPrefs.load(context)
+                SmartControlsService.syncFromPrefs(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            SmartVaultPrefs.clearTempPreviews(context)
+        }
+    }
+
+    // Reuses the EXACT AppLockActivity window to unlock the Vault!
+    val vaultUnlockLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            vaultUnlocked = true
+        }
+    }
+
+    fun requestUnlockVault() {
+        if (!appLockConfig.hasSecret) {
+            showSetupPasscodeDialog = true
+            return
+        }
+        val intent = Intent(context, AppLockActivity::class.java).apply {
+            putExtra(AppLockActivity.EXTRA_VAULT_MODE, true)
+        }
+        vaultUnlockLauncher.launch(intent)
+    }
+
+    // Android 11+ system delete dialog for removing original Gallery photos/videos after encryption
+    val mediaDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            Toast.makeText(context, "Original moved cleanly out of Gallery into Vault!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Encrypted copy is safe inside your Vault.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun promptDeleteOriginalMedia(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val pending = MediaStore.createDeleteRequest(context.contentResolver, uris)
+                mediaDeleteLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+            }.onFailure {
+                Toast.makeText(context, "Saved to Vault! You can remove originals in Gallery.", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(context, "Encrypted & saved inside your Vault!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            working = true
+            workingLabel = "Encrypting ${uris.size} item(s)…"
+            val res = SmartVaultPrefs.importUrisIntoVault(context, uris, deleteDocumentOriginals = false)
+            working = false
+            res.onSuccess { info ->
+                if (info.importedCount > 0) {
+                    Toast.makeText(context, "Encrypted ${info.importedCount} item(s) inside Vault.", Toast.LENGTH_SHORT).show()
+                    promptDeleteOriginalMedia(info.mediaUrisPendingDelete)
+                } else {
+                    Toast.makeText(context, "Could not import selected media.", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                Toast.makeText(context, it.message ?: "Import failed.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            working = true
+            workingLabel = "Locking ${uris.size} file(s)…"
+            val res = SmartVaultPrefs.importUrisIntoVault(context, uris, deleteDocumentOriginals = true)
+            working = false
+            res.onSuccess { info ->
+                val removedNote = if (info.deletedDocumentsCount > 0) {
+                    " Originals removed from device."
+                } else ""
+                Toast.makeText(context, "Secured ${info.importedCount} file(s).$removedNote", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, it.message ?: "Could not lock selected files.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            working = true
+            workingLabel = "Linking & syncing Vault folder…"
+            val res = SmartVaultPrefs.connectAndSyncBackupFolder(context, treeUri)
+            working = false
+            res.onSuccess { (restored, synced) ->
+                val msg = when {
+                    restored > 0 -> "Restored $restored item(s) from your survival folder!"
+                    synced > 0 -> "Survival folder linked • Synced $synced file(s)!"
+                    else -> "Survival folder linked! Future items auto-backup here."
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, it.message ?: "Could not link folder.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    LaunchedEffect(vaultUnlocked, activeTab) {
+        if (vaultUnlocked && activeTab == VaultTab.APPS && installedApps.isEmpty()) {
+            loadingApps = true
+            installedApps = withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+                val seen = HashSet<String>()
+                resolved.mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    if (pkg == context.packageName || !seen.add(pkg)) return@mapNotNull null
+                    val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                    val icon = runCatching { ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                    VaultAppEntry(pkg, label, icon)
+                }.sortedBy { it.label.lowercase(Locale.US) }
+            }
+            loadingApps = false
+        }
+    }
+
+    val mediaItems = remember(vaultConfig.items) {
+        vaultConfig.items.filter { it.type == VaultItemType.IMAGE || it.type == VaultItemType.VIDEO }
+    }
+    val fileItems = remember(vaultConfig.items) {
+        vaultConfig.items.filter { it.type == VaultItemType.FILE }
+    }
+    val filteredApps = remember(installedApps, appSearchQuery, vaultConfig.hiddenAppPackages) {
+        val q = appSearchQuery.trim().lowercase(Locale.US)
+        val base = if (q.isEmpty()) installedApps else installedApps.filter {
+            it.label.lowercase(Locale.US).contains(q) || it.packageName.lowercase(Locale.US).contains(q)
+        }
+        base.sortedByDescending { it.packageName in vaultConfig.hiddenAppPackages }
+    }
+
+    Surface(
+        color = sheetBg,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("smart_files_hider_sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("vault_close_button"),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close Smart Files Hider", tint = inkPrimary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Smart Files Hider",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
+                        color = inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (vaultUnlocked) {
+                            "Unlocked • ${vaultConfig.items.size} file(s), ${vaultConfig.hiddenAppPackages.size} hidden app(s)"
+                        } else {
+                            "Encrypted vault • Protected by App Lock"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (vaultUnlocked) Color(0xFF0F7B3F) else inkSecondary,
+                    )
+                }
+                if (vaultUnlocked) {
+                    IconButton(
+                        onClick = {
+                            vaultUnlocked = false
+                            SmartVaultPrefs.clearTempPreviews(context)
+                        },
+                        modifier = Modifier.testTag("vault_lock_now_button"),
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Lock Vault", tint = inkPrimary)
+                    }
+                }
+            }
+            HorizontalDivider(color = dividerColor)
+
+            if (working) {
+                Surface(color = inkPrimary, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Text(workingLabel, color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Hero: portrait-fit video beside title, full-width description underneath
+                item(key = "vault_hero") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            PortraitFitLoopingVideoPlayer(
+                                videoUrl = SMART_FILES_HIDER_VIDEO_URL,
+                                playPauseTestTag = "vault_video_play_pause",
+                                modifier = Modifier
+                                    .width(116.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .testTag("vault_preview_video"),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = surfaceSubtle) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.VisibilityOff, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(14.dp))
+                                        Text(
+                                            text = "AES-256 Vault",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = inkPrimary,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Hide private photos, videos, files & apps securely",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp,
+                                        lineHeight = 22.sp,
+                                    ),
+                                    color = inkPrimary,
+                                )
+                                Text(
+                                    text = "Uses your App Lock PIN, Pattern, Password & Face ID.",
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                    color = inkSecondary,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Lock photos, videos, documents, and private apps inside an encrypted vault invisible to Gallery. Link a Survival Folder so even if Smilesleep is deleted and reinstalled later, every encrypted file and hidden app returns automatically.",
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                            color = inkSecondary,
+                        )
+                    }
+                }
+
+                // Uninstall-Safe Survival Folder Card
+                item(key = "vault_survival_card") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = surfaceSubtle,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (vaultConfig.hasBackupFolder) Icons.Rounded.CloudDone else Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = if (vaultConfig.hasBackupFolder) Color(0xFF0F7B3F) else inkPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (vaultConfig.hasBackupFolder) "Uninstall-Safe Folder Active" else "Protect Vault From Uninstall",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = inkPrimary,
+                                    )
+                                    Text(
+                                        text = if (vaultConfig.hasBackupFolder) {
+                                            "Auto-mirroring encrypted files to ${vaultConfig.backupFolderLabel} (hidden with .nomedia)."
+                                        } else {
+                                            "Choose a safe folder (like Documents/SmilesleepVault) so deleting & reinstalling restores everything."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = inkSecondary,
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { backupFolderLauncher.launch(null) },
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, dividerColor),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_survival_folder_button"),
+                            ) {
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (vaultConfig.hasBackupFolder) "Change or Restore Folder" else "Select Vault Folder",
+                                    color = inkPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Locked Gate OR Unlocked Vault Contents
+                if (!vaultUnlocked) {
+                    item(key = "vault_locked_gate") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = inkPrimary,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.12f),
+                                    modifier = Modifier.size(62.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                    }
+                                }
+                                Text(
+                                    text = if (appLockConfig.hasSecret) "Vault is Locked" else "Set Your Vault Passcode",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = if (appLockConfig.hasSecret) {
+                                        "Unlock with the exact same App Lock ${appLockConfig.lockType.label}${if (appLockConfig.faceUnlockEnabled && appLockConfig.hasFaceTemplate) " or Face ID" else ""} to view & manage hidden items."
+                                    } else {
+                                        "Create a PIN, Pattern, or Password shared with App Lock to keep your vault safe."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Button(
+                                    onClick = { requestUnlockVault() },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = inkPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("vault_unlock_button"),
+                                ) {
+                                    Icon(
+                                        if (appLockConfig.hasSecret) Icons.Rounded.LockOpen else Icons.Rounded.Security,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (appLockConfig.hasSecret) "Unlock Vault" else "Set Vault Passcode",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Segmented Tabs: Media | Files | Apps
+                    item(key = "vault_tabs") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VaultTab.entries.forEach { tab ->
+                                val selected = activeTab == tab
+                                val count = when (tab) {
+                                    VaultTab.MEDIA -> mediaItems.size
+                                    VaultTab.FILES -> fileItems.size
+                                    VaultTab.APPS -> vaultConfig.hiddenAppPackages.size
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) inkPrimary else surfaceSubtle,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { activeTab = tab }
+                                        .testTag("vault_tab_${tab.name.lowercase(Locale.US)}"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                        Text(
+                                            text = "${tab.label} ($count)",
+                                            color = if (selected) Color.White else inkPrimary,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    when (activeTab) {
+                        VaultTab.MEDIA -> {
+                            item(key = "vault_add_media") {
+                                Button(
+                                    onClick = {
+                                        mediaPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = inkPrimary, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("vault_add_media_button"),
+                                ) {
+                                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Hide Photos & Videos", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            if (mediaItems.isEmpty()) {
+                                item(key = "vault_media_empty") {
+                                    VaultEmptyCard(
+                                        icon = Icons.Rounded.Image,
+                                        title = "No Hidden Photos or Videos",
+                                        subtitle = "Tap above to encrypt media from your Gallery and remove the originals safely.",
+                                    )
+                                }
+                            } else {
+                                items(mediaItems, key = { it.id }) { item ->
+                                    VaultItemRow(
+                                        item = item,
+                                        onOpen = { viewingItem = item },
+                                    )
+                                }
+                            }
+                        }
+
+                        VaultTab.FILES -> {
+                            item(key = "vault_add_files") {
+                                Button(
+                                    onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = inkPrimary, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("vault_add_files_button"),
+                                ) {
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Hide Documents & Files", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            if (fileItems.isEmpty()) {
+                                item(key = "vault_files_empty") {
+                                    VaultEmptyCard(
+                                        icon = Icons.Rounded.InsertDriveFile,
+                                        title = "No Hidden Files Yet",
+                                        subtitle = "Encrypt PDFs, audio notes, archives, and private documents away from file managers.",
+                                    )
+                                }
+                            } else {
+                                items(fileItems, key = { it.id }) { item ->
+                                    VaultItemRow(
+                                        item = item,
+                                        onOpen = { viewingItem = item },
+                                    )
+                                }
+                            }
+                        }
+
+                        VaultTab.APPS -> {
+                            item(key = "vault_apps_controls") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Surface(shape = RoundedCornerShape(14.dp), color = surfaceSubtle, modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text(
+                                                text = "App Hiding Protection",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = inkPrimary,
+                                            )
+                                            Text(
+                                                text = "Vaulted apps are hidden from Smilesleep app lists & search, protected by a stealth screen when launched outside the Vault, and launchable cleanly here.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = inkSecondary,
+                                            )
+                                            if (!hasUsageAccess || !hasOverlayAccess) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        if (!hasUsageAccess) SmartControlsPermissions.openUsageAccessSettings(context)
+                                                        else SmartControlsPermissions.openOverlaySettings(context)
+                                                    },
+                                                    shape = RoundedCornerShape(50),
+                                                    border = BorderStroke(1.dp, dividerColor),
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                ) {
+                                                    Text(
+                                                        text = if (!hasUsageAccess) "Allow Usage Access" else "Allow Overlay Access",
+                                                        color = inkPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (!SmartControlsPermissions.openSystemPrivacySettings(context)) {
+                                                        Toast.makeText(context, "Open Phone Settings → Privacy → Hide Apps.", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                border = BorderStroke(1.dp, dividerColor),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("vault_oem_hide_apps_button"),
+                                            ) {
+                                                Icon(Icons.Rounded.Settings, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Phone Hide Apps Settings",
+                                                    color = inkPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Hide from app search", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = inkPrimary)
+                                            Text("Removes vaulted apps from App Lock & Focus search lists", style = MaterialTheme.typography.labelSmall, color = inkSecondary)
+                                        }
+                                        Switch(
+                                            checked = vaultConfig.hideAppsFromSearch,
+                                            onCheckedChange = { checked ->
+                                                SmartVaultPrefs.updateSettings(context) { it.copy(hideAppsFromSearch = checked) }
+                                            },
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = inkPrimary),
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = appSearchQuery,
+                                        onValueChange = { appSearchQuery = it },
+                                        placeholder = { Text("Search apps to hide in Vault…") },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                        trailingIcon = {
+                                            if (appSearchQuery.isNotEmpty()) {
+                                                IconButton(onClick = { appSearchQuery = "" }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                                }
+                                            }
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("vault_apps_search_input"),
+                                    )
+                                }
+                            }
+
+                            if (loadingApps) {
+                                item(key = "vault_apps_loading") {
+                                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = inkPrimary)
+                                    }
+                                }
+                            } else {
+                                items(filteredApps, key = { it.packageName }) { app ->
+                                    val hidden = app.packageName in vaultConfig.hiddenAppPackages
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (hidden) surfaceSubtle else Color.White,
+                                        border = BorderStroke(1.dp, if (hidden) inkPrimary.copy(alpha = 0.25f) else dividerColor),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            if (app.icon != null) {
+                                                Image(
+                                                    bitmap = app.icon,
+                                                    contentDescription = "${app.label} icon",
+                                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)),
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier.size(40.dp).clip(CircleShape).background(surfaceSubtle),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Rounded.Apps, contentDescription = null, tint = inkPrimary)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = app.label,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = inkPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = if (hidden) "Hidden inside Vault" else app.packageName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (hidden) Color(0xFF0F7B3F) else inkSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            if (hidden) {
+                                                TextButton(
+                                                    onClick = {
+                                                        SmartControlsService.markAppUnlocked(app.packageName)
+                                                        val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                                                        if (launch != null) {
+                                                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            runCatching { context.startActivity(launch) }
+                                                        } else {
+                                                            Toast.makeText(context, "Could not launch ${app.label}.", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
+                                                ) {
+                                                    Icon(Icons.Rounded.OpenInNew, contentDescription = "Open ${app.label}", tint = inkPrimary, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Open", color = inkPrimary, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                                }
+                                            }
+                                            Switch(
+                                                checked = hidden,
+                                                onCheckedChange = { hide ->
+                                                    SmartVaultPrefs.toggleHiddenApp(context, app.packageName, hide)
+                                                },
+                                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = inkPrimary),
+                                                modifier = Modifier.testTag("vault_app_switch_${app.packageName}"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
+
+    if (showSetupPasscodeDialog) {
+        AppLockSecretSetupDialog(
+            lockType = appLockConfig.lockType,
+            showInput = appLockConfig.visibilityEnabled,
+            hapticSoundEnabled = appLockConfig.hapticSoundEnabled,
+            onDismiss = { showSetupPasscodeDialog = false },
+            onSave = { secret ->
+                AppLockPrefs.saveSecret(context, appLockConfig.lockType, secret)
+                showSetupPasscodeDialog = false
+                vaultUnlocked = true
+                Toast.makeText(context, "Vault & App Lock passcode saved!", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+    viewingItem?.let { item ->
+        SmartVaultViewerDialog(
+            item = item,
+            onDismiss = { viewingItem = null },
+            onRestore = { target ->
+                viewingItem = null
+                scope.launch {
+                    working = true
+                    workingLabel = "Restoring ${target.displayName}…"
+                    val res = SmartVaultPrefs.restoreItemToDevice(context, target)
+                    working = false
+                    res.onSuccess { where ->
+                        Toast.makeText(context, "Restored to $where!", Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Restore failed.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDelete = { target ->
+                viewingItem = null
+                scope.launch {
+                    SmartVaultPrefs.deleteVaultItem(context, target)
+                    Toast.makeText(context, "Deleted permanently from Vault.", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun VaultItemRow(
+    item: VaultMediaItem,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    var thumbBitmap by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(item.id, item.thumbFileName) {
+        if (item.thumbFileName.isNotBlank()) {
+            thumbBitmap = SmartVaultPrefs.loadDecryptedThumbnail(context, item)?.asImageBitmap()
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            .testTag("vault_item_row_${item.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFF2F2F2)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbBitmap != null) {
+                    Image(
+                        bitmap = thumbBitmap!!,
+                        contentDescription = item.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (item.type == VaultItemType.VIDEO) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircle,
+                            contentDescription = "Video",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = when (item.type) {
+                            VaultItemType.IMAGE -> Icons.Rounded.Image
+                            VaultItemType.VIDEO -> Icons.Rounded.PlayCircle
+                            VaultItemType.FILE -> Icons.Rounded.Description
+                        },
+                        contentDescription = null,
+                        tint = Color(0xFF0F0F0F),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = item.displayName,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFF0F0F0F),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "${item.type.label} • ${SmartVaultPrefs.formatSize(item.sizeBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF606060),
+                    )
+                    if (item.backedUpToFolder) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Backed up to survival folder",
+                            tint = Color(0xFF0F7B3F),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultEmptyCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFFF6F6F6),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = Color(0xFF606060), modifier = Modifier.size(32.dp))
+            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color(0xFF0F0F0F))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF606060),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}

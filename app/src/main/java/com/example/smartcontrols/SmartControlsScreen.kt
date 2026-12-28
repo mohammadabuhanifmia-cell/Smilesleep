@@ -123,6 +123,7 @@ fun SmartControlsScreen(
     val doubleTapConfig by SmartScreenOffPrefs.config.collectAsStateWithLifecycle()
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
+    val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
     val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
     var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
     var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
@@ -132,6 +133,7 @@ fun SmartControlsScreen(
         SmartScreenOffPrefs.load(context)
         FocusModePrefs.load(context)
         AppLockPrefs.load(context)
+        SmartVaultPrefs.load(context)
         SmartControlsService.syncFromPrefs(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -140,6 +142,7 @@ fun SmartControlsScreen(
                 hasDeviceAdmin = SmartControlsPermissions.isDeviceAdminActive(context)
                 FocusModePrefs.load(context)
                 AppLockPrefs.load(context)
+                SmartVaultPrefs.load(context)
                 SmartControlsService.syncFromPrefs(context)
             }
         }
@@ -159,6 +162,7 @@ fun SmartControlsScreen(
     var showDoubleTapSheet by remember { mutableStateOf(false) }
     var showFocusModeSheet by remember { mutableStateOf(false) }
     var showAppLockSheet by remember { mutableStateOf(false) }
+    var showFilesHiderSheet by remember { mutableStateOf(false) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -180,6 +184,7 @@ fun SmartControlsScreen(
             "double_tap_screen_off" -> showDoubleTapSheet = true
             "focus_mode" -> showFocusModeSheet = true
             "app_lock" -> showAppLockSheet = true
+            "smart_files_hider" -> showFilesHiderSheet = true
             else -> if (item.settingsIntentAction != null) {
                 runCatching {
                     context.startActivity(buildSafeSettingsIntent(item.settingsIntentAction))
@@ -592,6 +597,12 @@ fun SmartControlsScreen(
                                 appLockConfig.hasSecret -> "Off" to false
                                 else -> "Setup" to false
                             }
+                            "smart_files_hider" -> when {
+                                vaultConfig.totalCount > 0 -> "${vaultConfig.totalCount} Hidden" to true
+                                vaultConfig.hasBackupFolder -> "Protected" to true
+                                appLockConfig.hasSecret -> "Ready" to false
+                                else -> "Setup" to false
+                            }
                             else -> null
                         }
 
@@ -732,6 +743,18 @@ fun SmartControlsScreen(
         AppLockSheet(
             onDismiss = {
                 showAppLockSheet = false
+                AppLockPrefs.load(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+            },
+        )
+    }
+
+    if (showFilesHiderSheet) {
+        SmartFilesHiderSheet(
+            onDismiss = {
+                showFilesHiderSheet = false
+                SmartVaultPrefs.load(context)
                 AppLockPrefs.load(context)
                 hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
                 hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)

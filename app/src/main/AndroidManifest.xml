@@ -35,8 +35,17 @@
     <!-- Optional voice notes inside Chat Arena (requested at runtime when tapping mic) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- In-App Update background check support -->
+    <!-- In-App Update background check & package installation -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Smart Controls (App Lock, Focus Mode, Double-Tap Screen Off/On) without Accessibility or NotificationListener -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Optional App Lock: Intruder Selfie & Smart Face Unlock (requested at runtime only when enabled) -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -276,5 +285,27 @@
         <receiver
             android:name=".smartcontrols.FocusModeReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".smartcontrols.SmartControlsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs local foreground app detection for App Lock and Focus Mode, quick-lock overlay and knock-wake sensor, and Focus Do Not Disturb control." />
+        </service>
+
+        <receiver
+            android:name=".smartcontrols.SmartDeviceAdminReceiver"
+            android:exported="true"
+            android:label="Smilesleep Quick Screen Lock"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/smart_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

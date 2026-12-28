@@ -479,6 +479,9 @@ private fun SmilesleepMainApp(
     val userSurveys by vm.userSurveys.collectAsStateWithLifecycle()
     val showAppSurvey by vm.showAppSurvey.collectAsStateWithLifecycle()
     val activeRingingAlarm by com.example.alarm.AlarmRingingService.activeAlarmState.collectAsStateWithLifecycle()
+    var canInstallPackages by remember {
+        mutableStateOf(AppUpdateInstaller.canRequestPackageInstalls(context))
+    }
     val hasUpdateAvailable = remember(activeAppUpdate) {
         val upd = activeAppUpdate
         upd != null && upd.isValidForDelivery() &&
@@ -710,6 +713,8 @@ private fun SmilesleepMainApp(
                     vm.evaluateSleepActivityOnResume()
                     vm.setAppForegroundState(true)
                     SmileClawInferenceService.isAppInForeground = true
+                    canInstallPackages = AppUpdateInstaller.canRequestPackageInstalls(context)
+                    com.example.smartcontrols.SmartControlsService.syncFromPrefs(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     vm.setAppForegroundState(false)
@@ -1307,6 +1312,8 @@ private fun SmilesleepMainApp(
                                 },
                                 wisdomPromoDismissed = prefs.arenaWisdomPromoDismissed,
                                 onDismissWisdomPromo = vm::dismissArenaWisdomPromo,
+                                acknowledgedLoungeCountryCode = prefs.acknowledgedLoungeCountryCode,
+                                onAcknowledgeLoungeRules = vm::acknowledgeLoungeRules,
                                 onSwitchLoungeCountry = vm::switchLoungeCountry,
                                 onJoinEvent = vm::joinArenaEvent,
                                 activeEventRoom = activeEventRoom,
@@ -2301,9 +2308,11 @@ private fun SmilesleepMainApp(
                         downloadState = updateDownloadState,
                         history = appUpdateHistory,
                         hasNotificationPermission = permissions.notificationsGranted,
-                        hasInstallPermission = true,
+                        hasInstallPermission = canInstallPackages,
                         onRequestNotifications = requestNotifications,
-                        onRequestInstallPermission = {},
+                        onRequestInstallPermission = {
+                            AppUpdateInstaller.openUnknownAppsSettings(context)
+                        },
                         onStartDownload = {
                             if (!permissions.notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

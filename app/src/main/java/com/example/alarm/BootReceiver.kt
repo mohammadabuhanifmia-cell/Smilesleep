@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import com.example.SmilesleepApplication
 import com.example.claw.SmileClawTaskScheduler
+import com.example.smartcontrols.FocusModePrefs
+import com.example.smartcontrols.FocusNotificationHelper
+import com.example.smartcontrols.SmartControlsService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -18,6 +21,11 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
+            val focusCfg = FocusModePrefs.load(context)
+            if (focusCfg.isEffectivelyActive()) {
+                FocusNotificationHelper.showActiveNotification(context, focusCfg)
+            }
+            SmartControlsService.syncFromPrefs(context)
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

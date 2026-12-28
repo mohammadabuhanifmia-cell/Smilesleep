@@ -115,9 +115,12 @@ fun AppLockSheet(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val config by AppLockPrefs.config.collectAsStateWithLifecycle()
-    val serviceRunning by SmartScreenOffAccessibilityService.serviceRunning.collectAsStateWithLifecycle()
-    var systemEnabled by remember {
-        mutableStateOf(SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context))
+    val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
+    var hasUsageAccess by remember {
+        mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context))
+    }
+    var hasOverlayAccess by remember {
+        mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context))
     }
 
     val sheetBg = Color.White
@@ -174,7 +177,9 @@ fun AppLockSheet(
         intruderPhotos = AppLockPrefs.listIntruderPhotos(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                SmartControlsService.syncFromPrefs(context)
                 intruderPhotos = AppLockPrefs.listIntruderPhotos(context)
             }
         }
@@ -228,7 +233,8 @@ fun AppLockSheet(
         }
     }
 
-    val isServiceReady = systemEnabled || serviceRunning
+    val isPermissionReady = hasUsageAccess && hasOverlayAccess
+    val isServiceReady = isPermissionReady && serviceRunning
     val customWallBmp = remember(config.customWallpaperPath) {
         if (config.customWallpaperPath.isNotBlank()) {
             val f = File(config.customWallpaperPath)
@@ -270,11 +276,13 @@ fun AppLockSheet(
                         text = when {
                             config.isReadyToLock && isServiceReady -> "Active • ${config.lockedPackages.size} app(s) protected"
                             !config.hasSecret -> "Set a PIN, Pattern, or Password to begin"
-                            !isServiceReady -> "Enable Accessibility Service to protect apps"
-                            else -> "Protection paused"
+                            !hasUsageAccess -> "Allow Usage Access below to detect locked apps"
+                            !hasOverlayAccess -> "Allow Display Over Other Apps below"
+                            config.isReadyToLock -> "Protection active"
+                            else -> "Select apps below and turn on App Lock"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (config.isReadyToLock && isServiceReady) Color(0xFF0F7B3F) else inkSecondary,
+                        color = if (config.isReadyToLock && isPermissionReady) Color(0xFF0F7B3F) else inkSecondary,
                     )
                 }
             }
@@ -348,7 +356,7 @@ fun AppLockSheet(
                     }
                 }
 
-                // Lock Vault Status + Test Button (Play-compliant, no Accessibility needed)
+                // Protection Setup & Test Lock Card (Play-Protect-safe: Usage Access + Display Over Other Apps)
                 item(key = "service_status") {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -357,66 +365,95 @@ fun AppLockSheet(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (config.hasSecret) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
+                                    imageVector = if (isPermissionReady && config.hasSecret) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
                                     contentDescription = null,
-                                    tint = if (config.hasSecret) Color(0xFF0F7B3F) else inkPrimary,
+                                    tint = if (isPermissionReady && config.hasSecret) Color(0xFF0F7B3F) else inkPrimary,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (config.hasSecret) "Privacy Lock Configured" else "Set Your Lock Method",
+                                        text = when {
+                                            isPermissionReady && config.isReadyToLock -> "Protection Service Active"
+                                            isPermissionReady -> "Permissions Granted"
+                                            else -> "2 Quick Permissions Needed"
+                                        },
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                         color = inkPrimary,
                                     )
                                     Text(
-                                        text = if (config.hasSecret) {
-                                            "Your ${config.lockType.label} and face lock profile are ready to test and protect your Smilesleep vault."
+                                        text = if (isPermissionReady) {
+                                            "Ready to lock selected apps and Phone Settings as soon as they open."
                                         } else {
-                                            "Choose a PIN, Pattern, Password, or Face Lock below."
+                                            "Grant Usage Access and Display Over Other Apps so App Lock works across all installed apps."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = inkSecondary,
                                     )
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!config.hasSecret) {
-                                            Toast.makeText(context, "Set your ${config.lockType.label} first.", Toast.LENGTH_SHORT).show()
-                                            showSecretDialogFor = config.lockType
-                                        } else {
-                                            val testIntent = Intent(context, AppLockActivity::class.java).apply {
-                                                putExtra(AppLockActivity.EXTRA_TEST_MODE, true)
-                                            }
-                                            context.startActivity(testIntent)
+
+                            AppLockPermissionRow(
+                                title = "1. App Usage Access",
+                                subtitle = "Detects when a locked app opens",
+                                granted = hasUsageAccess,
+                                onAllow = {
+                                    if (!SmartControlsPermissions.openUsageAccessSettings(context)) {
+                                        Toast.makeText(context, "Could not open Usage Access settings.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                inkPrimary = inkPrimary,
+                                inkSecondary = inkSecondary,
+                                testTag = "app_lock_usage_perm_button",
+                            )
+
+                            AppLockPermissionRow(
+                                title = "2. Display Over Other Apps",
+                                subtitle = "Shows the lock screen immediately on top",
+                                granted = hasOverlayAccess,
+                                onAllow = {
+                                    if (!SmartControlsPermissions.openOverlaySettings(context)) {
+                                        Toast.makeText(context, "Could not open Overlay settings.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                inkPrimary = inkPrimary,
+                                inkSecondary = inkSecondary,
+                                testTag = "app_lock_overlay_perm_button",
+                            )
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (!config.hasSecret) {
+                                        Toast.makeText(context, "Set your ${config.lockType.label} first.", Toast.LENGTH_SHORT).show()
+                                        showSecretDialogFor = config.lockType
+                                    } else {
+                                        val testIntent = Intent(context, AppLockActivity::class.java).apply {
+                                            putExtra(AppLockActivity.EXTRA_TEST_MODE, true)
                                         }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                    border = BorderStroke(1.dp, dividerColor),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("app_lock_test_button"),
-                                ) {
-                                    Text(
-                                        text = "Test Lock",
-                                        color = inkPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
+                                        context.startActivity(testIntent)
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                border = BorderStroke(1.dp, dividerColor),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("app_lock_test_button"),
+                            ) {
+                                Text(
+                                    text = "Test Lock",
+                                    color = inkPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }
@@ -982,3 +1019,91 @@ private fun AppLockToggleRow(
         )
     }
 }
+
+@Composable
+private fun AppLockPermissionRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onAllow: () -> Unit,
+    inkPrimary: Color,
+    inkSecondary: Color,
+    testTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White,
+        border = BorderStroke(
+            1.dp,
+            if (granted) Color(0xFF0F7B3F).copy(alpha = 0.25f) else Color(0xFFE5E5E5),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    color = inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (granted) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Permission granted",
+                        tint = Color(0xFF0F7B3F),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Allowed",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF0F7B3F),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onAllow,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = inkPrimary,
+                        contentColor = Color.White,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(testTag),
+                ) {
+                    Text(
+                        text = "Allow",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+

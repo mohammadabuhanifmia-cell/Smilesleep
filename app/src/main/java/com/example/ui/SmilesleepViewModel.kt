@@ -6847,6 +6847,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun acknowledgeLoungeRules(countryCode: String) {
+        val cc = normalizeLoungeCountryCode(countryCode).uppercase()
+        if (cc.isBlank()) return
+        viewModelScope.launch {
+            repo.preferencesStore.setAcknowledgedLoungeCountryCode(cc)
+        }
+    }
+
     // --- In-App Update System ---
 
     fun openAppUpdateModal() {
@@ -6874,12 +6882,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("No valid update package is available right now.")
             return
         }
-        val opened = AppUpdateInstaller.openDownloadUrlInBrowser(app, release.apkUrl)
-        if (opened) {
-            showMessage("Opening official update download in your browser…")
-        } else {
-            showMessage("Could not open update link.")
+        val currentState = updateDownloadState.value
+        if (currentState is UpdateDownloadState.ReadyToInstall &&
+            currentState.versionCode == release.versionCode
+        ) {
+            installDownloadedAppUpdate()
+            return
         }
+        AppUpdateDownloadService.startDownload(app, release)
     }
 
     fun cancelAppUpdateDownload() {
@@ -6887,17 +6897,36 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun retryAppUpdateDownload(failed: UpdateDownloadState.Failed) {
-        if (!AppUpdateInstaller.openDownloadUrlInBrowser(app, failed.apkUrl)) {
-            startAppUpdateDownload()
-        }
+        AppUpdateDownloadService.retryDownload(app, failed)
     }
 
     fun installDownloadedAppUpdate() {
-        val url = _activeAppUpdate.value?.apkUrl.orEmpty()
-        if (url.startsWith("https://")) {
-            AppUpdateInstaller.openDownloadUrlInBrowser(app, url)
+        val state = updateDownloadState.value
+        if (state is UpdateDownloadState.ReadyToInstall) {
+            when (AppUpdateInstaller.launchInstall(app, state.apkPath)) {
+                InstallLaunchResult.Launched -> {
+                    showMessage("Opening Android package installer…")
+                }
+                InstallLaunchResult.NeedsInstallPermission -> {
+                    showMessage("Allow Smilesleep to install updates, then tap Install again.")
+                    AppUpdateInstaller.openUnknownAppsSettings(app)
+                }
+                InstallLaunchResult.InvalidFile -> {
+                    viewModelScope.launch {
+                        repo.preferencesStore.clearDownloadedUpdate()
+                    }
+                    AppUpdateDownloadService.resetToIdle()
+                    startAppUpdateDownload()
+                }
+                InstallLaunchResult.Failed -> {
+                    val fallbackUrl = _activeAppUpdate.value?.apkUrl.orEmpty()
+                    if (!AppUpdateInstaller.openDownloadUrlInBrowser(app, fallbackUrl)) {
+                        showMessage("Could not start installer. Please retry.")
+                    }
+                }
+            }
         } else {
-            showMessage("Open the Releases page to download the latest update.")
+            startAppUpdateDownload()
         }
     }
 

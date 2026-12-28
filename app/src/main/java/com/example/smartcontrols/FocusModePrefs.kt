@@ -1,6 +1,7 @@
 package com.example.smartcontrols
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -70,6 +71,8 @@ object FocusModePrefs {
     private const val KEY_BLOCK_NOTIFS = "focus_block_notifs"
     private const val KEY_SHOW_WARNING = "focus_show_warning"
     private const val KEY_TITLE = "focus_title"
+    private const val KEY_DND_APPLIED_BY_US = "focus_dnd_applied_by_us"
+    private const val KEY_PREV_DND_FILTER = "focus_prev_dnd_filter"
 
     private const val REQUEST_CODE_END_ALARM = 9411
 
@@ -103,6 +106,7 @@ object FocusModePrefs {
         )
         // Auto-expire finished sessions on load
         val normalized = if (raw.active && !raw.loopUntilTurnedOff && raw.endEpochMs > 0L && System.currentTimeMillis() >= raw.endEpochMs) {
+            restoreDndIfNeeded(context)
             raw.copy(active = false, endEpochMs = 0L).also { persist(context, it) }
         } else {
             raw
@@ -119,6 +123,10 @@ object FocusModePrefs {
         val next = transform(get(context))
         persist(context, next)
         _config.value = next
+        if (next.isEffectivelyActive()) {
+            applyDndForFocus(context, next)
+        }
+        SmartControlsService.syncFromPrefs(context)
         return next
     }
 
@@ -143,6 +151,8 @@ object FocusModePrefs {
         _config.value = activeCfg
         FocusNotificationHelper.showActiveNotification(context, activeCfg)
         scheduleEndAlarm(context, endMs)
+        applyDndForFocus(context, activeCfg)
+        SmartControlsService.syncFromPrefs(context)
         return activeCfg
     }
 
@@ -152,7 +162,52 @@ object FocusModePrefs {
         _config.value = next
         cancelEndAlarm(context)
         FocusNotificationHelper.cancelNotification(context)
+        restoreDndIfNeeded(context)
+        SmartControlsService.syncFromPrefs(context)
         return next
+    }
+
+    private fun applyDndForFocus(context: Context, cfg: FocusModeConfig) {
+        if (!cfg.blockNotifications) {
+            restoreDndIfNeeded(context)
+            return
+        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (!SmartControlsPermissions.hasDndPolicyAccess(context)) return
+        val p = prefs(context)
+        runCatching {
+            if (!p.getBoolean(KEY_DND_APPLIED_BY_US, false)) {
+                p.edit()
+                    .putBoolean(KEY_DND_APPLIED_BY_US, true)
+                    .putInt(KEY_PREV_DND_FILTER, nm.currentInterruptionFilter)
+                    .apply()
+            }
+            var categories = NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
+            if (cfg.allowSimCalls) {
+                categories = categories or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS
+            }
+            if (cfg.allowSimSms) {
+                categories = categories or NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES
+            }
+            val callSenders = if (cfg.allowSimCalls) NotificationManager.Policy.PRIORITY_SENDERS_ANY else NotificationManager.Policy.PRIORITY_SENDERS_STARRED
+            val msgSenders = if (cfg.allowSimSms) NotificationManager.Policy.PRIORITY_SENDERS_ANY else NotificationManager.Policy.PRIORITY_SENDERS_STARRED
+            nm.notificationPolicy = NotificationManager.Policy(categories, callSenders, msgSenders)
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        }
+    }
+
+    private fun restoreDndIfNeeded(context: Context) {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_DND_APPLIED_BY_US, false)) return
+        val prevFilter = p.getInt(KEY_PREV_DND_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+        p.edit().putBoolean(KEY_DND_APPLIED_BY_US, false).apply()
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (!SmartControlsPermissions.hasDndPolicyAccess(context)) return
+        runCatching {
+            nm.setInterruptionFilter(prevFilter)
+        }
     }
 
     fun computeNextWindowEndMs(endHour: Int, endMinute: Int, nowMs: Long = System.currentTimeMillis()): Long {

@@ -210,6 +210,7 @@ object AppLockPrefs {
             .putStringSet(KEY_LOCKED_PACKAGES, HashSet(next.lockedPackages))
             .apply()
         _config.value = next
+        SmartControlsService.syncFromPrefs(context)
         return next
     }
 

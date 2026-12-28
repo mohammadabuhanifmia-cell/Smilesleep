@@ -162,18 +162,16 @@ fun FocusModeSheet(
     val accentOnDark = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
 
     val config by FocusModePrefs.config.collectAsStateWithLifecycle()
-    val notifListenerConnected by FocusNotificationListenerService.connected.collectAsStateWithLifecycle()
-    val accessibilityRunning by SmartScreenOffAccessibilityService.serviceRunning.collectAsStateWithLifecycle()
 
-    var notifAccessGranted by remember {
-        mutableStateOf(FocusNotificationListenerService.isEnabledInSystemSettings(context))
+    var usageAccessGranted by remember {
+        mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context))
     }
-    var accessibilityGranted by remember {
-        mutableStateOf(SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context))
+    var overlayAccessGranted by remember {
+        mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context))
     }
-
-    var showNotifDisclosure by remember { mutableStateOf(false) }
-    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
+    var dndAccessGranted by remember {
+        mutableStateOf(SmartControlsPermissions.hasDndPolicyAccess(context))
+    }
 
     var draftTitle by remember(config.sessionTitle) { mutableStateOf(config.sessionTitle) }
     var appSearchQuery by remember { mutableStateOf("") }
@@ -197,9 +195,11 @@ fun FocusModeSheet(
         FocusModePrefs.load(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                notifAccessGranted = FocusNotificationListenerService.isEnabledInSystemSettings(context)
-                accessibilityGranted = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                usageAccessGranted = SmartControlsPermissions.hasUsageStatsAccess(context)
+                overlayAccessGranted = SmartControlsPermissions.hasOverlayPermission(context)
+                dndAccessGranted = SmartControlsPermissions.hasDndPolicyAccess(context)
                 FocusModePrefs.load(context)
+                SmartControlsService.syncFromPrefs(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -313,8 +313,7 @@ fun FocusModeSheet(
         }
     }
 
-    val hasNotifPerm = notifAccessGranted || notifListenerConnected
-    val hasAccPerm = accessibilityGranted || accessibilityRunning
+    // Permissions readiness state tracked via usageAccessGranted, overlayAccessGranted, dndAccessGranted
 
     Surface(
         color = sheetBg,
@@ -526,33 +525,59 @@ fun FocusModeSheet(
                     }
                 }
 
-                // System Do Not Disturb Shortcut (Play-compliant)
+                // Permissions for real Focus Mode enforcement (Play-Protect-safe)
                 item(key = "permissions_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Silence Distractions",
+                            text = "Focus Protection Permissions",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = inkPrimary,
                         )
                         PermissionStatusRow(
-                            icon = Icons.Rounded.NotificationsOff,
-                            title = "Android Do Not Disturb",
-                            subtitle = "Silence app notifications during focus while keeping SIM calls & alarms allowed.",
-                            granted = false,
-                            actionLabel = "Open DND",
+                            icon = Icons.Rounded.Apps,
+                            title = "1. App Usage Access",
+                            subtitle = "Detects when a paused app opens so Focus Mode can block it.",
+                            granted = usageAccessGranted,
+                            actionLabel = "Allow",
                             onAction = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                }.onFailure {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_SOUND_SETTINGS)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
+                                if (!SmartControlsPermissions.openUsageAccessSettings(context)) {
+                                    Toast.makeText(context, "Could not open Usage Access settings.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            inkPrimary = inkPrimary,
+                            inkSecondary = inkSecondary,
+                            subtleBg = surfaceSubtle,
+                            accentDark = accentDark,
+                            accentOnDark = accentOnDark,
+                            testTag = "focus_perm_usage_button",
+                        )
+                        PermissionStatusRow(
+                            icon = Icons.Rounded.WarningAmber,
+                            title = "2. Display Over Other Apps",
+                            subtitle = "Brings up the Focus blocker immediately when opening paused apps.",
+                            granted = overlayAccessGranted,
+                            actionLabel = "Allow",
+                            onAction = {
+                                if (!SmartControlsPermissions.openOverlaySettings(context)) {
+                                    Toast.makeText(context, "Could not open Overlay settings.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            inkPrimary = inkPrimary,
+                            inkSecondary = inkSecondary,
+                            subtleBg = surfaceSubtle,
+                            accentDark = accentDark,
+                            accentOnDark = accentOnDark,
+                            testTag = "focus_perm_overlay_button",
+                        )
+                        PermissionStatusRow(
+                            icon = Icons.Rounded.NotificationsOff,
+                            title = "3. Do Not Disturb Access",
+                            subtitle = "Automatically silences non-SIM notifications during focus while keeping SIM calls & SMS.",
+                            granted = dndAccessGranted,
+                            actionLabel = "Allow",
+                            onAction = {
+                                if (!SmartControlsPermissions.openDndPolicySettings(context)) {
+                                    Toast.makeText(context, "Could not open Do Not Disturb settings.", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             inkPrimary = inkPrimary,

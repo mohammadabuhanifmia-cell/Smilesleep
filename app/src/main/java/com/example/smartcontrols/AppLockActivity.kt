@@ -163,7 +163,7 @@ class AppLockActivity : ComponentActivity() {
                 },
                 onUnlocked = {
                     if (!isTestMode && targetPackage.isNotBlank()) {
-                        SmartScreenOffAccessibilityService.markAppUnlocked(targetPackage)
+                        SmartControlsService.markAppUnlocked(targetPackage)
                     } else if (isTestMode) {
                         Toast.makeText(this, "Unlocked successfully!", Toast.LENGTH_SHORT).show()
                     }

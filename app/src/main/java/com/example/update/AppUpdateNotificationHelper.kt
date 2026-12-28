@@ -158,7 +158,22 @@ object AppUpdateNotificationHelper {
         isReminder: Boolean = false,
     ) {
         ensureChannels(context)
-        val installPending = openAppUpdatePendingIntent(context, if (isReminder) 9421 else 9420)
+        val contentPending = openAppUpdatePendingIntent(context, if (isReminder) 9421 else 9420)
+        val directInstallIntent = if (AppUpdateInstaller.canRequestPackageInstalls(context)) {
+            AppUpdateInstaller.buildInstallIntent(context, File(apkPath))
+        } else {
+            null
+        }
+        val installPending = if (directInstallIntent != null) {
+            PendingIntent.getActivity(
+                context,
+                if (isReminder) 9423 else 9422,
+                directInstallIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            contentPending
+        }
 
         val title = if (isReminder) {
             "Finish installing Smilesleep $versionLabel"
@@ -178,7 +193,7 @@ object AppUpdateNotificationHelper {
             .setContentText(body)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(installPending)
+            .setContentIntent(contentPending)
             .addAction(0, "Install", installPending)
             .build()
 

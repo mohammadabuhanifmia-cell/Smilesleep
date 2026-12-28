@@ -1,0 +1,743 @@
+package com.example.smartcontrols
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.admin.DevicePolicyManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+import kotlin.math.sqrt
+
+/**
+ * Unified, Play-Protect-safe foreground service powering:
+ * 1) App Lock foreground app detection via UsageStatsManager + overlay-backed Activity launch
+ * 2) Focus Mode blocked-app guard & automatic expiration sync
+ * 3) Double-Tap Quick Screen Off zone (TYPE_APPLICATION_OVERLAY + DevicePolicyManager.lockNow)
+ * 4) Double-Tap / Knock to Turn Screen On via accelerometer while screen is off
+ */
+class SmartControlsService : Service(), SensorEventListener {
+
+    private var windowManager: WindowManager? = null
+    private var overlayView: View? = null
+    private var lastTapElapsedMs: Long = 0L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var monitorLoopScheduled = false
+    private var lastEventQueryMs: Long = 0L
+    private var lastObservedForegroundPkg: String = ""
+    private var activeForegroundPackage: String = ""
+
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var screenReceiverRegistered = false
+    private var sensorRegistered = false
+    private var lastKnockElapsedMs: Long = 0L
+    private var lastWakeElapsedMs: Long = 0L
+    private var lastAccelMagnitude: Float = -1f
+
+    @Volatile
+    private var unlockedPackage: String = ""
+    private var lastAppLockLaunchElapsedMs: Long = 0L
+    private var lastAppLockTargetPkg: String = ""
+    private var lastBlockLaunchElapsedMs: Long = 0L
+    private var lastBlockedPackage: String = ""
+
+    private val reusableEvent = UsageEvents.Event()
+
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            monitorLoopScheduled = false
+            pollForegroundAppAndCheckGuards()
+            if (shouldPollForegroundApps()) {
+                monitorLoopScheduled = true
+                mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    unlockedPackage = ""
+                    stopMonitorLoop()
+                    updateWakeSensorRegistration()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    unregisterWakeSensor()
+                    startMonitorLoopIfNeeded()
+                }
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        _serviceRunning.value = true
+        windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
+        sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        SmartScreenOffPrefs.load(this)
+        FocusModePrefs.load(this)
+        AppLockPrefs.load(this)
+        lastEventQueryMs = System.currentTimeMillis() - 4_000L
+        registerScreenStateReceiver()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        SmartScreenOffPrefs.load(this)
+        FocusModePrefs.load(this)
+        AppLockPrefs.load(this)
+
+        if (!isAnySmartControlActive(this)) {
+            stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        startForegroundCompat(buildServiceNotification())
+        applyCurrentConfigs()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopMonitorLoop()
+        unregisterWakeSensor()
+        unregisterScreenStateReceiver()
+        removeOverlay()
+        if (instance === this) {
+            instance = null
+        }
+        _serviceRunning.value = false
+        super.onDestroy()
+    }
+
+    fun applyCurrentConfigs() {
+        if (!isAnySmartControlActive(this)) {
+            stopForegroundCompat()
+            stopSelf()
+            return
+        }
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching { nm?.notify(NOTIF_ID_SERVICE, buildServiceNotification()) }
+        updateOverlay()
+        updateWakeSensorRegistration()
+        startMonitorLoopIfNeeded()
+    }
+
+    private fun shouldPollForegroundApps(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        if (pm != null && !pm.isInteractive) return false
+        if (!SmartControlsPermissions.hasUsageStatsAccess(this)) return false
+        val appLockCfg = AppLockPrefs.get(this)
+        val focusCfg = FocusModePrefs.get(this)
+        val tapCfg = SmartScreenOffPrefs.get(this)
+        return appLockCfg.isReadyToLock ||
+            (focusCfg.isEffectivelyActive() && focusCfg.showWarningOverlay) ||
+            (tapCfg.enabled && tapCfg.smartVideoProtection)
+    }
+
+    private fun startMonitorLoopIfNeeded() {
+        if (!monitorLoopScheduled && shouldPollForegroundApps()) {
+            monitorLoopScheduled = true
+            mainHandler.post(pollRunnable)
+        }
+    }
+
+    private fun stopMonitorLoop() {
+        monitorLoopScheduled = false
+        mainHandler.removeCallbacks(pollRunnable)
+    }
+
+    private fun pollForegroundAppAndCheckGuards() {
+        val usm = getSystemService(USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+        val now = System.currentTimeMillis()
+        val windowStart = if (lastObservedForegroundPkg.isBlank()) {
+            now - 60_000L
+        } else {
+            (lastEventQueryMs - 600L).coerceAtLeast(now - 10_000L)
+        }
+
+        val events = runCatching { usm.queryEvents(windowStart, now) }.getOrNull() ?: return
+        var latestResumedPkg = ""
+        while (events.hasNextEvent()) {
+            events.getNextEvent(reusableEvent)
+            val isResumed = reusableEvent.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    @Suppress("DEPRECATION")
+                    reusableEvent.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND)
+            if (isResumed) {
+                val pkg = reusableEvent.packageName.orEmpty()
+                if (pkg.isNotBlank() && pkg != "android" && pkg != "com.android.systemui") {
+                    latestResumedPkg = pkg
+                }
+            }
+        }
+        lastEventQueryMs = now
+
+        if (latestResumedPkg.isNotBlank()) {
+            lastObservedForegroundPkg = latestResumedPkg
+        }
+
+        val rawPkg = lastObservedForegroundPkg
+        if (rawPkg.isBlank()) return
+        activeForegroundPackage = rawPkg.lowercase(Locale.US)
+
+        if (rawPkg == packageName) return
+
+        // Reset unlocked session if user switched to another app or the launcher
+        if (unlockedPackage.isNotEmpty() && rawPkg != unlockedPackage) {
+            if (isLauncherPackage(rawPkg) || rawPkg != unlockedPackage) {
+                unlockedPackage = ""
+            }
+        }
+
+        // 1) App Lock enforcement (supports Phone Settings com.android.settings too)
+        val lockCfg = AppLockPrefs.get(this)
+        if (lockCfg.isReadyToLock && rawPkg in lockCfg.lockedPackages && rawPkg != unlockedPackage) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val isSameRecentLock = rawPkg == lastAppLockTargetPkg &&
+                (nowElapsed - lastAppLockLaunchElapsedMs) < 450L
+            if (!isSameRecentLock) {
+                lastAppLockTargetPkg = rawPkg
+                lastAppLockLaunchElapsedMs = nowElapsed
+                val lockIntent = Intent(this, AppLockActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    putExtra(AppLockActivity.EXTRA_TARGET_PACKAGE, rawPkg)
+                }
+                runCatching { startActivity(lockIntent) }
+                return
+            }
+        }
+
+        // 2) Focus Mode enforcement
+        val focusCfg = FocusModePrefs.get(this)
+        if (focusCfg.showWarningOverlay && focusCfg.shouldBlockPackage(this, rawPkg)) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val isSameRecent = rawPkg == lastBlockedPackage &&
+                (nowElapsed - lastBlockLaunchElapsedMs) < 800L
+            if (!isSameRecent) {
+                lastBlockedPackage = rawPkg
+                lastBlockLaunchElapsedMs = nowElapsed
+                val appLabel = runCatching {
+                    val appInfo = packageManager.getApplicationInfo(rawPkg, 0)
+                    packageManager.getApplicationLabel(appInfo).toString()
+                }.getOrDefault(rawPkg)
+                val blockIntent = Intent(this, FocusBlockActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(FocusBlockActivity.EXTRA_BLOCKED_APP_NAME, appLabel)
+                }
+                runCatching { startActivity(blockIntent) }
+            }
+        }
+    }
+
+    private fun isLauncherPackage(pkg: String): Boolean = runCatching {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+        val resolved = packageManager.resolveActivity(homeIntent, 0)
+        resolved?.activityInfo?.packageName == pkg
+    }.getOrDefault(false)
+
+    private fun registerScreenStateReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(screenStateReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenStateReceiver) }
+        screenReceiverRegistered = false
+    }
+
+    private fun updateWakeSensorRegistration() {
+        val cfg = SmartScreenOffPrefs.get(this)
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        val isInteractive = pm?.isInteractive ?: true
+        if (cfg.doubleTapTurnOnEnabled && !isInteractive && accelerometer != null) {
+            if (!sensorRegistered) {
+                lastKnockElapsedMs = 0L
+                lastAccelMagnitude = -1f
+                sensorRegistered = runCatching {
+                    sensorManager?.registerListener(
+                        this,
+                        accelerometer,
+                        SensorManager.SENSOR_DELAY_FASTEST,
+                    ) == true
+                }.getOrDefault(false)
+            }
+        } else {
+            unregisterWakeSensor()
+        }
+    }
+
+    private fun unregisterWakeSensor() {
+        if (!sensorRegistered) return
+        runCatching { sensorManager?.unregisterListener(this) }
+        sensorRegistered = false
+        lastKnockElapsedMs = 0L
+        lastAccelMagnitude = -1f
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        val cfg = SmartScreenOffPrefs.get(this)
+        if (!cfg.doubleTapTurnOnEnabled) {
+            unregisterWakeSensor()
+            return
+        }
+        val x = event.values.getOrNull(0) ?: return
+        val y = event.values.getOrNull(1) ?: return
+        val z = event.values.getOrNull(2) ?: return
+        val mag = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        if (lastAccelMagnitude < 0f) {
+            lastAccelMagnitude = mag
+            return
+        }
+        val delta = kotlin.math.abs(mag - lastAccelMagnitude)
+        lastAccelMagnitude = mag
+
+        val knockThreshold = when (cfg.wakeSensitivity) {
+            1 -> 2.2f
+            3 -> 5.2f
+            else -> 3.4f
+        }
+        if (delta < knockThreshold) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWakeElapsedMs < 1_200L) return
+
+        val gap = now - lastKnockElapsedMs
+        if (gap in 80L..800L) {
+            lastKnockElapsedMs = 0L
+            lastWakeElapsedMs = now
+            wakeScreen()
+        } else {
+            lastKnockElapsedMs = now
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreen(force: Boolean = false) {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+        if (!force && pm.isInteractive) return
+        runCatching {
+            val wl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "smilesleep:double_tap_wake",
+            )
+            wl.acquire(2_400L)
+        }
+    }
+
+    private fun updateOverlay() {
+        mainHandler.post {
+            val cfg = SmartScreenOffPrefs.get(this)
+            if (!cfg.enabled || !SmartControlsPermissions.hasOverlayPermission(this)) {
+                removeOverlay()
+                return@post
+            }
+            if (windowManager == null) {
+                windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
+            }
+            val wm = windowManager ?: return@post
+            removeOverlay()
+
+            val dm = resources.displayMetrics
+            fun dp(value: Int): Int = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value.toFloat(),
+                dm,
+            ).toInt()
+
+            val sizePx = dp(cfg.zoneSizeDp)
+            val widthPx: Int
+            val heightPx: Int
+            val gravity: Int
+            val xOffset: Int
+            val yOffset: Int
+
+            when (cfg.zonePosition) {
+                TapZonePosition.TOP_STRIP -> {
+                    widthPx = dp((cfg.zoneSizeDp * 2.8f).toInt().coerceIn(110, 240))
+                    heightPx = dp(34.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    xOffset = 0
+                    yOffset = dp(4)
+                }
+                TapZonePosition.RIGHT_EDGE -> {
+                    widthPx = dp(30.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    heightPx = dp((cfg.zoneSizeDp * 2.6f).toInt().coerceIn(110, 240))
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    xOffset = 0
+                    yOffset = 0
+                }
+                TapZonePosition.LEFT_EDGE -> {
+                    widthPx = dp(30.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    heightPx = dp((cfg.zoneSizeDp * 2.6f).toInt().coerceIn(110, 240))
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    xOffset = 0
+                    yOffset = 0
+                }
+                TapZonePosition.BOTTOM_RIGHT -> {
+                    widthPx = sizePx
+                    heightPx = sizePx
+                    gravity = Gravity.BOTTOM or Gravity.END
+                    xOffset = dp(10)
+                    yOffset = dp(84)
+                }
+                TapZonePosition.BOTTOM_LEFT -> {
+                    widthPx = sizePx
+                    heightPx = sizePx
+                    gravity = Gravity.BOTTOM or Gravity.START
+                    xOffset = dp(10)
+                    yOffset = dp(84)
+                }
+            }
+
+            val view = View(this).apply {
+                contentDescription = "Double-tap quick screen off zone"
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(16).toFloat()
+                    if (cfg.showZoneOutline) {
+                        setColor(Color.argb(26, 255, 255, 255))
+                        setStroke(dp(1).coerceAtLeast(1), Color.argb(95, 255, 255, 255))
+                    } else {
+                        setColor(Color.TRANSPARENT)
+                    }
+                }
+                setOnTouchListener { v, ev ->
+                    if (ev.action == MotionEvent.ACTION_DOWN) {
+                        val now = SystemClock.elapsedRealtime()
+                        val elapsed = now - lastTapElapsedMs
+                        if (elapsed in 60L..cfg.doubleTapWindowMs.toLong()) {
+                            lastTapElapsedMs = 0L
+                            if (cfg.hapticFeedback) {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            attemptLockScreen(showVideoPausedToast = true)
+                        } else {
+                            lastTapElapsedMs = now
+                        }
+                    }
+                    true
+                }
+            }
+
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                widthPx,
+                heightPx,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                this.gravity = gravity
+                this.x = xOffset
+                this.y = yOffset
+            }
+
+            runCatching {
+                wm.addView(view, params)
+                overlayView = view
+            }
+        }
+    }
+
+    private fun removeOverlay() {
+        val current = overlayView ?: return
+        runCatching { windowManager?.removeView(current) }
+        overlayView = null
+    }
+
+    private fun isVideoPlaybackLikelyActive(): Boolean {
+        val pkg = activeForegroundPackage
+        val knownVideoApp = VIDEO_PACKAGE_KEYWORDS.any { pkg.contains(it) }
+        val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+        val audioPlaying = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        if (knownVideoApp) return true
+        val mediaSocialApp = SOCIAL_MEDIA_KEYWORDS.any { pkg.contains(it) }
+        return mediaSocialApp && audioPlaying
+    }
+
+    fun attemptLockScreen(showVideoPausedToast: Boolean = false, bypassVideoCheck: Boolean = false): Boolean {
+        val cfg = SmartScreenOffPrefs.get(this)
+        if (!bypassVideoCheck && cfg.smartVideoProtection && isVideoPlaybackLikelyActive()) {
+            if (showVideoPausedToast) {
+                mainHandler.post {
+                    Toast.makeText(
+                        this,
+                        "Screen off paused while watching video",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            return false
+        }
+        return if (SmartControlsPermissions.isDeviceAdminActive(this)) {
+            val dpm = getSystemService(DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            runCatching {
+                dpm?.lockNow()
+                true
+            }.getOrDefault(false)
+        } else {
+            mainHandler.post {
+                Toast.makeText(
+                    this,
+                    "Enable Device Admin Screen Lock inside Double-Tap settings.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            false
+        }
+    }
+
+    private fun ensureServiceChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "Smart Controls Protection",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Keeps App Lock, Focus Mode, and Double-Tap Screen controls responsive"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(ch)
+    }
+
+    private fun buildServiceNotification(): Notification {
+        ensureServiceChannel()
+        val parts = buildList {
+            if (AppLockPrefs.get(this@SmartControlsService).isReadyToLock) add("App Lock")
+            if (FocusModePrefs.get(this@SmartControlsService).isEffectivelyActive()) add("Focus Mode")
+            val tapCfg = SmartScreenOffPrefs.get(this@SmartControlsService)
+            if (tapCfg.enabled || tapCfg.doubleTapTurnOnEnabled) add("Double-Tap")
+        }
+        val summary = if (parts.isEmpty()) "Ready" else "${parts.joinToString(" • ")} active"
+        val openPending = PendingIntent.getActivity(
+            this,
+            9502,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setContentTitle("Smilesleep Smart Controls")
+            .setContentText(summary)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPending)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIF_ID_SERVICE,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NOTIF_ID_SERVICE, notification)
+            }
+        }.onFailure {
+            runCatching { startForeground(NOTIF_ID_SERVICE, notification) }
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+    }
+
+    companion object {
+        private const val ACTION_SYNC = "com.example.smartcontrols.ACTION_SYNC"
+        private const val ACTION_STOP = "com.example.smartcontrols.ACTION_STOP"
+        private const val CHANNEL_ID = "smilesleep_smart_controls"
+        private const val NOTIF_ID_SERVICE = 9501
+        private const val POLL_INTERVAL_MS = 280L
+
+        @Volatile
+        private var instance: SmartControlsService? = null
+
+        private val _serviceRunning = MutableStateFlow(false)
+        val serviceRunning: StateFlow<Boolean> = _serviceRunning.asStateFlow()
+
+        private val VIDEO_PACKAGE_KEYWORDS = listOf(
+            "youtube", "netflix", "tiktok", "musically", "trill",
+            "vlc", "mxtech", "twitch", "primevideo", "amazon.avod",
+            "disney", "bilibili", "dailymotion", "vimeo", "hulu",
+            "plex", "kodi", "videoplayer", "gallery", "photos",
+        )
+
+        private val SOCIAL_MEDIA_KEYWORDS = listOf(
+            "instagram", "facebook", "twitter", "reddit",
+            "snapchat", "chrome", "firefox", "edge",
+        )
+
+        fun isAnySmartControlActive(context: Context): Boolean {
+            val appLock = AppLockPrefs.get(context).isReadyToLock
+            val focus = FocusModePrefs.get(context).isEffectivelyActive()
+            val tap = SmartScreenOffPrefs.get(context)
+            return appLock || focus || tap.enabled || tap.doubleTapTurnOnEnabled
+        }
+
+        fun syncFromPrefs(context: Context) {
+            val appCtx = context.applicationContext
+            val active = isAnySmartControlActive(appCtx)
+            if (active) {
+                val running = instance
+                if (running != null) {
+                    running.applyCurrentConfigs()
+                } else {
+                    val intent = Intent(appCtx, SmartControlsService::class.java).setAction(ACTION_SYNC)
+                    runCatching { ContextCompat.startForegroundService(appCtx, intent) }
+                }
+            } else {
+                if (instance != null || _serviceRunning.value) {
+                    runCatching {
+                        appCtx.startService(
+                            Intent(appCtx, SmartControlsService::class.java).setAction(ACTION_STOP),
+                        )
+                    }
+                }
+            }
+        }
+
+        fun refreshOverlayFromPrefs() {
+            instance?.updateOverlay()
+        }
+
+        fun refreshWakeSensorFromPrefs() {
+            instance?.updateWakeSensorRegistration()
+        }
+
+        fun markAppUnlocked(pkg: String) {
+            instance?.unlockedPackage = pkg
+        }
+
+        fun triggerTestLock(context: Context): Boolean {
+            val svc = instance
+            if (svc != null) {
+                return svc.attemptLockScreen(showVideoPausedToast = false, bypassVideoCheck = true)
+            }
+            if (SmartControlsPermissions.isDeviceAdminActive(context)) {
+                val dpm = context.getSystemService(DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                return runCatching {
+                    dpm?.lockNow()
+                    true
+                }.getOrDefault(false)
+            }
+            return false
+        }
+
+        fun triggerTestWakeAfterDelay(context: Context, delayMs: Long = 3_000L): Boolean {
+            val locked = triggerTestLock(context)
+            if (locked) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    val svc = instance
+                    if (svc != null) {
+                        svc.wakeScreen(force = true)
+                    } else {
+                        val pm = context.getSystemService(POWER_SERVICE) as? PowerManager
+                        @Suppress("DEPRECATION")
+                        runCatching {
+                            pm?.newWakeLock(
+                                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                                    PowerManager.ON_AFTER_RELEASE,
+                                "smilesleep:double_tap_wake_test",
+                            )?.acquire(2_400L)
+                        }
+                    }
+                }, delayMs.coerceIn(1_000L, 10_000L))
+            }
+            return locked
+        }
+    }
+}

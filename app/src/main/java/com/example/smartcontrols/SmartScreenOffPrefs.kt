@@ -87,6 +87,7 @@ object SmartScreenOffPrefs {
             .putBoolean(KEY_HAPTIC, next.hapticFeedback)
             .apply()
         _config.value = next
-        SmartScreenOffAccessibilityService.refreshOverlayFromPrefs()
+        SmartControlsService.syncFromPrefs(context)
+        SmartControlsService.refreshOverlayFromPrefs()
     }
 }

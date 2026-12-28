@@ -135,6 +135,7 @@ data class UserPreferences(
     val ambientAtmosphereMusicEnabled: Boolean = false,
     val arenaWisdomPromoDismissed: Boolean = false,
     val dismissedAdIds: Set<String> = emptySet(),
+    val acknowledgedLoungeCountryCode: String = "",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -282,6 +283,7 @@ class PreferencesStore(private val context: Context) {
         val AMBIENT_ATMOSPHERE_MUSIC_ENABLED = booleanPreferencesKey("ambient_atmosphere_music_enabled")
         val ARENA_WISDOM_PROMO_DISMISSED = booleanPreferencesKey("arena_wisdom_promo_dismissed")
         val DISMISSED_AD_IDS = stringPreferencesKey("dismissed_ad_ids")
+        fun acknowledgedLoungeCountryKey(scope: String) = stringPreferencesKey("arena_ack_lounge_cc_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -551,6 +553,10 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: emptySet(),
+            acknowledgedLoungeCountryCode = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.acknowledgedLoungeCountryKey(scope)] ?: ""
+            },
         )
     }
 
@@ -1283,6 +1289,14 @@ class PreferencesStore(private val context: Context) {
                 ?: mutableSetOf()
             current.add(clean)
             prefs[Keys.DISMISSED_AD_IDS] = current.toList().takeLast(100).joinToString(",")
+        }
+    }
+
+    suspend fun setAcknowledgedLoungeCountryCode(countryCode: String) {
+        val normalized = normalizeLoungeCountryCode(countryCode).uppercase()
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.acknowledgedLoungeCountryKey(scope)] = normalized
         }
     }
 }

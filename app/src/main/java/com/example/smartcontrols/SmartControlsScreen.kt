@@ -123,20 +123,24 @@ fun SmartControlsScreen(
     val doubleTapConfig by SmartScreenOffPrefs.config.collectAsStateWithLifecycle()
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
-    val serviceRunning by SmartScreenOffAccessibilityService.serviceRunning.collectAsStateWithLifecycle()
-    var systemEnabled by remember {
-        mutableStateOf(SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context))
-    }
+    val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
+    var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
+    var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
+    var hasDeviceAdmin by remember { mutableStateOf(SmartControlsPermissions.isDeviceAdminActive(context)) }
 
     DisposableEffect(context, lifecycleOwner) {
         SmartScreenOffPrefs.load(context)
         FocusModePrefs.load(context)
         AppLockPrefs.load(context)
+        SmartControlsService.syncFromPrefs(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                hasDeviceAdmin = SmartControlsPermissions.isDeviceAdminActive(context)
                 FocusModePrefs.load(context)
                 AppLockPrefs.load(context)
+                SmartControlsService.syncFromPrefs(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -570,14 +574,21 @@ fun SmartControlsScreen(
                 } else {
                     items(filteredControls, key = { it.id }) { item ->
                         val statusBadge: Pair<String, Boolean>? = when (item.id) {
-                            "double_tap_screen_off" -> if (doubleTapConfig.enabled || doubleTapConfig.doubleTapTurnOnEnabled) {
-                                "Active" to true
+                            "double_tap_screen_off" -> when {
+                                (doubleTapConfig.enabled && hasOverlayAccess && hasDeviceAdmin) ||
+                                    doubleTapConfig.doubleTapTurnOnEnabled -> "Active" to true
+                                doubleTapConfig.enabled -> "Setup" to false
+                                else -> "Off" to false
+                            }
+                            "focus_mode" -> if (focusConfig.isEffectivelyActive()) {
+                                if (hasUsageAccess || !focusConfig.showWarningOverlay) "Active" to true else "Setup" to false
                             } else {
                                 "Off" to false
                             }
-                            "focus_mode" -> if (focusConfig.isEffectivelyActive()) "Active" to true else "Off" to false
                             "app_lock" -> when {
-                                appLockConfig.isReadyToLock -> "Active" to true
+                                appLockConfig.isReadyToLock && hasUsageAccess && hasOverlayAccess ->
+                                    if (serviceRunning) "Active" to true else "Ready" to true
+                                appLockConfig.isReadyToLock -> "Setup" to false
                                 appLockConfig.hasSecret -> "Off" to false
                                 else -> "Setup" to false
                             }
@@ -699,7 +710,9 @@ fun SmartControlsScreen(
         DoubleTapScreenOffSheet(
             onDismiss = {
                 showDoubleTapSheet = false
-                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                hasDeviceAdmin = SmartControlsPermissions.isDeviceAdminActive(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
             },
         )
     }
@@ -709,7 +722,8 @@ fun SmartControlsScreen(
             onDismiss = {
                 showFocusModeSheet = false
                 FocusModePrefs.load(context)
-                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
             },
         )
     }
@@ -719,7 +733,8 @@ fun SmartControlsScreen(
             onDismiss = {
                 showAppLockSheet = false
                 AppLockPrefs.load(context)
-                systemEnabled = SmartScreenOffAccessibilityService.isEnabledInSystemSettings(context)
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
             },
         )
     }

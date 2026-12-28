@@ -186,6 +186,8 @@ fun ChatArenaScreen(
     activeLoungeTitle: String = "Global Lounge",
     wisdomPromoDismissed: Boolean = false,
     onDismissWisdomPromo: () -> Unit = {},
+    acknowledgedLoungeCountryCode: String = "",
+    onAcknowledgeLoungeRules: (String) -> Unit = {},
     onSwitchLoungeCountry: (String) -> Unit = {},
     onJoinEvent: (ArenaEventBanner) -> Unit = {},
     onSaveStatus: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit = { _, _, _, _ -> },
@@ -298,11 +300,8 @@ fun ChatArenaScreen(
     var isChatPeerLoading by remember { mutableStateOf(false) }
     var dmToDeleteConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var eventRoomToDeleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var acknowledgedRulesChatId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(activeChatId) {
-        if (activeChatId == null || !isRegionalLoungeChatId(activeChatId)) {
-            acknowledgedRulesChatId = null
-        }
+    var localAckCountryCode by remember(acknowledgedLoungeCountryCode) {
+        mutableStateOf(acknowledgedLoungeCountryCode.trim().uppercase())
     }
 
     // Fetch live peer profile whenever entering a 1-on-1 DM room (never flash stale or wrong cached name!)
@@ -444,7 +443,7 @@ fun ChatArenaScreen(
                 subTab = 1
             },
         )
-        if (isRegionalLoungeChatId(activeChatId) && acknowledgedRulesChatId != activeChatId) {
+        if (isRegionalLoungeChatId(activeChatId)) {
             val rulesCountryCode = remember(activeChatId, activeLoungeCountryCode, myProfile.homeServerCode) {
                 if (activeChatId.startsWith("lounge_") && activeChatId.length == 9) {
                     activeChatId.substring(7, 9).uppercase()
@@ -455,10 +454,15 @@ fun ChatArenaScreen(
                         .uppercase()
                 }
             }
-            com.example.ui.components.CountryRulesSheet(
-                countryCode = rulesCountryCode,
-                onContinue = { acknowledgedRulesChatId = activeChatId },
-            )
+            if (!localAckCountryCode.equals(rulesCountryCode, ignoreCase = true)) {
+                com.example.ui.components.CountryRulesSheet(
+                    countryCode = rulesCountryCode,
+                    onContinue = {
+                        localAckCountryCode = rulesCountryCode
+                        onAcknowledgeLoungeRules(rulesCountryCode)
+                    },
+                )
+            }
         }
     } else {
         // Main Uncrowded Chat Arena Hub

@@ -54,16 +54,25 @@ sealed interface ModuleInstallState {
     data class Installed(val cachedBytes: Long = 0L) : ModuleInstallState
 }
 
+data class ModuleStorageEntry(
+    val id: String,
+    val title: String,
+    val category: String,
+    val cachedBytes: Long,
+)
+
 /**
  * Play-Protect-safe On-Demand Feature Pack Manager for Explore Hub & Smart Controls.
  *
- * Downloads and caches remote preview videos/assets ONLY when a user explicitly installs a tool,
- * reports live download progress, posts a completion notification, and deletes cached packs on
- * uninstall to reclaim storage. Never downloads or executes dynamic .dex/.jar/.so code.
+ * Uses one single Explore Hub install pack to download & cache all Explore Hub and Smart Controls
+ * preview videos/assets on demand, reports live progress, posts a completion notification, and
+ * exposes per-module storage cleanup. Never downloads or executes dynamic .dex/.jar/.so code.
  */
 object ExploreModuleManager {
+    const val HUB_MODULE_ID = "explore_hub"
     private const val PREFS_NAME = "smilesleep_explore_modules"
     private const val KEY_INSTALLED_IDS = "installed_module_ids"
+    private const val KEY_HUB_INSTALLED = "explore_hub_pack_installed_v1"
     private const val KEY_MIGRATED_EXISTING = "migrated_existing_v1"
     private const val NOTIF_CHANNEL_ID = "smilesleep_explore_modules_ch"
 
@@ -72,6 +81,9 @@ object ExploreModuleManager {
 
     private val _states = MutableStateFlow<Map<String, ModuleInstallState>>(emptyMap())
     val states: StateFlow<Map<String, ModuleInstallState>> = _states.asStateFlow()
+
+    private val _hubState = MutableStateFlow<ModuleInstallState>(ModuleInstallState.NotInstalled)
+    val hubState: StateFlow<ModuleInstallState> = _hubState.asStateFlow()
 
     @Volatile
     private var loaded = false
@@ -208,13 +220,215 @@ object ExploreModuleManager {
                 ModuleInstallState.NotInstalled
             }
         }
+        if (p.getBoolean(KEY_HUB_INSTALLED, false) || installed.size >= 2) {
+            p.edit().putBoolean(KEY_HUB_INSTALLED, true).apply()
+            if (_hubState.value !is ModuleInstallState.Installing) {
+                _hubState.value = ModuleInstallState.Installed(totalCachedBytes(context))
+            }
+        } else if (_hubState.value !is ModuleInstallState.Installing) {
+            _hubState.value = ModuleInstallState.NotInstalled
+        }
         _states.value = current
         loaded = true
     }
 
+    fun isExploreHubInstalled(context: Context): Boolean {
+        if (!loaded) load(context)
+        return _hubState.value is ModuleInstallState.Installed
+    }
+
     fun isInstalled(context: Context, id: String): Boolean {
         if (!loaded) load(context)
-        return _states.value[id] is ModuleInstallState.Installed
+        return _hubState.value is ModuleInstallState.Installed || _states.value[id] is ModuleInstallState.Installed
+    }
+
+    fun getModuleStorageEntries(context: Context): List<ModuleStorageEntry> {
+        val base = File(context.filesDir, "explore_modules")
+        return ALL_SPECS.map { spec ->
+            ModuleStorageEntry(
+                id = spec.id,
+                title = spec.title,
+                category = spec.category,
+                cachedBytes = folderSizeBytes(File(base, spec.id)),
+            )
+        }
+    }
+
+    fun totalCachedBytes(context: Context): Long =
+        folderSizeBytes(File(context.filesDir, "explore_modules"))
+
+    fun clearModuleCache(context: Context, id: String) {
+        val appCtx = context.applicationContext
+        runCatching {
+            File(appCtx.filesDir, "explore_modules/$id").deleteRecursively()
+        }
+        if (_hubState.value is ModuleInstallState.Installed) {
+            _hubState.value = ModuleInstallState.Installed(totalCachedBytes(appCtx))
+        }
+        load(appCtx)
+    }
+
+    fun clearAllCache(context: Context) {
+        val appCtx = context.applicationContext
+        runCatching {
+            File(appCtx.filesDir, "explore_modules").deleteRecursively()
+        }
+        if (_hubState.value is ModuleInstallState.Installed) {
+            _hubState.value = ModuleInstallState.Installed(0L)
+        }
+        load(appCtx)
+    }
+
+    fun installExploreHub(context: Context, onFinished: ((Boolean) -> Unit)? = null) {
+        val appCtx = context.applicationContext
+        if (!loaded) load(appCtx)
+        if (_hubState.value is ModuleInstallState.Installed) {
+            onFinished?.invoke(true)
+            return
+        }
+        activeJobs[HUB_MODULE_ID]?.cancel()
+        _hubState.value = ModuleInstallState.Installing(percent = 3, statusLabel = "Preparing Explore Hub pack…")
+
+        val job = scope.launch {
+            try {
+                val specsWithAssets = ALL_SPECS.filter { !it.assetUrl.isNullOrBlank() }
+                val totalCount = specsWithAssets.size.coerceAtLeast(1)
+                var totalDownloaded = 0L
+
+                specsWithAssets.forEachIndexed { idx, spec ->
+                    val outDir = moduleDir(appCtx, spec.id)
+                    val fileName = spec.assetFileName.ifBlank { "pack.dat" }
+                    val destFile = File(outDir, fileName)
+                    val tempFile = File(outDir, "$fileName.part")
+                    val basePct = 5 + ((idx.toDouble() / totalCount.toDouble()) * 85.0).toInt()
+                    val sliceSpan = (85.0 / totalCount.toDouble()).toInt().coerceAtLeast(5)
+                    _hubState.value = ModuleInstallState.Installing(
+                        percent = basePct.coerceIn(5, 90),
+                        statusLabel = "Downloading ${spec.title} (${idx + 1}/$totalCount)…",
+                        downloadedBytes = totalDownloaded,
+                    )
+
+                    val ok = runCatching {
+                        val conn = (URL(spec.assetUrl!!).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 9_000
+                            readTimeout = 15_000
+                            instanceFollowRedirects = true
+                            requestMethod = "GET"
+                        }
+                        conn.connect()
+                        val code = conn.responseCode
+                        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                        val fileTotal = conn.contentLengthLong.coerceAtLeast(0L)
+                        var fileDownloaded = 0L
+                        conn.inputStream.use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                val buf = ByteArray(16 * 1024)
+                                var lastEmit = 0L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    output.write(buf, 0, n)
+                                    fileDownloaded += n
+                                    totalDownloaded += n
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastEmit >= 140L) {
+                                        lastEmit = now
+                                        val frac = if (fileTotal > 0L) (fileDownloaded.toDouble() / fileTotal.toDouble()).coerceIn(0.0, 1.0) else 0.5
+                                        val pct = (basePct + (frac * sliceSpan)).toInt().coerceIn(5, 92)
+                                        _hubState.value = ModuleInstallState.Installing(
+                                            percent = pct,
+                                            statusLabel = "Downloading ${spec.title} (${idx + 1}/$totalCount)…",
+                                            downloadedBytes = totalDownloaded,
+                                        )
+                                    }
+                                }
+                                output.flush()
+                            }
+                        }
+                        conn.disconnect()
+                        if (destFile.exists()) destFile.delete()
+                        tempFile.renameTo(destFile)
+                        true
+                    }.getOrElse { err ->
+                        runCatching { tempFile.delete() }
+                        if (err is CancellationException) throw err
+                        false
+                    }
+
+                    if (!ok) {
+                        delay(120L)
+                    }
+                    File(outDir, "module_meta.txt").writeText(
+                        "id=${spec.id}\ntitle=${spec.title}\ninstalledAt=${System.currentTimeMillis()}\n",
+                    )
+                }
+
+                _hubState.value = ModuleInstallState.Installing(
+                    percent = 95,
+                    statusLabel = "Finalizing Explore Hub…",
+                    downloadedBytes = totalDownloaded,
+                )
+                delay(180L)
+
+                val allIds = ALL_SPECS.map { it.id }.toSet()
+                prefs(appCtx).edit()
+                    .putBoolean(KEY_HUB_INSTALLED, true)
+                    .putStringSet(KEY_INSTALLED_IDS, allIds)
+                    .apply()
+
+                val bytes = totalCachedBytes(appCtx)
+                _hubState.value = ModuleInstallState.Installed(bytes)
+                load(appCtx)
+                showHubInstalledNotification(appCtx)
+                onFinished?.invoke(true)
+            } catch (_: CancellationException) {
+                _hubState.value = ModuleInstallState.NotInstalled
+                onFinished?.invoke(false)
+            } catch (_: Throwable) {
+                _hubState.value = ModuleInstallState.NotInstalled
+                onFinished?.invoke(false)
+            } finally {
+                activeJobs.remove(HUB_MODULE_ID)
+            }
+        }
+        activeJobs[HUB_MODULE_ID] = job
+    }
+
+    fun cancelExploreHubInstall() {
+        activeJobs[HUB_MODULE_ID]?.cancel()
+        activeJobs.remove(HUB_MODULE_ID)
+        _hubState.value = ModuleInstallState.NotInstalled
+    }
+
+    private fun showHubInstalledNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) {
+            val ch = NotificationChannel(
+                NOTIF_CHANNEL_ID,
+                "Explore Hub Downloads",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Notifies you when the Explore Hub pack finishes installing"
+            }
+            nm.createNotificationChannel(ch)
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            9699,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(context, NOTIF_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setContentTitle("Explore Hub is ready")
+            .setContentText("All tools, Smart Controls, AI & WisdomHub are ready to use.")
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching { nm.notify(9699, notif) }
     }
 
     fun startInstall(context: Context, id: String, onFinished: ((Boolean) -> Unit)? = null) {

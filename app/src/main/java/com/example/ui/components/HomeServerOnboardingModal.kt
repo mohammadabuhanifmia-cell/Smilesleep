@@ -194,6 +194,7 @@ fun HomeServerOnboardingModal(
         !currentHomeCode.equals(selectedCode, ignoreCase = true)
     val needsAdsForSwitch = isSwitchingDifferent && !isProActive && localAdsWatched < 3
     val proWeeklyLimitReached = isSwitchingDifferent && isProActive && weeklySwitchesUsed >= 5
+    val proNeedsAds = proWeeklyLimitReached && localAdsWatched < 3
 
     // Gentle pulse animation for default local selected country flag badge
     val pulseTransition = rememberInfiniteTransition(label = "local_country_pulse")
@@ -735,32 +736,35 @@ fun HomeServerOnboardingModal(
                                 }
 
                                 if (!isMandatory && isSwitchingDifferent) {
-                                    if (isProActive) {
+                                    if (isProActive && !proWeeklyLimitReached) {
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (proWeeklyLimitReached) smile.coralSoft else smile.successSoft,
+                                            color = smile.successSoft,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Text(
                                                 text = "Pro switches used this week: $weeklySwitchesUsed / 5",
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (proWeeklyLimitReached) smile.coralIcon else smile.successIcon,
+                                                color = smile.successIcon,
                                                 textAlign = TextAlign.Center,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                             )
                                         }
                                     } else {
-                                        // Free user: must watch 3 ads OR upgrade to Pro
+                                        // Free users AND Pro users who used all 5 weekly switches: watch 3 ads to switch
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = if (localAdsWatched >= 3) smile.successSoft else smile.amberSoft,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Text(
-                                                text = if (localAdsWatched >= 3) {
-                                                    "Unlocked! (3/3 ads watched) — Tap below to switch."
-                                                } else {
-                                                    "Watch 3 ads ($localAdsWatched/3 watched) or become Pro to switch servers."
+                                                text = when {
+                                                    localAdsWatched >= 3 ->
+                                                        "Unlocked! (3/3 ads watched) — Tap below to switch."
+                                                    proWeeklyLimitReached ->
+                                                        "All 5 weekly Pro switches used • Watch 3 ads ($localAdsWatched/3) to switch now."
+                                                    else ->
+                                                        "Watch 3 ads ($localAdsWatched/3 watched) or become Pro to switch servers."
                                                 },
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = if (localAdsWatched >= 3) smile.successIcon else smile.amberIcon,
@@ -768,7 +772,7 @@ fun HomeServerOnboardingModal(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                             )
                                         }
-                                        if (needsAdsForSwitch) {
+                                        if (localAdsWatched < 3) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -861,7 +865,7 @@ fun HomeServerOnboardingModal(
                                             }
                                         }
                                     },
-                                    enabled = !needsAdsForSwitch && !proWeeklyLimitReached && !isLoadingAd,
+                                    enabled = !needsAdsForSwitch && !proNeedsAds && !isLoadingAd,
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier
                                         .fillMaxWidth()

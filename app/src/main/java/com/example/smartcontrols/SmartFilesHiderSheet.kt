@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -104,6 +105,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.claw.PinShortcutResult
+import com.example.claw.SMART_CONTROLS_ICON_URL
+import com.example.claw.SmileClawShortcutHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -411,6 +415,29 @@ fun SmartFilesHiderSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val res = SmileClawShortcutHelper.pinAppPageShortcut(
+                                    context = context,
+                                    shortcutId = "shortcut_vault",
+                                    shortLabel = "Files Hider",
+                                    longLabel = "Smart Files Hider Vault",
+                                    pageKey = "vault",
+                                    iconUrl = SMART_CONTROLS_ICON_URL,
+                                )
+                                val msg = when (res) {
+                                    PinShortcutResult.Requested -> "Shortcut request sent to Home Screen."
+                                    PinShortcutResult.NotSupportedByLauncher -> "Home Screen shortcuts aren't supported on this launcher."
+                                    is PinShortcutResult.Failed -> res.message
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("vault_add_shortcut_button"),
+                    ) {
+                        Icon(Icons.Outlined.AddToHomeScreen, contentDescription = "Add Smart Files Hider to Home Screen", tint = inkPrimary)
+                    }
                     if (vaultUnlocked) {
                         IconButton(
                             onClick = {
@@ -468,6 +495,7 @@ fun SmartFilesHiderSheet(
                                                 ExploreModuleManager.resolveVideoSource(context, "smart_files_hider", SMART_FILES_HIDER_VIDEO_URL)
                                             },
                                             playPauseTestTag = "vault_video_play_pause",
+                                            fixedAspectRatio = 16f / 10f,
                                             modifier = Modifier
                                                 .width(142.dp)
                                                 .clip(RoundedCornerShape(12.dp))

@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
     private val pendingOpenSmileClaw = mutableStateOf(false)
     private val pendingSmileClawSessionId = mutableStateOf(-1L)
     private val pendingSmileClawSchedule = mutableStateOf(false)
+    private val pendingShortcutPage = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,6 +181,11 @@ class MainActivity : ComponentActivity() {
             intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false) == true
         pendingSmileClawSessionId.value = intent?.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L) ?: -1L
         pendingSmileClawSchedule.value = intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false) == true
+        pendingShortcutPage.value = if (intent?.action == SmileClawShortcutHelper.ACTION_OPEN_APP_PAGE) {
+            intent.getStringExtra(SmileClawShortcutHelper.EXTRA_SHORTCUT_PAGE)
+        } else {
+            null
+        }
         setContent {
             SmilesleepRootApp(
                 pendingNavTarget = pendingNavTarget.value,
@@ -188,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 pendingOpenSmileClaw = pendingOpenSmileClaw.value,
                 pendingSmileClawSessionId = pendingSmileClawSessionId.value,
                 pendingSmileClawSchedule = pendingSmileClawSchedule.value,
+                pendingShortcutPage = pendingShortcutPage.value,
                 onConsumedNavTarget = {
                     pendingNavTarget.value = null
                     pendingArenaChatId.value = null
@@ -195,6 +202,7 @@ class MainActivity : ComponentActivity() {
                     pendingOpenSmileClaw.value = false
                     pendingSmileClawSessionId.value = -1L
                     pendingSmileClawSchedule.value = false
+                    pendingShortcutPage.value = null
                 },
             )
         }
@@ -215,6 +223,9 @@ class MainActivity : ComponentActivity() {
             pendingSmileClawSessionId.value = intent.getLongExtra(SmileClawNotificationHelper.EXTRA_OPEN_SESSION_ID, -1L)
             pendingSmileClawSchedule.value = intent.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SCHEDULE_TAB, false)
         }
+        if (intent.action == SmileClawShortcutHelper.ACTION_OPEN_APP_PAGE) {
+            pendingShortcutPage.value = intent.getStringExtra(SmileClawShortcutHelper.EXTRA_SHORTCUT_PAGE)
+        }
     }
 }
 
@@ -226,6 +237,7 @@ private fun SmilesleepRootApp(
     pendingOpenSmileClaw: Boolean = false,
     pendingSmileClawSessionId: Long = -1L,
     pendingSmileClawSchedule: Boolean = false,
+    pendingShortcutPage: String? = null,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -337,6 +349,7 @@ private fun SmilesleepRootApp(
             pendingOpenSmileClaw = pendingOpenSmileClaw,
             pendingSmileClawSessionId = pendingSmileClawSessionId,
             pendingSmileClawSchedule = pendingSmileClawSchedule,
+            pendingShortcutPage = pendingShortcutPage,
             onConsumedNavTarget = onConsumedNavTarget,
         )
     }
@@ -357,6 +370,7 @@ private fun SmilesleepMainApp(
     pendingOpenSmileClaw: Boolean = false,
     pendingSmileClawSessionId: Long = -1L,
     pendingSmileClawSchedule: Boolean = false,
+    pendingShortcutPage: String? = null,
     onConsumedNavTarget: () -> Unit = {},
 ) {
     val clawVm: SmileClawViewModel = viewModel()
@@ -683,6 +697,20 @@ private fun SmilesleepMainApp(
             }
             showSmileClaw = true
             onConsumedNavTarget()
+        }
+    }
+
+    LaunchedEffect(pendingShortcutPage) {
+        when (pendingShortcutPage) {
+            "explore_hub" -> {
+                showExploreHub = true
+                onConsumedNavTarget()
+            }
+            "smart_controls", "double_tap", "focus_mode", "app_lock", "vault" -> {
+                showExploreHub = true
+                showSmartControls = true
+                onConsumedNavTarget()
+            }
         }
     }
 

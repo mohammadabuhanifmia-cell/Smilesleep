@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -69,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +95,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.claw.PinShortcutResult
+import com.example.claw.SMART_CONTROLS_ICON_URL
+import com.example.claw.SmileClawShortcutHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -289,6 +294,34 @@ fun AppLockSheet(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (config.isReadyToLock && isPermissionReady) Color(0xFF0F7B3F) else inkSecondary,
+                    )
+                }
+                val shortcutScope = rememberCoroutineScope()
+                IconButton(
+                    onClick = {
+                        shortcutScope.launch {
+                            val res = SmileClawShortcutHelper.pinAppPageShortcut(
+                                context = context,
+                                shortcutId = "shortcut_app_lock",
+                                shortLabel = "App Lock",
+                                longLabel = "Smilesleep App Lock",
+                                pageKey = "app_lock",
+                                iconUrl = SMART_CONTROLS_ICON_URL,
+                            )
+                            val msg = when (res) {
+                                PinShortcutResult.Requested -> "Shortcut request sent to Home Screen."
+                                PinShortcutResult.NotSupportedByLauncher -> "Home Screen shortcuts aren't supported on this launcher."
+                                is PinShortcutResult.Failed -> res.message
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("app_lock_add_shortcut_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddToHomeScreen,
+                        contentDescription = "Add App Lock to Home Screen",
+                        tint = inkPrimary,
                     )
                 }
             }

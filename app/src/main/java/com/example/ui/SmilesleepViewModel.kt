@@ -582,13 +582,19 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         .map { prefs -> decodeXpHistoryJson(prefs.xpHistoryJson) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val todaySleepMinutes: StateFlow<Int> = preferences
-        .map { prefs -> prefs.todaySleepMinutes() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val todaySleepMinutes: StateFlow<Int> = combine(
+        preferences,
+        _arenaProfile,
+    ) { prefs, profile ->
+        maxOf(prefs.todaySleepMinutes(), profile?.todaySleepMinutes ?: 0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val avgSleepMinutes: StateFlow<Int> = preferences
-        .map { prefs -> prefs.averageSleepMinutes() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val avgSleepMinutes: StateFlow<Int> = combine(
+        preferences,
+        _arenaProfile,
+    ) { prefs, profile ->
+        maxOf(prefs.averageSleepMinutes(), profile?.avgSleepMinutes ?: 0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val dreamGuardStats: StateFlow<DreamGuardStats> = combine(
         _arenaProfile,
@@ -4393,10 +4399,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             presenceHeartbeatJob = null
             val openChatId = _activeArenaChatId.value
             if (!openChatId.isNullOrBlank() && !isRegionalLoungeChatId(openChatId)) {
-                runCatching { repo.setArenaTypingState(openChatId, false) }
+                kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+                    runCatching { repo.setArenaTypingState(openChatId, false) }
+                }
             }
             if (activeCloudUid != null || Firebase.auth.currentUser != null) {
-                runCatching { repo.setArenaOfflinePresence() }
+                kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+                    runCatching { repo.setArenaOfflinePresence() }
+                }
             }
         }
         detachCloudListeners()
@@ -7461,30 +7471,24 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
+        val proNeedsAds = isPro && recentSwitches.size >= 5
         if (!isInitialSetup && existingCode.isNotBlank() && normalizedExisting != code) {
-            if (isPro) {
-                if (recentSwitches.size >= 5) {
-                    val oldest = recentSwitches.minOrNull() ?: now
-                    val msLeft = (7L * 24L * 60L * 60L * 1000L - (now - oldest)).coerceAtLeast(3_600_000L)
-                    val daysLeft = ((msLeft + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
-                    onDone(false, "Pro limit reached: 5 server switches per week. Next switch unlocks in ${daysLeft}d.")
-                    return
-                }
-            } else {
+            if (!isPro || proNeedsAds) {
                 if (adsWatched < 3) {
                     val remaining = 3 - adsWatched
-                    onDone(false, "Watch $remaining more ad${if (remaining == 1) "" else "s"} ($adsWatched/3) or upgrade to Pro to switch servers.")
+                    val prefix = if (proNeedsAds) "All 5 weekly Pro switches used. " else ""
+                    onDone(false, "${prefix}Watch $remaining more ad${if (remaining == 1) "" else "s"} ($adsWatched/3) to switch servers.")
                     return
                 }
             }
         }
 
-        val updatedSwitches = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && isPro) {
+        val updatedSwitches = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && isPro && !proNeedsAds) {
             (recentSwitches + now).takeLast(20)
         } else {
             recentSwitches
         }
-        val resetAds = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && !isPro) 0 else adsWatched
+        val resetAds = if (!isInitialSetup && existingCode.isNotBlank() && existingCode != code && (!isPro || proNeedsAds)) 0 else adsWatched
 
         viewModelScope.launch {
             repo.preferencesStore.setHomeServerSelection(code, now)

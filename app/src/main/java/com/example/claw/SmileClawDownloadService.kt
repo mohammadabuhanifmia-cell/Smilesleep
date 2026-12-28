@@ -170,7 +170,7 @@ class SmileClawDownloadService : Service() {
     private fun launchDownload(variant: SmileClawModelVariant) {
         downloadJob?.cancel()
         downloadJob = serviceScope.launch {
-            val modelsDir = File(filesDir, MODELS_DIR_NAME).apply { mkdirs() }
+            val modelsDir = resolvePersistentModelsDir(this@SmileClawDownloadService)
             val targetFile = File(modelsDir, variant.fileName)
             val partFile = File(modelsDir, "${variant.fileName}.part")
 
@@ -502,7 +502,7 @@ class SmileClawDownloadService : Service() {
                     "$displayName.gguf"
                 }
 
-                val modelsDir = File(context.filesDir, MODELS_DIR_NAME).apply { mkdirs() }
+                val modelsDir = resolvePersistentModelsDir(context)
                 val destFile = File(modelsDir, normalizedName)
 
                 resolver.openInputStream(uri)?.use { input ->

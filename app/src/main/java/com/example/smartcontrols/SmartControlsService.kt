@@ -55,7 +55,11 @@ class SmartControlsService : Service(), SensorEventListener {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var overlayLayoutParams: WindowManager.LayoutParams? = null
     private var lastTapElapsedMs: Long = 0L
+    private var singleTapPassThroughRunnable: Runnable? = null
+    private var restoreTouchRunnable: Runnable? = null
+    private var passThroughHintShown: Boolean = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var monitorLoopScheduled = false
@@ -607,12 +611,20 @@ class SmartControlsService : Service(), SensorEventListener {
                         val elapsed = now - lastTapElapsedMs
                         if (elapsed in 60L..cfg.doubleTapWindowMs.toLong()) {
                             lastTapElapsedMs = 0L
+                            singleTapPassThroughRunnable?.let { mainHandler.removeCallbacks(it) }
+                            singleTapPassThroughRunnable = null
                             if (cfg.hapticFeedback) {
                                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                             attemptLockScreen(showVideoPausedToast = true)
                         } else {
                             lastTapElapsedMs = now
+                            singleTapPassThroughRunnable?.let { mainHandler.removeCallbacks(it) }
+                            val pendingRunnable = Runnable {
+                                enableTemporaryPassThrough()
+                            }
+                            singleTapPassThroughRunnable = pendingRunnable
+                            mainHandler.postDelayed(pendingRunnable, cfg.doubleTapWindowMs.toLong() + 40L)
                         }
                     } else if (ev.action == MotionEvent.ACTION_UP) {
                         v.performClick()
@@ -648,14 +660,47 @@ class SmartControlsService : Service(), SensorEventListener {
             runCatching {
                 wm.addView(view, params)
                 overlayView = view
+                overlayLayoutParams = params
             }
         }
     }
 
+    private fun enableTemporaryPassThrough() {
+        val wm = windowManager ?: return
+        val view = overlayView ?: return
+        val params = overlayLayoutParams ?: return
+        if ((params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) return
+
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        view.alpha = 0.22f
+        runCatching { wm.updateViewLayout(view, params) }
+
+        if (!passThroughHintShown) {
+            passThroughHintShown = true
+            Toast.makeText(this, "Tap-through active for 2s", Toast.LENGTH_SHORT).show()
+        }
+
+        restoreTouchRunnable?.let { mainHandler.removeCallbacks(it) }
+        val restore = Runnable {
+            val activeView = overlayView ?: return@Runnable
+            val activeParams = overlayLayoutParams ?: return@Runnable
+            activeParams.flags = activeParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            activeView.alpha = 1f
+            runCatching { windowManager?.updateViewLayout(activeView, activeParams) }
+        }
+        restoreTouchRunnable = restore
+        mainHandler.postDelayed(restore, 2_000L)
+    }
+
     private fun removeOverlay() {
+        singleTapPassThroughRunnable?.let { mainHandler.removeCallbacks(it) }
+        singleTapPassThroughRunnable = null
+        restoreTouchRunnable?.let { mainHandler.removeCallbacks(it) }
+        restoreTouchRunnable = null
         val current = overlayView ?: return
         runCatching { windowManager?.removeView(current) }
         overlayView = null
+        overlayLayoutParams = null
     }
 
     private fun isVideoPlaybackLikelyActive(): Boolean {

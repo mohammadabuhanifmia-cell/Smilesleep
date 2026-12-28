@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Apps
@@ -82,6 +83,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import com.example.claw.PinShortcutResult
+import com.example.claw.SMART_CONTROLS_ICON_URL
+import com.example.claw.SmileClawShortcutHelper
+import kotlinx.coroutines.launch
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -366,6 +372,34 @@ fun FocusModeSheet(
                         color = if (isActive) Color(0xFF0F7B3F) else inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val shortcutScope = rememberCoroutineScope()
+                IconButton(
+                    onClick = {
+                        shortcutScope.launch {
+                            val res = SmileClawShortcutHelper.pinAppPageShortcut(
+                                context = context,
+                                shortcutId = "shortcut_focus_mode",
+                                shortLabel = "Focus Mode",
+                                longLabel = "Smilesleep Focus Mode",
+                                pageKey = "focus_mode",
+                                iconUrl = SMART_CONTROLS_ICON_URL,
+                            )
+                            val msg = when (res) {
+                                PinShortcutResult.Requested -> "Shortcut request sent to Home Screen."
+                                PinShortcutResult.NotSupportedByLauncher -> "Home Screen shortcuts aren't supported on this launcher."
+                                is PinShortcutResult.Failed -> res.message
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("focus_mode_add_shortcut_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddToHomeScreen,
+                        contentDescription = "Add Focus Mode to Home Screen",
+                        tint = inkPrimary,
                     )
                 }
                 if (isActive) {

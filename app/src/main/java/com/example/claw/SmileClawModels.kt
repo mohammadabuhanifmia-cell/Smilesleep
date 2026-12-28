@@ -1,6 +1,7 @@
 package com.example.claw
 
 import android.content.Context
+import android.os.Environment
 import androidx.compose.ui.unit.LayoutDirection
 import java.io.File
 import java.util.Locale
@@ -29,8 +30,11 @@ data class SmileClawModelVariant(
 ) {
     fun resolveFile(context: Context): File {
         if (!customFilePath.isNullOrBlank()) return File(customFilePath)
-        val dir = File(context.filesDir, MODELS_DIR_NAME)
-        return File(dir, fileName)
+        val persistent = File(resolvePersistentModelsDir(context), fileName)
+        if (persistent.exists() && persistent.length() > 0L) return persistent
+        val legacy = File(File(context.filesDir, MODELS_DIR_NAME), fileName)
+        if (legacy.exists() && legacy.length() > 0L) return legacy
+        return persistent
     }
 
     fun resolvePartFile(context: Context): File {
@@ -93,6 +97,34 @@ enum class SmileClawProviderMode {
 const val OPENROUTER_MODEL_PREFIX = "openrouter:"
 const val DEFAULT_OPENROUTER_MODEL_ID = "liquid/lfm-3-1.7b:free"
 const val MODELS_DIR_NAME = "models"
+const val PERSISTENT_MODELS_FOLDER_NAME = "SmilesleepModels"
+
+/**
+ * Returns the uninstall-safe public Downloads/SmilesleepModels folder when writable by this install,
+ * falling back cleanly to the app-private filesDir/models directory on Scoped Storage restrictions.
+ */
+fun resolvePersistentModelsDir(context: Context): File {
+    val publicDownloads = runCatching {
+        @Suppress("DEPRECATION")
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    }.getOrNull()
+    if (publicDownloads != null) {
+        val candidate = File(publicDownloads, PERSISTENT_MODELS_FOLDER_NAME)
+        val usable = runCatching {
+            if (!candidate.exists()) candidate.mkdirs()
+            if (candidate.exists() && candidate.canWrite()) {
+                val probe = File(candidate, ".write_probe")
+                probe.writeBytes(byteArrayOf(1))
+                probe.delete()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (usable) return candidate
+    }
+    return File(context.filesDir, MODELS_DIR_NAME).apply { mkdirs() }
+}
 const val EXPLORE_HUB_COVER_IMAGE_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq3d5mmKlVzxfFWgkiHjIBqZXU6clO85yCtuAa"
 const val EXPLORE_HUB_DRAWER_ICON_URL =

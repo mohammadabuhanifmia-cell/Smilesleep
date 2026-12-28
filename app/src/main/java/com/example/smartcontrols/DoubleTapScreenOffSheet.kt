@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
@@ -62,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +80,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.claw.DOUBLE_TAP_PREVIEW_VIDEO_URL
+import com.example.claw.PinShortcutResult
+import com.example.claw.SMART_CONTROLS_ICON_URL
+import com.example.claw.SmileClawShortcutHelper
 import com.example.ui.theme.SmileTheme
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,6 +94,7 @@ fun DoubleTapScreenOffSheet(
     BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val smile = SmileTheme.colors
 
@@ -209,6 +216,33 @@ fun DoubleTapScreenOffSheet(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if ((isOffActive || isTurnOnActive) && serviceRunning) Color(0xFF0F7B3F) else inkSecondary,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            val res = SmileClawShortcutHelper.pinAppPageShortcut(
+                                context = context,
+                                shortcutId = "shortcut_double_tap",
+                                shortLabel = "Double-Tap",
+                                longLabel = "Double-Tap Screen Off",
+                                pageKey = "double_tap",
+                                iconUrl = SMART_CONTROLS_ICON_URL,
+                            )
+                            val msg = when (res) {
+                                PinShortcutResult.Requested -> "Shortcut request sent to Home Screen."
+                                PinShortcutResult.NotSupportedByLauncher -> "Home Screen shortcuts aren't supported on this launcher."
+                                is PinShortcutResult.Failed -> res.message
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("double_tap_add_shortcut_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddToHomeScreen,
+                        contentDescription = "Add Double-Tap Screen Off to Home Screen",
+                        tint = inkPrimary,
                     )
                 }
             }

@@ -36,9 +36,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +87,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -372,36 +391,11 @@ private fun VaultGalleryPage(
                 }
             }
             item.type == VaultItemType.VIDEO && decryptedFile != null -> {
-                val file = decryptedFile!!
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 84.dp)
-                        .pointerInput(item.id) {
-                            detectTapGestures(onTap = { onTapToggleChrome() })
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isActivePage) {
-                        AndroidView(
-                            factory = { ctx ->
-                                android.widget.VideoView(ctx).apply {
-                                    val mc = android.widget.MediaController(ctx)
-                                    mc.setAnchorView(this)
-                                    setMediaController(mc)
-                                    setVideoURI(Uri.fromFile(file))
-                                    setOnPreparedListener { mp ->
-                                        mp.isLooping = false
-                                        start()
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(36.dp))
-                    }
-                }
+                VaultExoVideoPlayer(
+                    file = decryptedFile!!,
+                    isActivePage = isActivePage,
+                    onTapToggleChrome = onTapToggleChrome,
+                )
             }
             decryptedFile != null -> {
                 val file = decryptedFile!!
@@ -457,4 +451,261 @@ private fun VaultGalleryPage(
             }
         }
     }
+}
+
+@Composable
+private fun VaultExoVideoPlayer(
+    file: File,
+    isActivePage: Boolean,
+    onTapToggleChrome: () -> Unit,
+) {
+    val context = LocalContext.current
+    var isPlaying by remember(file.absolutePath) { mutableStateOf(false) }
+    var isMuted by remember(file.absolutePath) { mutableStateOf(false) }
+    var durationMs by remember(file.absolutePath) { mutableLongStateOf(0L) }
+    var positionMs by remember(file.absolutePath) { mutableLongStateOf(0L) }
+    var isDraggingSeek by remember(file.absolutePath) { mutableStateOf(false) }
+    var dragPositionMs by remember(file.absolutePath) { mutableLongStateOf(0L) }
+    var videoWidth by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    var videoHeight by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    var controlsShown by remember(file.absolutePath) { mutableStateOf(true) }
+
+    val exoPlayer = remember(file.absolutePath) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            repeatMode = Player.REPEAT_MODE_OFF
+            playWhenReady = isActivePage
+            prepare()
+        }
+    }
+
+    fun applyFitTransform(view: TextureView, vw: Float, vh: Float) {
+        val viewW = view.width.toFloat()
+        val viewH = view.height.toFloat()
+        if (viewW <= 0f || viewH <= 0f || vw <= 0f || vh <= 0f) return
+        val videoAspect = vw / vh
+        val viewAspect = viewW / viewH
+        val sx: Float
+        val sy: Float
+        if (videoAspect > viewAspect) {
+            sx = 1f
+            sy = viewAspect / videoAspect
+        } else {
+            sx = videoAspect / viewAspect
+            sy = 1f
+        }
+        view.setTransform(Matrix().apply { setScale(sx, sy, viewW / 2f, viewH / 2f) })
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                val dur = exoPlayer.duration
+                if (dur > 0L) durationMs = dur
+                if (state == Player.STATE_ENDED) {
+                    isPlaying = false
+                    controlsShown = true
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                    videoWidth = videoSize.width * ratio
+                    videoHeight = videoSize.height.toFloat()
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    // Auto-pause immediately when user swipes away from this video page
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage) {
+            exoPlayer.pause()
+        }
+    }
+
+    LaunchedEffect(isPlaying, isDraggingSeek, isActivePage) {
+        while (isActivePage && isPlaying && !isDraggingSeek) {
+            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val dur = exoPlayer.duration
+            if (dur > 0L) durationMs = dur
+            delay(250L)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(file.absolutePath) {
+                detectTapGestures(onTap = {
+                    controlsShown = !controlsShown
+                    onTapToggleChrome()
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    isOpaque = false
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        private var surface: Surface? = null
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            surface?.release()
+                            val s = Surface(st)
+                            surface = s
+                            exoPlayer.setVideoSurface(s)
+                            applyFitTransform(this@apply, videoWidth, videoHeight)
+                        }
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                            applyFitTransform(this@apply, videoWidth, videoHeight)
+                        }
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            exoPlayer.clearVideoSurface(surface)
+                            surface?.release()
+                            surface = null
+                            return true
+                        }
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    }
+                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                        applyFitTransform(this, videoWidth, videoHeight)
+                    }
+                }
+            },
+            update = { tv -> applyFitTransform(tv, videoWidth, videoHeight) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(
+                    if (videoWidth > 0f && videoHeight > 0f) (videoWidth / videoHeight).coerceIn(0.48f, 1.9f) else 9f / 16f,
+                ),
+        )
+
+        AnimatedVisibility(
+            visible = controlsShown,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Black.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val safeDuration = durationMs.coerceAtLeast(1L)
+                    val shownPos = if (isDraggingSeek) dragPositionMs else positionMs
+                    Slider(
+                        value = (shownPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f),
+                        onValueChange = { frac ->
+                            isDraggingSeek = true
+                            dragPositionMs = (frac * safeDuration).toLong()
+                        },
+                        onValueChangeFinished = {
+                            exoPlayer.seekTo(dragPositionMs)
+                            positionMs = dragPositionMs
+                            isDraggingSeek = false
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${formatVideoTime(shownPos)} / ${formatVideoTime(durationMs)}",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    exoPlayer.seekTo(target)
+                                    positionMs = target
+                                },
+                            ) {
+                                Icon(Icons.Rounded.Replay10, contentDescription = "Rewind 10 seconds", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                                        exoPlayer.seekTo(0L)
+                                        exoPlayer.play()
+                                    } else if (exoPlayer.isPlaying) {
+                                        exoPlayer.pause()
+                                    } else {
+                                        exoPlayer.play()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause video" else "Play video",
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration)
+                                    exoPlayer.seekTo(target)
+                                    positionMs = target
+                                },
+                            ) {
+                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = {
+                                    isMuted = !isMuted
+                                    exoPlayer.volume = if (isMuted) 0f else 1f
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                    contentDescription = if (isMuted) "Unmute video" else "Mute video",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatVideoTime(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return String.format(Locale.US, "%d:%02d", min, sec)
 }

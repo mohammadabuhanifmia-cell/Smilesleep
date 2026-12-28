@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -83,7 +84,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.claw.ExploreToolRemoteIcon
+import com.example.claw.PinShortcutResult
 import com.example.claw.SMART_CONTROLS_ICON_URL
+import com.example.claw.SmileClawShortcutHelper
 import com.example.data.ai.GroqAiAgentService
 import com.example.ui.theme.SmileTheme
 import kotlinx.coroutines.launch
@@ -124,7 +127,6 @@ fun SmartControlsScreen(
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
     val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
-    val moduleStates by ExploreModuleManager.states.collectAsStateWithLifecycle()
     val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
     var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
     var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
@@ -165,7 +167,6 @@ fun SmartControlsScreen(
     var showFocusModeSheet by remember { mutableStateOf(false) }
     var showAppLockSheet by remember { mutableStateOf(false) }
     var showFilesHiderSheet by remember { mutableStateOf(false) }
-    var pendingModuleItem by remember { mutableStateOf<SmartControlItem?>(null) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -182,7 +183,7 @@ fun SmartControlsScreen(
         }
     }
 
-    fun openInstalledControl(item: SmartControlItem) {
+    fun launchControl(item: SmartControlItem) {
         when (item.id) {
             "double_tap_screen_off" -> showDoubleTapSheet = true
             "focus_mode" -> showFocusModeSheet = true
@@ -195,15 +196,6 @@ fun SmartControlsScreen(
                     Toast.makeText(context, "Could not open ${item.title} on this device.", Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-    }
-
-    fun launchControl(item: SmartControlItem) {
-        val modState = moduleStates[item.id] ?: ModuleInstallState.NotInstalled
-        if (ExploreModuleManager.specFor(item.id) != null && modState !is ModuleInstallState.Installed) {
-            pendingModuleItem = item
-        } else {
-            openInstalledControl(item)
         }
     }
 
@@ -303,6 +295,34 @@ fun SmartControlsScreen(
                         color = inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            val res = SmileClawShortcutHelper.pinAppPageShortcut(
+                                context = context,
+                                shortcutId = "shortcut_smart_controls",
+                                shortLabel = "Smart Controls",
+                                longLabel = "Smilesleep Smart Controls",
+                                pageKey = "smart_controls",
+                                iconUrl = SMART_CONTROLS_ICON_URL,
+                            )
+                            val msg = when (res) {
+                                PinShortcutResult.Requested -> "Shortcut request sent to Home Screen."
+                                PinShortcutResult.NotSupportedByLauncher -> "Home Screen shortcuts aren't supported on this launcher."
+                                is PinShortcutResult.Failed -> res.message
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("smart_controls_add_shortcut_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddToHomeScreen,
+                        contentDescription = "Add Smart Controls to Home Screen",
+                        tint = inkPrimary,
                     )
                 }
 
@@ -647,6 +667,7 @@ fun SmartControlsScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -659,12 +680,13 @@ fun SmartControlsScreen(
                                         color = inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (statusBadge != null) {
                                         val (label, active) = statusBadge
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = if (active) Color(0xFFE6F4EA) else subtleBg,
+                                            color = if (active) accentDark else subtleBg,
                                         ) {
                                             Text(
                                                 text = label,
@@ -672,8 +694,10 @@ fun SmartControlsScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.sp,
                                                 ),
-                                                color = if (active) Color(0xFF0F7B3F) else inkSecondary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                color = if (active) accentOnDark else inkSecondary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             )
                                         }
                                     }
@@ -690,6 +714,8 @@ fun SmartControlsScreen(
                                                     fontSize = 10.sp,
                                                 ),
                                                 color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
@@ -704,70 +730,12 @@ fun SmartControlsScreen(
                                 )
                             }
 
-                            val modState = moduleStates[item.id] ?: ModuleInstallState.NotInstalled
-                            when (modState) {
-                                is ModuleInstallState.Installing -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = subtleBg,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = inkPrimary,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Text(
-                                                text = "${modState.percent}%",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = inkPrimary,
-                                            )
-                                        }
-                                    }
-                                }
-                                ModuleInstallState.NotInstalled -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = accentDark,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable { pendingModuleItem = item }
-                                            .testTag("smart_control_install_${item.id}"),
-                                    ) {
-                                        Text(
-                                            text = "Install",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = accentOnDark,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                                is ModuleInstallState.Installed -> {
-                                    IconButton(
-                                        onClick = { pendingModuleItem = item },
-                                        modifier = Modifier.testTag("smart_control_manage_${item.id}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = "Manage ${item.title}",
-                                            tint = inkSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = "Open ${item.title}",
-                                        tint = inkSecondary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Open ${item.title}",
+                                tint = inkSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         HorizontalDivider(
                             color = dividerColor,
@@ -830,18 +798,5 @@ fun SmartControlsScreen(
                 hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
             },
         )
-    }
-
-    pendingModuleItem?.let { item ->
-        val spec = ExploreModuleManager.specFor(item.id)
-        if (spec != null) {
-            ExploreModuleInstallDialog(
-                spec = spec,
-                icon = item.icon,
-                state = moduleStates[item.id] ?: ModuleInstallState.NotInstalled,
-                onDismiss = { pendingModuleItem = null },
-                onOpen = { openInstalledControl(item) },
-            )
-        }
     }
 }

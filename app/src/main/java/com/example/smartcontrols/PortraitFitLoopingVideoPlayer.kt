@@ -50,6 +50,7 @@ fun PortraitFitLoopingVideoPlayer(
     videoUrl: String,
     modifier: Modifier = Modifier,
     playPauseTestTag: String = "video_preview_play_pause",
+    fixedAspectRatio: Float = 9f / 16f,
 ) {
     val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(true) }
@@ -123,23 +124,9 @@ fun PortraitFitLoopingVideoPlayer(
         }
     }
 
-    val resolvedAspect = remember(videoWidth, videoHeight) {
-        if (videoWidth > 0f && videoHeight > 0f) {
-            (videoWidth / videoHeight).coerceIn(0.52f, 1.85f)
-        } else {
-            9f / 16f
-        }
-    }
-
     Box(
         modifier = modifier
-            .then(
-                if (videoWidth > 0f && videoHeight > 0f) {
-                    Modifier.aspectRatio(resolvedAspect)
-                } else {
-                    Modifier.aspectRatio(4f / 5f)
-                },
-            )
+            .aspectRatio(fixedAspectRatio.coerceIn(0.5f, 1.85f))
             .background(Color(0xFF14171D))
             .clickable {
                 if (hasError) {

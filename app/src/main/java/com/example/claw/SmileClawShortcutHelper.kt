@@ -67,6 +67,51 @@ object SmileClawShortcutHelper {
         if (queued) PinShortcutResult.Requested else PinShortcutResult.NotSupportedByLauncher
     }
 
+    const val ACTION_OPEN_APP_PAGE = "com.example.OPEN_APP_PAGE"
+    const val EXTRA_SHORTCUT_PAGE = "extra_shortcut_page"
+
+    suspend fun pinAppPageShortcut(
+        context: Context,
+        shortcutId: String,
+        shortLabel: String,
+        longLabel: String,
+        pageKey: String,
+        iconUrl: String? = null,
+    ): PinShortcutResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(appContext)) {
+            return@withContext PinShortcutResult.NotSupportedByLauncher
+        }
+
+        val bitmap = if (!iconUrl.isNullOrBlank()) fetchRoundedShortcutBitmap(appContext, iconUrl) else null
+        val icon = if (bitmap != null) {
+            IconCompat.createWithBitmap(bitmap)
+        } else {
+            IconCompat.createWithResource(appContext, R.mipmap.ic_launcher_round)
+        }
+
+        val launchIntent = Intent(appContext, MainActivity::class.java).apply {
+            action = ACTION_OPEN_APP_PAGE
+            putExtra(EXTRA_SHORTCUT_PAGE, pageKey)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+        val shortcut = ShortcutInfoCompat.Builder(appContext, shortcutId)
+            .setShortLabel(shortLabel.take(24))
+            .setLongLabel(longLabel.take(40))
+            .setIcon(icon)
+            .setIntent(launchIntent)
+            .build()
+
+        val queued = runCatching {
+            ShortcutManagerCompat.requestPinShortcut(appContext, shortcut, null)
+        }.getOrElse { err ->
+            return@withContext PinShortcutResult.Failed(err.message ?: "Could not request shortcut")
+        }
+
+        if (queued) PinShortcutResult.Requested else PinShortcutResult.NotSupportedByLauncher
+    }
+
     private suspend fun fetchRoundedShortcutBitmap(context: Context, url: String): Bitmap? {
         return runCatching {
             val request = ImageRequest.Builder(context)

@@ -317,9 +317,9 @@ fun SmileClawScreen(
                     modifier = Modifier.testTag("smile_claw_favorite_pin_button"),
                 ) {
                     Icon(
-                        imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                        contentDescription = "Favorite & Home Screen Shortcut options",
-                        tint = if (isPinned) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onBackground,
+                        imageVector = Icons.Outlined.AddToHomeScreen,
+                        contentDescription = "Add to Home Screen Shortcut options",
+                        tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }

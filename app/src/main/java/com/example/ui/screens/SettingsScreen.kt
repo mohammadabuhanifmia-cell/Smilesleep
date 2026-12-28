@@ -444,8 +444,20 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            var showSignOutConfirm by remember { mutableStateOf(false) }
+                            var isNetworkPoor by remember { mutableStateOf(false) }
+                            val settingsCtx = LocalContext.current
+
                             androidx.compose.material3.OutlinedButton(
-                                onClick = onSignOut,
+                                onClick = {
+                                    val cm = settingsCtx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                                    val net = cm?.activeNetwork
+                                    val caps = net?.let { cm.getNetworkCapabilities(it) }
+                                    val hasInternet = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                                        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                                    isNetworkPoor = !hasInternet
+                                    showSignOutConfirm = true
+                                },
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, smile.coralIcon.copy(alpha = 0.35f)),
                                 colors = ButtonDefaults.outlinedButtonColors(
@@ -470,6 +482,66 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false,
+                                )
+                            }
+
+                            if (showSignOutConfirm) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { showSignOutConfirm = false },
+                                    containerColor = smile.cardSurface,
+                                    title = {
+                                        Text(
+                                            text = "Sign Out?",
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            if (isNetworkPoor) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = smile.amberSoft,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(
+                                                        text = "Poor or no internet connection detected. You will be signed out on this device immediately without waiting for the network.",
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                        color = smile.amberIcon,
+                                                        modifier = Modifier.padding(10.dp),
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Your cloud sleep data, server, and account settings stay safely backed up in your Google account.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    confirmButton = {
+                                        androidx.compose.material3.Button(
+                                            onClick = {
+                                                showSignOutConfirm = false
+                                                onSignOut()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = smile.coralIcon,
+                                                contentColor = Color.White,
+                                            ),
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier.testTag("settings_confirm_sign_out_button"),
+                                        ) {
+                                            Text("Sign Out", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { showSignOutConfirm = false },
+                                        ) {
+                                            Text("Cancel")
+                                        }
+                                    },
                                 )
                             }
                         }

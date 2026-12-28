@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -140,6 +141,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -150,7 +152,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
-import androidx.compose.ui.platform.LocalContext
 import com.example.R
 import com.example.audio.PlaybackSnapshot
 import com.example.ui.theme.SmileTheme
@@ -1355,8 +1356,6 @@ fun TopFloatingNoticeOverlay(
     onDismiss: () -> Unit,
 ) {
     val activeText = message?.takeIf { it.isNotBlank() } ?: return
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
     val scope = rememberCoroutineScope()
 
     val lower = remember(activeText) { activeText.lowercase() }
@@ -1370,13 +1369,13 @@ fun TopFloatingNoticeOverlay(
         !isError && listOf(
             "saved", "refreshed", "synced", "copied", "sent", "updated",
             "deleted", "unblocked", "published", "completed", "earned",
-            "enabled", "started", "unlocked", "approved", "added",
+            "enabled", "started", "unlocked", "approved", "added", "up to date",
         ).any { it in lower }
     }
-    val accent = when {
-        isError -> Color(0xFFDC2626)
-        isSuccess -> Color(0xFF16A34A)
-        else -> primary
+    val dotTint = when {
+        isError -> Color(0xFFFF453A)
+        isSuccess -> Color(0xFF30D158)
+        else -> Color(0xFFE5E5EA)
     }
     val badgeIcon = when {
         isError -> Icons.Rounded.ErrorOutline
@@ -1416,22 +1415,37 @@ fun TopFloatingNoticeOverlay(
                 }
             }
 
-            val slideY = remember { Animatable(-160f) }
+            // Apple Dynamic Island morph: starts as a small translucent circle -> expands wide -> shrinks back
+            var expanded by remember { mutableStateOf(false) }
             val alphaAnim = remember { Animatable(0f) }
+            val expandFrac = remember { Animatable(0f) }
+            val dragY = remember { Animatable(0f) }
             var dismissed by remember { mutableStateOf(false) }
 
             suspend fun dismissAnimated() {
                 if (dismissed) return
                 dismissed = true
-                scope.launch { alphaAnim.animateTo(0f, tween(180)) }
-                slideY.animateTo(-180f, tween(200, easing = FastOutSlowInEasing))
+                expanded = false
+                kotlinx.coroutines.coroutineScope {
+                    launch { expandFrac.animateTo(0f, tween(210, easing = FastOutSlowInEasing)) }
+                    launch { dragY.animateTo(-120f, tween(220, easing = FastOutSlowInEasing)) }
+                    alphaAnim.animateTo(0f, tween(220))
+                }
                 onDismiss()
             }
 
             LaunchedEffect(noticeKey) {
-                launch { alphaAnim.animateTo(1f, tween(220)) }
-                slideY.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-                delay(3200L)
+                alphaAnim.animateTo(1f, tween(140))
+                delay(70L)
+                expanded = true
+                expandFrac.animateTo(
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = 0.78f,
+                        stiffness = 380f,
+                    ),
+                )
+                delay(2700L)
                 dismissAnimated()
             }
 
@@ -1439,99 +1453,93 @@ fun TopFloatingNoticeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(top = 8.dp, start = 24.dp, end = 24.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
+                val frac = expandFrac.value.coerceIn(0f, 1f)
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.2.dp, accent.copy(alpha = 0.34f)),
-                    shadowElevation = 12.dp,
+                    shape = CircleShape,
+                    color = Color(0xFF101012).copy(alpha = 0.88f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp)
-                        .offset { IntOffset(0, slideY.value.roundToInt()) }
-                        .graphicsLayer { alpha = alphaAnim.value }
+                        .offset { IntOffset(0, dragY.value.roundToInt()) }
+                        .graphicsLayer {
+                            alpha = alphaAnim.value
+                            val s = 0.76f + 0.24f * frac
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .widthIn(min = 38.dp, max = 350.dp)
                         .pointerInput(noticeKey) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
                                     scope.launch {
-                                        if (slideY.value < -36f) {
+                                        if (dragY.value < -24f) {
                                             dismissAnimated()
                                         } else {
-                                            slideY.animateTo(0f, tween(180))
+                                            dragY.animateTo(0f, tween(160))
                                         }
                                     }
                                 },
                                 onDragCancel = {
-                                    scope.launch { slideY.animateTo(0f, tween(180)) }
+                                    scope.launch { dragY.animateTo(0f, tween(160)) }
                                 },
                                 onVerticalDrag = { _, dragAmount ->
                                     scope.launch {
-                                        val next = (slideY.value + dragAmount).coerceAtMost(14f)
-                                        slideY.snapTo(next)
+                                        val next = (dragY.value + dragAmount).coerceAtMost(10f)
+                                        dragY.snapTo(next)
                                     }
                                 },
                             )
                         }
                         .testTag("top_floating_notice_pill"),
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(accent.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = badgeIcon,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                            Text(
-                                text = activeText,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    lineHeight = 19.sp,
+                    Row(
+                        modifier = Modifier
+                            .animateContentSize(
+                                animationSpec = androidx.compose.animation.core.spring(
+                                    dampingRatio = 0.8f,
+                                    stiffness = 400f,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
                             )
-                            IconButton(
-                                onClick = { scope.launch { dismissAnimated() } },
-                                modifier = Modifier.testTag("top_floating_notice_close"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss notice",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                            .padding(
+                                horizontal = if (expanded) 14.dp else 9.dp,
+                                vertical = 9.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .padding(bottom = 6.dp)
-                                .width(34.dp)
-                                .height(3.5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)),
-                        )
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(dotTint.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = badgeIcon,
+                                contentDescription = null,
+                                tint = dotTint,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                        if (expanded) {
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                text = activeText,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                ),
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.graphicsLayer { alpha = frac },
+                            )
+                        }
                     }
                 }
             }

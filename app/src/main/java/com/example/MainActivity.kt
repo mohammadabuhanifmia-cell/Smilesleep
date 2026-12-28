@@ -1570,31 +1570,40 @@ private fun SmilesleepMainApp(
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                             )
 
-                            AppDestination.SETTINGS -> SettingsScreen(
-                                preferences = prefs,
-                                permissions = permissions,
-                                downloadedBytes = downloadedBytes,
-                                userDisplayName = currentUser?.displayName,
-                                userEmail = currentUser?.email,
-                                isSignedIn = currentUser != null,
-                                isAdminUser = isAdminUser,
-                                isSigningIn = isSigningIn,
-                                entitlement = entitlement,
-                                entitlementLoading = entitlementLoading,
-                                onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
-                                onOpenBugReport = { showBugReportSheet = true },
-                                onSelectProPalette = vm::setProPaletteId,
-                                activeAppIcon = activeAppIcon,
-                                onOpenAppIcons = { showAppIcons = true },
-                                onSignInClick = onSignInClick,
-                                onSignOut = {
-                                    scope.launch {
-                                        GoogleAuthHelper.signOut(context) {
-                                            vm.signOutArenaCleanup()
-                                            vm.closePlayer()
+                            AppDestination.SETTINGS -> {
+                                var isSigningOut by remember { mutableStateOf(false) }
+                                SettingsScreen(
+                                    preferences = prefs,
+                                    permissions = permissions,
+                                    downloadedBytes = downloadedBytes,
+                                    userDisplayName = currentUser?.displayName,
+                                    userEmail = currentUser?.email,
+                                    isSignedIn = currentUser != null,
+                                    isAdminUser = isAdminUser,
+                                    isSigningIn = isSigningIn,
+                                    isSigningOut = isSigningOut,
+                                    entitlement = entitlement,
+                                    entitlementLoading = entitlementLoading,
+                                    onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                                    onOpenBugReport = { showBugReportSheet = true },
+                                    onSelectProPalette = vm::setProPaletteId,
+                                    activeAppIcon = activeAppIcon,
+                                    onOpenAppIcons = { showAppIcons = true },
+                                    onSignInClick = onSignInClick,
+                                    onSignOut = {
+                                        if (isSigningOut) return@SettingsScreen
+                                        isSigningOut = true
+                                        scope.launch {
+                                            try {
+                                                GoogleAuthHelper.signOut(context) {
+                                                    vm.signOutArenaCleanup()
+                                                    vm.closePlayer()
+                                                }
+                                            } finally {
+                                                isSigningOut = false
+                                            }
                                         }
-                                    }
-                                },
+                                    },
                                 onSetThemeMode = vm::setThemeMode,
                                 onSetDefaultTimerMinutes = vm::setDefaultTimerMinutes,
                                 onSetDefaultFadeOutSeconds = vm::setDefaultFadeOutSeconds,
@@ -1648,6 +1657,7 @@ private fun SmilesleepMainApp(
                                 openOfflineAiInitially = openSettingsOfflineAi,
                                 onConsumedOpenOfflineAi = { openSettingsOfflineAi = false },
                             )
+                            }
                         }
                         }
 

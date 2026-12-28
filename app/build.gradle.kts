@@ -151,6 +151,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.play.services.ads)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.biometric)
   implementation(libs.llamatik.android)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

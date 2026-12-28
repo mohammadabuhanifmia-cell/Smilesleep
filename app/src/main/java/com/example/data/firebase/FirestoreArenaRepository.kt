@@ -404,7 +404,11 @@ class FirestoreArenaRepository(context: Context) {
     private fun DocumentSnapshot.longMap(key: String): Map<String, Long> =
         (get(key) as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
             val ks = k as? String
-            val vl = (v as? Number)?.toLong()
+            val vl = when (v) {
+                is Number -> v.toLong()
+                is com.google.firebase.Timestamp -> v.toDate().time
+                else -> null
+            }
             if (ks != null && vl != null) ks to vl else null
         }?.toMap().orEmpty()
 

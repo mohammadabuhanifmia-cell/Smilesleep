@@ -49,6 +49,7 @@
 
     <!-- Optional App Lock: Intruder Selfie & Smart Face Unlock (requested at runtime only when enabled) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />

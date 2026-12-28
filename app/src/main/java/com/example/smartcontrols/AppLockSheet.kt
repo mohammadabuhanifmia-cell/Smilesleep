@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -137,6 +138,7 @@ fun AppLockSheet(
     var showSecretDialogFor by remember { mutableStateOf<AppLockType?>(null) }
     var showSecurityQDialog by remember { mutableStateOf(false) }
     var showFaceEnrollDialog by remember { mutableStateOf(false) }
+    var showFingerprintSetupDialog by remember { mutableStateOf(false) }
     var showIntruderDialog by remember { mutableStateOf(false) }
     var intruderPhotos by remember { mutableStateOf<List<IntruderPhotoItem>>(emptyList()) }
     var pendingCameraAction by remember { mutableStateOf<String?>(null) }
@@ -726,6 +728,81 @@ fun AppLockSheet(
                                 }
                             }
                         }
+
+                        // Fingerprint Unlock (directly under Smart Face Unlock)
+                        AppLockToggleRow(
+                            title = "Fingerprint Unlock",
+                            subtitle = when {
+                                config.fingerprintUnlockEnabled && config.fingerprintMode == AppLockFingerprintMode.DEVICE ->
+                                    "Phone system fingerprint active on lock screen"
+                                config.hasInAppFingerprint ->
+                                    "1 fingerprint enrolled — scan on the bottom transparent pad"
+                                else ->
+                                    "Scan in-app on any phone or link your phone's fingerprint sensor"
+                            },
+                            checked = config.fingerprintUnlockEnabled && config.hasFingerprintConfigured,
+                            icon = Icons.Rounded.Fingerprint,
+                            testTag = "app_lock_fingerprint_switch",
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (config.hasFingerprintConfigured) {
+                                        AppLockPrefs.update(context) { it.copy(fingerprintUnlockEnabled = true) }
+                                    } else {
+                                        showFingerprintSetupDialog = true
+                                    }
+                                } else {
+                                    AppLockPrefs.update(context) { it.copy(fingerprintUnlockEnabled = false) }
+                                }
+                            },
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(start = 34.dp),
+                        ) {
+                            if (config.hasFingerprintConfigured) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFE6F4EA),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFF0F7B3F),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = if (config.fingerprintMode == AppLockFingerprintMode.DEVICE) {
+                                                "Phone sensor active"
+                                            } else {
+                                                "${config.enrolledFingerprintCount} fingerprint recognized"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFF0F7B3F),
+                                        )
+                                    }
+                                }
+                            }
+                            TextButton(
+                                onClick = { showFingerprintSetupDialog = true },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("app_lock_configure_fingerprint_button"),
+                            ) {
+                                Text(
+                                    text = if (config.hasFingerprintConfigured) "Change / Re-enroll" else "Add Fingerprint",
+                                    color = inkPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1006,6 +1083,22 @@ fun AppLockSheet(
                 AppLockPrefs.saveFaceTemplates(context, samples)
                 Toast.makeText(context, "1 face recognized & saved!", Toast.LENGTH_SHORT).show()
             },
+        )
+    }
+
+    if (showFingerprintSetupDialog) {
+        AppLockFingerprintSetupDialog(
+            initialMode = config.fingerprintMode,
+            hasInAppFingerprint = config.hasInAppFingerprint,
+            onSaveInAppFingerprint = { profile ->
+                AppLockPrefs.saveInAppFingerprint(context, profile)
+                Toast.makeText(context, "1 fingerprint recognized & saved!", Toast.LENGTH_SHORT).show()
+            },
+            onEnableDeviceFingerprint = {
+                AppLockPrefs.enableDeviceFingerprint(context)
+                Toast.makeText(context, "Phone fingerprint enabled!", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showFingerprintSetupDialog = false },
         )
     }
 

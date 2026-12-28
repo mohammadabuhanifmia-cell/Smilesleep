@@ -29,17 +29,26 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -137,15 +146,27 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -421,24 +442,65 @@ fun ArenaConversationScreen(
         }
     }
 
-    var typingNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(activeRoomTypingByUid) {
-        typingNowMs = System.currentTimeMillis()
+    // Clock-skew-proof real-time typing tracker: tracks both wall-clock closeness and local monotonic observation
+    DisposableEffect(chatId) {
+        onDispose { onTypingChanged(false) }
+    }
+    var typingNowWallMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var typingNowMonoMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var hasSeenInitialTypingSnapshot by remember(chatId) { mutableStateOf(false) }
+    val observedTypingByUid = remember(chatId) { mutableStateMapOf<String, Pair<Long, Long>>() }
+
+    LaunchedEffect(activeRoomTypingByUid, chatId) {
+        val nowWall = System.currentTimeMillis()
+        val nowMono = SystemClock.elapsedRealtime()
+        typingNowWallMs = nowWall
+        typingNowMonoMs = nowMono
+        val activeUids = activeRoomTypingByUid.keys
+        observedTypingByUid.keys.toList().forEach { k ->
+            if (k !in activeUids) observedTypingByUid.remove(k)
+        }
+        activeRoomTypingByUid.forEach { (uid, remoteTs) ->
+            if (remoteTs <= 0L) {
+                observedTypingByUid.remove(uid)
+            } else {
+                val prev = observedTypingByUid[uid]
+                if (!hasSeenInitialTypingSnapshot) {
+                    // On initial room open, accept recent timestamps (within ±60s)
+                    if (kotlin.math.abs(nowWall - remoteTs) <= 60_000L) {
+                        observedTypingByUid[uid] = remoteTs to nowMono
+                    } else if (prev != null && prev.first != remoteTs) {
+                        observedTypingByUid[uid] = remoteTs to nowMono
+                    }
+                } else {
+                    // While live in chat, any new or updated typing timestamp triggers immediately regardless of device clock skew
+                    if (prev == null || prev.first != remoteTs) {
+                        observedTypingByUid[uid] = remoteTs to nowMono
+                    }
+                }
+            }
+        }
+        hasSeenInitialTypingSnapshot = true
         if (activeRoomTypingByUid.isNotEmpty()) {
             while (true) {
-                kotlinx.coroutines.delay(1_000L)
-                typingNowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(900L)
+                typingNowWallMs = System.currentTimeMillis()
+                typingNowMonoMs = SystemClock.elapsedRealtime()
             }
         }
     }
 
-    val activeTypers = remember(activeRoomTypingByUid, myUid, blockedUids, typingNowMs, isGlobal) {
+    val activeTypers = remember(activeRoomTypingByUid, myUid, blockedUids, typingNowWallMs, typingNowMonoMs, isGlobal) {
         if (isGlobal) emptyMap()
         else activeRoomTypingByUid.filter { (uid, ts) ->
-            uid != myUid &&
-                uid !in blockedUids &&
-                ts > 0L &&
-                (typingNowMs - ts) in -45_000L..10_000L
+            if (uid == myUid || uid in blockedUids || ts <= 0L) {
+                false
+            } else {
+                val obs = observedTypingByUid[uid]
+                val monoFresh = obs != null && obs.first == ts && (typingNowMonoMs - obs.second) in 0L..10_500L
+                val wallFresh = (typingNowWallMs - ts) in -45_000L..10_500L
+                monoFresh || wallFresh
+            }
         }
     }
     val isPeerTyping = remember(activeTypers, dmPeerUid, isGlobal) {
@@ -1170,9 +1232,19 @@ fun ArenaConversationScreen(
                     state = listState,
                     reverseLayout = true,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // Live WhatsApp-style animated 3-dot typing bubble at the bottom of the chat
+                    if (!isGlobal && !isEventEnded && !isPeerBlocked && searchQuery.isBlank() &&
+                        (isPeerTyping || (isEventChat && activeTypers.isNotEmpty()))
+                    ) {
+                        item(key = "arena_live_typing_bubble") {
+                            ArenaWhatsAppTypingBubble(
+                                senderHint = if (isEventChat) typingIndicatorLabel else null,
+                            )
+                        }
+                    }
                     items(
                         items = reversedTimeline,
                         key = { entry ->
@@ -1184,17 +1256,25 @@ fun ArenaConversationScreen(
                     ) { entry ->
                         when (entry) {
                             is ArenaTimelineItem.DateHeader -> {
-                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (smile.isNight) Color(0xD91A2538) else Color(0xEFFFFFFF),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (smile.isNight) Color(0xE01F2C34) else Color(0xF5FFFFFF),
                                         shadowElevation = 1.dp,
                                     ) {
                                         Text(
                                             text = entry.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 12.sp,
+                                            ),
+                                            color = if (smile.isNight) Color(0xFF94A3B8) else Color(0xFF54656F),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                         )
                                     }
                                 }
@@ -1233,6 +1313,7 @@ fun ArenaConversationScreen(
                                 ArenaMessageBubble(
                                     message = msg,
                                     isOwn = isOwn,
+                                    showTail = entry.showTail,
                                     isGlobalRoom = isGlobal || isEventChat,
                                     showSenderHeader = isGlobal || isEventChat,
                                     peerUid = peerProfile?.userId,
@@ -2327,6 +2408,7 @@ fun ArenaConversationScreen(
 private fun ArenaMessageBubble(
     message: ArenaMessage,
     isOwn: Boolean,
+    showTail: Boolean = true,
     isGlobalRoom: Boolean,
     showSenderHeader: Boolean = isGlobalRoom,
     peerUid: String?,
@@ -2352,8 +2434,8 @@ private fun ArenaMessageBubble(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
-    val ownBubbleBg = if (smile.isNight) Color(0xFF1A3A63) else Color(0xFFD9ECFF)
-    val peerBubbleBg = if (smile.isNight) Color(0xFF192436) else Color.White
+    val ownBubbleBg = if (smile.isNight) Color(0xFF173D5C) else Color(0xFFD9ECFF)
+    val peerBubbleBg = if (smile.isNight) Color(0xFF1F2C34) else Color.White
     val highlightColor by animateColorAsState(
         targetValue = if (isNewHighlight) Color(0x4422C55E) else Color.Transparent,
         animationSpec = tween(durationMillis = if (isNewHighlight) 240 else 1100),
@@ -2369,14 +2451,27 @@ private fun ArenaMessageBubble(
         message.text.isBlank() &&
         message.replyToText.isNullOrBlank() &&
         (isOwn || !showSenderHeader)
-    val bubbleShape = if (isOwn) {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+    val tailWidthDp = 8.dp
+    val bubbleShape: Shape = if (isPureImage) {
+        RoundedCornerShape(14.dp)
     } else {
-        RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        WhatsAppBubbleShape(
+            isOwn = isOwn,
+            showTail = showTail,
+            cornerDp = 12.dp,
+            tailWidthDp = tailWidthDp,
+            tailHeightDp = 11.dp,
+        )
     }
     val timeLabel = remember(message.createdAt) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt))
     }
+    val isCompactInlineText = !message.deletedForEveryone &&
+        message.messageType == "TEXT" &&
+        !showSenderHeader &&
+        !isAutoReplyMsg &&
+        message.replyToText.isNullOrBlank() &&
+        !RoboModerator.isRoboUid(message.senderUid)
 
     Box(
         modifier = Modifier
@@ -2423,11 +2518,15 @@ private fun ArenaMessageBubble(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(swipeOffsetX.roundToInt(), 0) },
+                .offset { IntOffset(swipeOffsetX.roundToInt(), 0) }
+                .padding(
+                    start = if (!isOwn && !showTail && !isSticker && !isPureImage) tailWidthDp else 0.dp,
+                    end = if (isOwn && !showTail && !isSticker && !isPureImage) tailWidthDp else 0.dp,
+                ),
             horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
         ) {
             Surface(
-                shape = if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape,
+                shape = bubbleShape,
                 color = when {
                     isSticker || isPureImage -> Color.Transparent
                     isAutoReplyMsg -> if (smile.isNight) Color(0xFF152742) else Color(0xFFF0F7FF)
@@ -2437,12 +2536,12 @@ private fun ArenaMessageBubble(
                 border = when {
                     isSticker || isPureImage -> null
                     isAutoReplyMsg -> BorderStroke(1.2.dp, primary.copy(alpha = 0.42f))
-                    else -> BorderStroke(0.6.dp, smile.divider)
+                    else -> null
                 },
                 shadowElevation = if (isSticker || isPureImage) 0.dp else if (isAutoReplyMsg) 2.dp else 1.dp,
                 modifier = Modifier
-                    .widthIn(min = 96.dp, max = 305.dp)
-                    .clip(if (isPureImage) RoundedCornerShape(16.dp) else bubbleShape)
+                    .widthIn(min = 68.dp, max = 305.dp)
+                    .clip(bubbleShape)
                     .combinedClickable(
                         onClick = if (!message.deletedForEveryone && message.messageType == "IMAGE") onOpenImageViewer else onLongOrClick,
                         onLongClick = onLongOrClick,
@@ -2450,8 +2549,18 @@ private fun ArenaMessageBubble(
             ) {
             Column(
                 modifier = Modifier.padding(
-                    horizontal = if (isSticker || isPureImage) 0.dp else 12.dp,
-                    vertical = if (isSticker || isPureImage) 0.dp else 8.dp,
+                    start = when {
+                        isSticker || isPureImage -> 0.dp
+                        !isOwn && showTail -> tailWidthDp + 11.dp
+                        else -> 11.dp
+                    },
+                    end = when {
+                        isSticker || isPureImage -> 0.dp
+                        isOwn && showTail -> tailWidthDp + 11.dp
+                        else -> 11.dp
+                    },
+                    top = if (isSticker || isPureImage) 0.dp else 7.dp,
+                    bottom = if (isSticker || isPureImage) 0.dp else 7.dp,
                 ),
             ) {
                 if (isAutoReplyMsg) {
@@ -2865,11 +2974,102 @@ private fun ArenaMessageBubble(
                     val annotatedText = remember(message.text, primary) {
                         formatArenaMarkdownText(message.text, primary)
                     }
-                    Text(
-                        text = annotatedText,
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    if (isCompactInlineText) {
+                        var lastLineRightPx by remember(message.id, message.text) { mutableIntStateOf(Int.MAX_VALUE) }
+                        var textLinesCount by remember(message.id, message.text) { mutableIntStateOf(1) }
+                        Layout(
+                            content = {
+                                Text(
+                                    text = annotatedText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 15.5.sp,
+                                        lineHeight = 20.sp,
+                                    ),
+                                    color = if (smile.isNight) Color(0xFFE9EDEF) else Color(0xFF111B21),
+                                    onTextLayout = { res ->
+                                        textLinesCount = res.lineCount
+                                        lastLineRightPx = if (res.lineCount > 0) {
+                                            res.getLineRight(res.lineCount - 1).roundToInt()
+                                        } else {
+                                            0
+                                        }
+                                    },
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    if (message.isEdited) {
+                                        Text(
+                                            text = "edited",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontStyle = FontStyle.Italic,
+                                            ),
+                                            color = if (smile.isNight) Color(0xFF8696A0) else Color(0xFF667781),
+                                        )
+                                    }
+                                    Text(
+                                        text = timeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        color = if (smile.isNight) Color(0xFF8696A0) else Color(0xFF667781),
+                                    )
+                                    if (isOwn) {
+                                        ArenaMessageStatusTicks(
+                                            state = message.deliveryStateForSender(if (isGlobalRoom) null else peerUid),
+                                            tintDefault = if (smile.isNight) Color(0xFF8696A0) else Color(0xFF667781),
+                                        )
+                                    }
+                                }
+                            },
+                        ) { measurables, constraints ->
+                            val gapPx = 10.dp.roundToPx()
+                            val dropOffsetPx = 3.dp.roundToPx()
+                            val textPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
+                            val timePlaceable = measurables[1].measure(constraints.copy(minWidth = 0))
+                            val maxW = constraints.maxWidth
+                            val singleLineInline = textLinesCount <= 1 && (textPlaceable.width + gapPx + timePlaceable.width <= maxW)
+                            val multiLineInline = textLinesCount > 1 && lastLineRightPx != Int.MAX_VALUE &&
+                                (lastLineRightPx + gapPx + timePlaceable.width <= maxW)
+                            if (singleLineInline) {
+                                val w = textPlaceable.width + gapPx + timePlaceable.width
+                                val h = maxOf(textPlaceable.height, timePlaceable.height + dropOffsetPx)
+                                layout(w, h) {
+                                    textPlaceable.placeRelative(0, 0)
+                                    timePlaceable.placeRelative(
+                                        w - timePlaceable.width,
+                                        (h - timePlaceable.height).coerceAtLeast(0),
+                                    )
+                                }
+                            } else if (multiLineInline) {
+                                val w = maxOf(textPlaceable.width, lastLineRightPx + gapPx + timePlaceable.width)
+                                val h = maxOf(textPlaceable.height + dropOffsetPx, timePlaceable.height)
+                                layout(w, h) {
+                                    textPlaceable.placeRelative(0, 0)
+                                    timePlaceable.placeRelative(
+                                        w - timePlaceable.width,
+                                        (h - timePlaceable.height).coerceAtLeast(0),
+                                    )
+                                }
+                            } else {
+                                val w = maxOf(textPlaceable.width, timePlaceable.width)
+                                val h = textPlaceable.height + 2.dp.roundToPx() + timePlaceable.height
+                                layout(w, h) {
+                                    textPlaceable.placeRelative(0, 0)
+                                    timePlaceable.placeRelative(
+                                        w - timePlaceable.width,
+                                        textPlaceable.height + 2.dp.roundToPx(),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = annotatedText,
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     val route = message.actionRoute
                     if (RoboModerator.isRoboUid(message.senderUid) && !route.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -2927,8 +3127,8 @@ private fun ArenaMessageBubble(
                     }
                 }
 
-                // Footer row: Edited + Time + Ticks (hidden for borderless image-only bubble since it overlays bottom-right)
-                if (!isPureImage) {
+                // Footer row: Edited + Time + Ticks (hidden for compact inline text and borderless image-only bubbles)
+                if (!isPureImage && !isCompactInlineText) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.End)
@@ -3169,9 +3369,144 @@ private fun UnknownContactTrustCard(
     }
 }
 
+private class WhatsAppBubbleShape(
+    private val isOwn: Boolean,
+    private val showTail: Boolean,
+    private val cornerDp: Dp = 12.dp,
+    private val tailWidthDp: Dp = 8.dp,
+    private val tailHeightDp: Dp = 11.dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val w = size.width
+        val h = size.height
+        val r = with(density) { cornerDp.toPx() }.coerceAtMost(minOf(w, h) / 2f)
+        if (!showTail) {
+            return Outline.Rounded(
+                RoundRect(0f, 0f, w, h, CornerRadius(r, r)),
+            )
+        }
+        val tw = with(density) { tailWidthDp.toPx() }.coerceAtMost(w * 0.25f)
+        val th = with(density) { tailHeightDp.toPx() }.coerceAtMost(h * 0.55f)
+        val tipR = with(density) { 1.5.dp.toPx() }
+        val path = Path().apply {
+            if (!isOwn) {
+                moveTo(tipR, 0f)
+                lineTo(w - r, 0f)
+                quadraticTo(w, 0f, w, r)
+                lineTo(w, h - r)
+                quadraticTo(w, h, w - r, h)
+                lineTo(tw + r, h)
+                quadraticTo(tw, h, tw, h - r)
+                lineTo(tw, th)
+                quadraticTo(tw * 0.42f, th * 0.32f, 0f, tipR)
+                quadraticTo(0f, 0f, tipR, 0f)
+                close()
+            } else {
+                moveTo(r, 0f)
+                lineTo(w - tipR, 0f)
+                quadraticTo(w, 0f, w, tipR)
+                quadraticTo(w - tw * 0.42f, th * 0.32f, w - tw, th)
+                lineTo(w - tw, h - r)
+                quadraticTo(w - tw, h, w - tw - r, h)
+                lineTo(r, h)
+                quadraticTo(0f, h, 0f, h - r)
+                lineTo(0f, r)
+                quadraticTo(0f, 0f, r, 0f)
+                close()
+            }
+        }
+        return Outline.Generic(path)
+    }
+}
+
+@Composable
+private fun ArenaWhatsAppTypingBubble(
+    senderHint: String? = null,
+) {
+    val smile = SmileTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val tailWidthDp = 8.dp
+    val bubbleShape = remember {
+        WhatsAppBubbleShape(
+            isOwn = false,
+            showTail = true,
+            cornerDp = 12.dp,
+            tailWidthDp = tailWidthDp,
+            tailHeightDp = 11.dp,
+        )
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "whatsapp_typing_dots")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "typing_phase",
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .testTag("arena_live_typing_bubble"),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        if (!senderHint.isNullOrBlank()) {
+            Text(
+                text = senderHint,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                ),
+                color = primary,
+                modifier = Modifier.padding(start = tailWidthDp + 4.dp, bottom = 3.dp),
+            )
+        }
+        Surface(
+            shape = bubbleShape,
+            color = if (smile.isNight) Color(0xFF1F2C34) else Color.White,
+            shadowElevation = 1.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(
+                    start = tailWidthDp + 12.dp,
+                    end = 13.dp,
+                    top = 12.dp,
+                    bottom = 12.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val dotBaseColor = if (smile.isNight) Color(0xFF94A3B8) else Color(0xFF8696A0)
+                for (i in 0..2) {
+                    val localPhase = ((phase - i * 0.16f) + 1f) % 1f
+                    val wave = if (localPhase < 0.5f) {
+                        sin((localPhase / 0.5f) * Math.PI).toFloat()
+                    } else {
+                        0f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(0, (-3.5f * density * wave).roundToInt()) }
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotBaseColor.copy(alpha = 0.45f + 0.55f * wave)),
+                    )
+                }
+            }
+        }
+    }
+}
+
 private sealed interface ArenaTimelineItem {
     data class DateHeader(val label: String) : ArenaTimelineItem
-    data class MsgItem(val message: ArenaMessage) : ArenaTimelineItem
+    data class MsgItem(val message: ArenaMessage, val showTail: Boolean) : ArenaTimelineItem
 }
 
 private fun buildTimelineEntries(messages: List<ArenaMessage>): List<ArenaTimelineItem> {
@@ -3181,11 +3516,13 @@ private fun buildTimelineEntries(messages: List<ArenaMessage>): List<ArenaTimeli
     val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val fmt = SimpleDateFormat("dd MMMM yyyy", Locale.getDefault())
     var lastDayKey = ""
+    var prevSenderUid: String? = null
     for (msg in messages) {
         val c = Calendar.getInstance().apply { timeInMillis = msg.createdAt }
         val dayKey = "${c.get(Calendar.YEAR)}_${c.get(Calendar.DAY_OF_YEAR)}"
         if (dayKey != lastDayKey) {
             lastDayKey = dayKey
+            prevSenderUid = null
             val label = when {
                 c.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
                     c.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) -> "Today"
@@ -3195,7 +3532,9 @@ private fun buildTimelineEntries(messages: List<ArenaMessage>): List<ArenaTimeli
             }
             out += ArenaTimelineItem.DateHeader(label)
         }
-        out += ArenaTimelineItem.MsgItem(msg)
+        val showTail = prevSenderUid != msg.senderUid
+        prevSenderUid = msg.senderUid
+        out += ArenaTimelineItem.MsgItem(msg, showTail = showTail)
     }
     return out
 }

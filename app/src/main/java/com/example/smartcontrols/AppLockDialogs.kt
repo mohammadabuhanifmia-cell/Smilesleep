@@ -36,12 +36,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import android.view.MotionEvent
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -910,3 +923,524 @@ fun IntruderPhotosDialog(
         }
     }
 }
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun AppLockFingerprintSetupDialog(
+    initialMode: AppLockFingerprintMode,
+    hasInAppFingerprint: Boolean,
+    onSaveInAppFingerprint: (InAppFingerprintProfile) -> Unit,
+    onEnableDeviceFingerprint: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var deviceStatus by remember { mutableStateOf(DeviceBiometricHelper.getStatus(context)) }
+    var deviceVerified by remember { mutableStateOf(false) }
+
+    // In-App finger capture states
+    var sensorBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var isHoldingFinger by remember { mutableStateOf(false) }
+    var latestSample by remember { mutableStateOf<FingerTouchSample?>(null) }
+    val collectedSamples = remember { mutableStateListOf<FingerTouchSample>() }
+    var scanProgress by remember { mutableFloatStateOf(if (hasInAppFingerprint && initialMode == AppLockFingerprintMode.IN_APP) 1f else 0f) }
+    var capturedCompleted by remember { mutableStateOf(hasInAppFingerprint && initialMode == AppLockFingerprintMode.IN_APP) }
+    var promptHint by remember {
+        mutableStateOf(
+            if (hasInAppFingerprint && initialMode == AppLockFingerprintMode.IN_APP) {
+                "1 fingerprint recognized"
+            } else {
+                "Place your finger inside the box and hold steadily"
+            },
+        )
+    }
+
+    DisposableEffect(context, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                deviceStatus = DeviceBiometricHelper.getStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(isHoldingFinger, capturedCompleted, selectedMode) {
+        if (selectedMode != AppLockFingerprintMode.IN_APP || !isHoldingFinger || capturedCompleted) return@LaunchedEffect
+        val targetSamples = 22
+        while (isHoldingFinger && !capturedCompleted) {
+            latestSample?.let { s ->
+                collectedSamples.add(s)
+                val p = (collectedSamples.size.toFloat() / targetSamples).coerceIn(0f, 1f)
+                scanProgress = p
+                if (collectedSamples.size in listOf(6, 12, 18)) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+                if (collectedSamples.size >= targetSamples) {
+                    val profile = InAppFingerprintEngine.buildProfile(collectedSamples.toList())
+                    if (profile != null) {
+                        capturedCompleted = true
+                        isHoldingFinger = false
+                        scanProgress = 1f
+                        promptHint = "1 fingerprint recognized"
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onSaveInAppFingerprint(profile)
+                    } else {
+                        collectedSamples.clear()
+                        scanProgress = 0f
+                        isHoldingFinger = false
+                        promptHint = "Could not read finger steadily — try again"
+                    }
+                    break
+                }
+            }
+            delay(58L)
+        }
+    }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = scanProgress,
+        animationSpec = tween(durationMillis = 120),
+        label = "fp_enroll_progress",
+    )
+    val ringColor by animateColorAsState(
+        targetValue = when {
+            capturedCompleted -> Color(0xFF16A34A)
+            isHoldingFinger -> Color(0xFF22C55E)
+            else -> Color(0xFFD4D4D4)
+        },
+        animationSpec = tween(180),
+        label = "fp_ring_color",
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = null,
+                    tint = Color(0xFF0F0F0F),
+                    modifier = Modifier.size(26.dp),
+                )
+                Column {
+                    Text(
+                        text = "Fingerprint Unlock",
+                        color = Color(0xFF0F0F0F),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "In-app scanner for any phone or device sensor",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF606060),
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                // Mode selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val inAppSelected = selectedMode == AppLockFingerprintMode.IN_APP
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (inAppSelected) Color(0xFF0F0F0F) else Color(0xFFF3F3F3),
+                        border = BorderStroke(1.dp, if (inAppSelected) Color(0xFF0F0F0F) else Color(0xFFE5E5E5)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedMode = AppLockFingerprintMode.IN_APP }
+                            .testTag("fp_mode_in_app_tab"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "In-App Scanner",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (inAppSelected) Color.White else Color(0xFF0F0F0F),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Text(
+                                text = "Works on all phones",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (inAppSelected) Color.White.copy(alpha = 0.78f) else Color(0xFF606060),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    val deviceSelected = selectedMode == AppLockFingerprintMode.DEVICE
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (deviceSelected) Color(0xFF0F0F0F) else Color(0xFFF3F3F3),
+                        border = BorderStroke(1.dp, if (deviceSelected) Color(0xFF0F0F0F) else Color(0xFFE5E5E5)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedMode = AppLockFingerprintMode.DEVICE }
+                            .testTag("fp_mode_device_tab"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Phone Sensor",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (deviceSelected) Color.White else Color(0xFF0F0F0F),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Text(
+                                text = "System biometrics",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (deviceSelected) Color.White.copy(alpha = 0.78f) else Color(0xFF606060),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                if (selectedMode == AppLockFingerprintMode.IN_APP) {
+                    // Outlined box for placing user's finger with circular green scan progress
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFFF7F7F8),
+                        border = BorderStroke(
+                            1.5.dp,
+                            when {
+                                capturedCompleted -> Color(0xFF16A34A)
+                                isHoldingFinger -> Color(0xFF22C55E)
+                                else -> Color(0xFFD4D4D4)
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .onSizeChanged { sensorBoxSize = it }
+                            .pointerInteropFilter { event ->
+                                if (capturedCompleted) return@pointerInteropFilter false
+                                val w = sensorBoxSize.width.toFloat().coerceAtLeast(1f)
+                                val h = sensorBoxSize.height.toFloat().coerceAtLeast(1f)
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                                        if (event.pointerCount > 1) {
+                                            isHoldingFinger = false
+                                            collectedSamples.clear()
+                                            scanProgress = 0f
+                                            promptHint = "Use only one finger inside the box"
+                                            return@pointerInteropFilter true
+                                        }
+                                        val normDist = InAppFingerprintEngine.isInsideCircle(event.x, event.y, w, h)
+                                        if (normDist <= 0.96f) {
+                                            latestSample = FingerTouchSample(
+                                                touchMajor = event.touchMajor,
+                                                touchMinor = event.touchMinor,
+                                                size = event.size,
+                                                pressure = event.pressure,
+                                                normDistFromCenter = normDist,
+                                            )
+                                            if (!isHoldingFinger) {
+                                                collectedSamples.clear()
+                                                scanProgress = 0f
+                                                isHoldingFinger = true
+                                                promptHint = "Scanning fingerprint… hold steady"
+                                            }
+                                        } else {
+                                            isHoldingFinger = false
+                                            collectedSamples.clear()
+                                            scanProgress = 0f
+                                            promptHint = "Center your finger inside the circle"
+                                        }
+                                        true
+                                    }
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                        if (!capturedCompleted && isHoldingFinger) {
+                                            isHoldingFinger = false
+                                            collectedSamples.clear()
+                                            scanProgress = 0f
+                                            promptHint = "Hold until the green circle reaches 100%"
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .testTag("in_app_fingerprint_capture_box"),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier.size(134.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val strokePx = 6.dp.toPx()
+                                    drawArc(
+                                        color = Color(0xFFE5E7EB),
+                                        startAngle = 0f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                                    )
+                                    if (animatedProgress > 0.01f) {
+                                        drawArc(
+                                            color = ringColor,
+                                            startAngle = -90f,
+                                            sweepAngle = animatedProgress * 360f,
+                                            useCenter = false,
+                                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (capturedCompleted) Color(0xFFE6F4EA) else Color.White,
+                                    border = BorderStroke(1.dp, ringColor.copy(alpha = 0.4f)),
+                                    modifier = Modifier.size(102.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (capturedCompleted) {
+                                                Icons.Rounded.CheckCircle
+                                            } else {
+                                                Icons.Rounded.Fingerprint
+                                            },
+                                            contentDescription = "Fingerprint capture area",
+                                            tint = if (capturedCompleted) Color(0xFF16A34A) else if (isHoldingFinger) Color(0xFF16A34A) else Color(0xFF0F0F0F),
+                                            modifier = Modifier.size(54.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "${(animatedProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (capturedCompleted || isHoldingFinger) Color(0xFF0F7B3F) else Color(0xFF606060),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp),
+                            )
+                        }
+                    }
+
+                    if (capturedCompleted) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFE6F4EA),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF0F7B3F),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "1 fingerprint recognized",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF0F7B3F),
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = promptHint,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFF404040),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    // Phone System Sensor tab
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFF7F7F8),
+                        border = BorderStroke(1.dp, Color(0xFFE5E5E5)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
+                                tint = Color(0xFF0F0F0F),
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Text(
+                                text = when (deviceStatus) {
+                                    DeviceBiometricStatus.READY ->
+                                        if (deviceVerified) {
+                                            "Phone fingerprint verified and active!"
+                                        } else {
+                                            "Your phone has a hardware fingerprint sensor with enrolled fingerprints ready."
+                                        }
+                                    DeviceBiometricStatus.NOT_ENROLLED ->
+                                        "This phone has biometric hardware, but no fingerprint is enrolled in Android Settings yet."
+                                    DeviceBiometricStatus.NO_HARDWARE ->
+                                        "No hardware fingerprint sensor was detected on this phone. Use the In-App Scanner instead — it works on every device!"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                color = Color(0xFF404040),
+                                textAlign = TextAlign.Center,
+                            )
+
+                            when (deviceStatus) {
+                                DeviceBiometricStatus.READY -> {
+                                    Button(
+                                        onClick = {
+                                            val act = context as? FragmentActivity
+                                            if (act != null) {
+                                                DeviceBiometricHelper.showDeviceBiometricPrompt(
+                                                    activity = act,
+                                                    title = "Verify Phone Fingerprint",
+                                                    subtitle = "Confirm your device fingerprint for Smilesleep App Lock",
+                                                    onSuccess = {
+                                                        deviceVerified = true
+                                                        onEnableDeviceFingerprint()
+                                                    },
+                                                    onError = { msg ->
+                                                        deviceVerified = false
+                                                        promptHint = msg
+                                                    },
+                                                )
+                                            } else {
+                                                deviceVerified = true
+                                                onEnableDeviceFingerprint()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0F0F0F),
+                                            contentColor = Color.White,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("fp_device_verify_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (deviceVerified) "Phone Fingerprint Active" else "Verify & Use Phone Sensor",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                DeviceBiometricStatus.NOT_ENROLLED -> {
+                                    Button(
+                                        onClick = {
+                                            DeviceBiometricHelper.openDeviceFingerprintSettings(context)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0F0F0F),
+                                            contentColor = Color.White,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("fp_open_device_settings_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Add in Phone Settings",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                DeviceBiometricStatus.NO_HARDWARE -> {
+                                    Button(
+                                        onClick = { selectedMode = AppLockFingerprintMode.IN_APP },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0F0F0F),
+                                            contentColor = Color.White,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp),
+                                    ) {
+                                        Text("Use In-App Scanner", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF0F0F0F),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = if (capturedCompleted || deviceVerified) "Done" else "Close",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        },
+        dismissButton = {
+            if (selectedMode == AppLockFingerprintMode.IN_APP && capturedCompleted) {
+                TextButton(
+                    onClick = {
+                        collectedSamples.clear()
+                        latestSample = null
+                        isHoldingFinger = false
+                        scanProgress = 0f
+                        capturedCompleted = false
+                        promptHint = "Place your finger inside the box and hold steadily"
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF0F0F0F))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Scan Again", color = Color(0xFF0F0F0F), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        },
+    )
+}
+

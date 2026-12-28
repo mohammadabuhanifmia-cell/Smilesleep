@@ -4880,14 +4880,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaTypingClearJob?.cancel()
         val now = System.currentTimeMillis()
         if (isTyping) {
-            if (now - lastTypingPingMs > 1_200L) {
+            if (now - lastTypingPingMs > 900L) {
                 lastTypingPingMs = now
                 viewModelScope.launch {
                     repo.setArenaTypingState(chatId, true, members, roomTitle)
                 }
             }
             arenaTypingClearJob = viewModelScope.launch {
-                kotlinx.coroutines.delay(3_500L)
+                kotlinx.coroutines.delay(4_000L)
                 lastTypingPingMs = 0L
                 repo.setArenaTypingState(chatId, false, members, roomTitle)
             }
@@ -4905,7 +4905,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         if (myUid in existing && existing.size == 2) return existing.sorted()
         if (chatId.startsWith("dm_")) {
             val rest = chatId.removePrefix("dm_")
-            val other = rest.replace(myUid, "").trim('_')
+            val bySplit = rest.split("_").filter { it.isNotBlank() && it != myUid }
+            val other = when {
+                bySplit.size == 1 -> bySplit.first()
+                rest.startsWith("${myUid}_") -> rest.removePrefix("${myUid}_")
+                rest.endsWith("_$myUid") -> rest.removeSuffix("_$myUid")
+                else -> ""
+            }
             if (other.isNotBlank() && other != myUid) return listOf(myUid, other).sorted()
         }
         return existing.take(2)

@@ -298,7 +298,7 @@ fun ArenaMessageStatusTicks(
     tintDefault: Color,
     modifier: Modifier = Modifier,
 ) {
-    val blueReadColor = Color(0xFF1D9BF0)
+    val blueReadColor = Color(0xFF53BDEB)
     when (state) {
         ArenaMessageDeliveryState.PENDING_OFFLINE -> Icon(
             imageVector = Icons.Rounded.Schedule,

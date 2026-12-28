@@ -5,9 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +51,13 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -143,6 +150,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatArenaScreen(
     isSignedIn: Boolean,
@@ -290,6 +298,7 @@ fun ChatArenaScreen(
     }
 
     var subTab by remember { mutableIntStateOf(0) } // 0=Chats, 1=Events, 2=Contacts
+    var chatsSearchQuery by rememberSaveable { mutableStateOf("") }
     var showProfileDialog by remember { mutableStateOf(false) }
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
@@ -364,6 +373,7 @@ fun ChatArenaScreen(
             chatId = activeChatId,
             roomTitle = currentEventRoom?.title?.ifBlank { resolvedTitle } ?: resolvedTitle,
             peerProfile = activeChatPeerProfile,
+            myProfile = myProfile,
             myUid = myUid,
             messages = activeMessages,
             wallpaperId = wallpaperId,
@@ -824,301 +834,392 @@ fun ChatArenaScreen(
 
                     when (subTab) {
                         0 -> {
-                            // Redesigned Illustrated Regional Country Lounge Card (zero truncation)
-                            item(key = "regional_lounge_card") {
-                                val currentCountryCode = (myProfile?.homeServerCode?.takeIf { it.trim().length == 2 }
-                                    ?: activeLoungeCountryCode.takeIf { it.trim().length == 2 }
-                                    ?: "US").uppercase()
-                                val currentCountryName = remember(currentCountryCode) { serverCountryName(currentCountryCode) }
-                                val memberCount = countryMemberCounts[currentCountryCode] ?: 0
+                            val searchQ = chatsSearchQuery.trim()
+                            val mutedSubTint = if (smile.isNight) Color(0xFF8696A0) else Color(0xFF667781)
+                            val waDividerColor = if (smile.isNight) Color(0xFF222D34) else Color(0xFFECEEF0)
+
+                            // WhatsApp-style Pill Search Bar (strictly "Search")
+                            item(key = "arena_chats_search_bar") {
                                 Surface(
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = smile.cardSurface,
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
-                                    shadowElevation = 3.dp,
+                                    shape = RoundedCornerShape(50),
+                                    color = if (smile.isNight) Color(0xFF202C33) else Color(0xFFF0F2F5),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .clickable {
-                                            if (myProfile == null) showProfileDialog = true
-                                            else onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
-                                        }
-                                        .testTag("arena_global_lounge_card"),
+                                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                                        .height(46.dp)
+                                        .testTag("arena_chats_search_bar"),
                                 ) {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(142.dp),
+                                            .fillMaxSize()
+                                            .padding(start = 16.dp, end = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.img_lounge_card_banner),
-                                            contentDescription = activeLoungeTitle,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = "Search chats",
+                                            tint = mutedSubTint,
+                                            modifier = Modifier.size(21.dp),
                                         )
                                         Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color(0x450B1628), Color(0xD80B1628)),
-                                                    ),
-                                                ),
-                                        )
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(16.dp),
-                                            verticalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart,
                                         ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(50),
-                                                    color = Color(0x990F172A),
-                                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f)),
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
-                                                    ) {
-                                                        CountryIllustrationBadge(
-                                                            countryCode = currentCountryCode,
-                                                            size = 18.dp,
-                                                        )
-                                                        Text(
-                                                            text = "$currentCountryCode • $memberCount member${if (memberCount == 1) "" else "s"}",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = Color.White,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                }
+                                            if (chatsSearchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Search",
+                                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                                    color = mutedSubTint,
+                                                    maxLines = 1,
+                                                )
                                             }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.Bottom,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                val cleanLoungeTitle = remember(activeLoungeTitle, currentCountryName) {
-                                                    stripLeadingFlagEmoji(activeLoungeTitle).ifBlank { "$currentCountryName Lounge" }
-                                                }
-                                                val cycleLines = remember(loungeRecentMessages, globalRoom?.lastMessageText, globalRoom?.lastMessageSenderName, currentCountryName) {
-                                                    val fromMsgs = loungeRecentMessages
-                                                        .filter { !it.deletedForEveryone && it.text.isNotBlank() }
-                                                        .takeLast(8)
-                                                        .reversed()
-                                                        .map { msg ->
-                                                            val who = msg.senderName.ifBlank { "Member" }
-                                                            "$who: ${msg.text.replace('\n', ' ').trim()}"
-                                                        }
-                                                    when {
-                                                        fromMsgs.size >= 2 -> fromMsgs
-                                                        fromMsgs.size == 1 -> fromMsgs + listOf(
-                                                            "Safe community space • Share sleep tips & du'a",
-                                                        )
-                                                        !globalRoom?.lastMessageText.isNullOrBlank() -> listOf(
-                                                            "${globalRoom?.lastMessageSenderName?.ifBlank { "Member" } ?: "Member"}: ${globalRoom?.lastMessageText.orEmpty().trim()}",
-                                                            "Peaceful community lounge in $currentCountryName",
-                                                            "Say salam & support fellow sleepers tonight",
-                                                        )
-                                                        else -> listOf(
-                                                            "Peaceful community lounge in $currentCountryName",
-                                                            "Share calm sleep routines, dhikr & encouragement",
-                                                        )
-                                                    }
-                                                }
-                                                var cycleIndex by remember(cycleLines) { mutableIntStateOf(0) }
-                                                LaunchedEffect(cycleLines) {
-                                                    if (cycleLines.size > 1) {
-                                                        while (true) {
-                                                            kotlinx.coroutines.delay(4500L)
-                                                            cycleIndex = (cycleIndex + 1) % cycleLines.size
-                                                        }
-                                                    }
-                                                }
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = cleanLoungeTitle,
-                                                        style = MaterialTheme.typography.titleLarge.copy(
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            color = Color.White,
-                                                        ),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    AnimatedContent(
-                                                        targetState = cycleLines.getOrElse(cycleIndex) { "" },
-                                                        transitionSpec = {
-                                                            fadeIn(tween(350)) togetherWith fadeOut(tween(280))
-                                                        },
-                                                        label = "lounge_message_cycle",
-                                                    ) { line ->
-                                                        Text(
-                                                            text = line,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = Color.White.copy(alpha = 0.90f),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    }
-                                                }
-                                                val loungeUnread = unreadCountsByChat[activeLoungeChatId] ?: 0
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    if (loungeUnread > 0) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = Color(0xFF25D366),
-                                                            shadowElevation = 2.dp,
-                                                            modifier = Modifier.heightIn(min = 24.dp).widthIn(min = 24.dp),
-                                                        ) {
-                                                            Box(
-                                                                contentAlignment = Alignment.Center,
-                                                                modifier = Modifier.padding(horizontal = 6.dp),
-                                                            ) {
-                                                                Text(
-                                                                    text = if (loungeUnread > 99) "99+" else loungeUnread.toString(),
-                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                                    color = Color.White,
-                                                                    maxLines = 1,
-                                                                    softWrap = false,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    Surface(
-                                                        shape = RoundedCornerShape(50),
-                                                        color = Color.White,
-                                                    ) {
-                                                        Text(
-                                                            text = "Enter",
-                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                            color = Color(0xFF0E4A8A),
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                                                        )
-                                                    }
-                                                }
+                                            BasicTextField(
+                                                value = chatsSearchQuery,
+                                                onValueChange = { chatsSearchQuery = it.take(80) },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                    fontSize = 15.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
+                                                cursorBrush = SolidColor(primary),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("arena_chats_search_input"),
+                                            )
+                                        }
+                                        if (chatsSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { chatsSearchQuery = "" }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Clear search",
+                                                    tint = mutedSubTint,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // Pinned Official Robo Safety & Support Chat
-                            item(key = "pinned_robo_chat_card") {
-                                val roboOnline = RoboModerator.isRoboOnline(presenceNowMs)
-                                val roboPresence = RoboModerator.roboPresenceLabel(presenceNowMs)
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = smile.cardSurface,
-                                    border = BorderStroke(1.dp, primary.copy(alpha = if (roboOnline) 0.30f else 0.16f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable {
-                                            if (myProfile == null) {
-                                                showProfileDialog = true
-                                            } else {
-                                                onOpenChat(
-                                                    RoboModerator.ROBO_CHAT_ID,
-                                                    RoboModerator.ROBO_NAME,
-                                                    listOf(RoboModerator.ROBO_UID),
-                                                )
+                            val currentCountryCode = (myProfile?.homeServerCode?.takeIf { it.trim().length == 2 }
+                                ?: activeLoungeCountryCode.takeIf { it.trim().length == 2 }
+                                ?: "US").uppercase()
+                            val currentCountryName = serverCountryName(currentCountryCode)
+                            val showLounge = searchQ.isEmpty() ||
+                                activeLoungeTitle.contains(searchQ, ignoreCase = true) ||
+                                currentCountryName.contains(searchQ, ignoreCase = true) ||
+                                (globalRoom?.lastMessageText?.contains(searchQ, ignoreCase = true) == true)
+
+                            if (showLounge) {
+                                // Redesigned Illustrated Regional Country Lounge Card (zero truncation)
+                                item(key = "regional_lounge_card") {
+                                    val memberCount = countryMemberCounts[currentCountryCode] ?: 0
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = smile.cardSurface,
+                                        border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .clickable {
+                                                if (myProfile == null) showProfileDialog = true
+                                                else onOpenChat(activeLoungeChatId, activeLoungeTitle, emptyList())
                                             }
-                                        }
-                                        .testTag("arena_robo_chat_row"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            .testTag("arena_global_lounge_card"),
                                     ) {
-                                        Box(modifier = Modifier.size(48.dp)) {
-                                            ArenaAvatar(
-                                                displayName = RoboModerator.ROBO_NAME,
-                                                avatarBase64 = null,
-                                                avatarUrl = RoboModerator.ROBO_LOGO_URL,
-                                                decorationUrl = RoboModerator.ROBO_DECORATION_URL,
-                                                isPro = true,
-                                                size = 48.dp,
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(142.dp),
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.img_lounge_card_banner),
+                                                contentDescription = activeLoungeTitle,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                             Box(
                                                 modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .size(13.dp)
-                                                    .clip(CircleShape)
-                                                    .background(smile.cardSurface)
-                                                    .padding(2.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (roboOnline) Color(0xFF16A34A) else Color(0xFF94A3B8)),
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            listOf(Color(0x450B1628), Color(0xD80B1628)),
+                                                        ),
+                                                    ),
                                             )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(16.dp),
+                                                verticalArrangement = Arrangement.SpaceBetween,
                                             ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = Color(0x990F172A),
+                                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f)),
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                                                        ) {
+                                                            CountryIllustrationBadge(
+                                                                countryCode = currentCountryCode,
+                                                                size = 18.dp,
+                                                            )
+                                                            Text(
+                                                                text = "$currentCountryCode • $memberCount member${if (memberCount == 1) "" else "s"}",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                color = Color.White,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.Bottom,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    val cleanLoungeTitle = remember(activeLoungeTitle, currentCountryName) {
+                                                        stripLeadingFlagEmoji(activeLoungeTitle).ifBlank { "$currentCountryName Lounge" }
+                                                    }
+                                                    val cycleLines = remember(loungeRecentMessages, globalRoom?.lastMessageText, globalRoom?.lastMessageSenderName, currentCountryName) {
+                                                        val fromMsgs = loungeRecentMessages
+                                                            .filter { !it.deletedForEveryone && it.text.isNotBlank() }
+                                                            .takeLast(8)
+                                                            .reversed()
+                                                            .map { msg ->
+                                                                val who = msg.senderName.ifBlank { "Member" }
+                                                                "$who: ${msg.text.replace('\n', ' ').trim()}"
+                                                            }
+                                                        when {
+                                                            fromMsgs.size >= 2 -> fromMsgs
+                                                            fromMsgs.size == 1 -> fromMsgs + listOf(
+                                                                "Safe community space • Share sleep tips & du'a",
+                                                            )
+                                                            !globalRoom?.lastMessageText.isNullOrBlank() -> listOf(
+                                                                "${globalRoom?.lastMessageSenderName?.ifBlank { "Member" } ?: "Member"}: ${globalRoom?.lastMessageText.orEmpty().trim()}",
+                                                                "Peaceful community lounge in $currentCountryName",
+                                                                "Say salam & support fellow sleepers tonight",
+                                                            )
+                                                            else -> listOf(
+                                                                "Peaceful community lounge in $currentCountryName",
+                                                                "Share calm sleep routines, dhikr & encouragement",
+                                                            )
+                                                        }
+                                                    }
+                                                    var cycleIndex by remember(cycleLines) { mutableIntStateOf(0) }
+                                                    LaunchedEffect(cycleLines) {
+                                                        if (cycleLines.size > 1) {
+                                                            while (true) {
+                                                                kotlinx.coroutines.delay(4500L)
+                                                                cycleIndex = (cycleIndex + 1) % cycleLines.size
+                                                            }
+                                                        }
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = cleanLoungeTitle,
+                                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = Color.White,
+                                                            ),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        AnimatedContent(
+                                                            targetState = cycleLines.getOrElse(cycleIndex) { "" },
+                                                            transitionSpec = {
+                                                                fadeIn(tween(350)) togetherWith fadeOut(tween(280))
+                                                            },
+                                                            label = "lounge_message_cycle",
+                                                        ) { line ->
+                                                            Text(
+                                                                text = line,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = Color.White.copy(alpha = 0.90f),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                    }
+                                                    val loungeUnread = unreadCountsByChat[activeLoungeChatId] ?: 0
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        if (loungeUnread > 0) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = Color(0xFF25D366),
+                                                                shadowElevation = 2.dp,
+                                                                modifier = Modifier.heightIn(min = 24.dp).widthIn(min = 24.dp),
+                                                            ) {
+                                                                Box(
+                                                                    contentAlignment = Alignment.Center,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (loungeUnread > 99) "99+" else loungeUnread.toString(),
+                                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                                        color = Color.White,
+                                                                        maxLines = 1,
+                                                                        softWrap = false,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = Color.White,
+                                                        ) {
+                                                            Text(
+                                                                text = "Enter",
+                                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                                color = Color(0xFF0E4A8A),
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val showRobo = searchQ.isEmpty() ||
+                                RoboModerator.ROBO_NAME.contains(searchQ, ignoreCase = true) ||
+                                "official".contains(searchQ, ignoreCase = true)
+                            if (showRobo) {
+                                // Pinned Official Robo Safety & Support Chat (WhatsApp flat row style)
+                                item(key = "pinned_robo_chat_card") {
+                                    val roboOnline = RoboModerator.isRoboOnline(presenceNowMs)
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (myProfile == null) {
+                                                        showProfileDialog = true
+                                                    } else {
+                                                        onOpenChat(
+                                                            RoboModerator.ROBO_CHAT_ID,
+                                                            RoboModerator.ROBO_NAME,
+                                                            listOf(RoboModerator.ROBO_UID),
+                                                        )
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                .testTag("arena_robo_chat_row"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(modifier = Modifier.size(52.dp)) {
+                                                ArenaAvatar(
+                                                    displayName = RoboModerator.ROBO_NAME,
+                                                    avatarBase64 = null,
+                                                    avatarUrl = RoboModerator.ROBO_LOGO_URL,
+                                                    decorationUrl = RoboModerator.ROBO_DECORATION_URL,
+                                                    isPro = true,
+                                                    size = 52.dp,
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .size(13.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.background)
+                                                        .padding(2.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (roboOnline) Color(0xFF25D366) else Color(0xFF94A3B8)),
+                                                )
+                                            }
+                                            Spacer(Modifier.width(14.dp))
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = RoboModerator.ROBO_NAME,
+                                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 16.sp,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = smile.mutedPill,
+                                                        ) {
+                                                            Text(
+                                                                text = RoboModerator.ROBO_BADGE,
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    letterSpacing = 0.5.sp,
+                                                                ),
+                                                                color = mutedSubTint,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = "Official",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                                        color = mutedSubTint,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                                 Text(
-                                                    text = RoboModerator.ROBO_NAME,
-                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    text = "App updates, new events & official notices",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                                    color = mutedSubTint,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = primary.copy(alpha = 0.14f),
-                                                ) {
-                                                    Text(
-                                                        text = RoboModerator.ROBO_BADGE,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 9.sp,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            letterSpacing = 0.5.sp,
-                                                        ),
-                                                        color = primary,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    )
-                                                }
                                             }
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = "App updates, new events & official notices",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "Official",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = primary,
-                                            maxLines = 1,
-                                            softWrap = false,
+                                        HorizontalDivider(
+                                            color = waDividerColor,
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(start = 82.dp, end = 16.dp),
                                         )
                                     }
                                 }
                             }
 
-                            // Event Group Chats + 1-on-1 Direct Message Rooms (smartly sorted: active typers & most recent talk first)
+                            // Event Group Chats + 1-on-1 Direct Message Rooms (WhatsApp flat rows, sorted by typing & recency)
                             val eventRooms = dmRooms.filter {
-                                it.isEvent || com.example.data.isEventChatId(it.id)
+                                (it.isEvent || com.example.data.isEventChatId(it.id)) &&
+                                    (searchQ.isEmpty() || it.title.contains(searchQ, ignoreCase = true) || it.lastMessageText.contains(searchQ, ignoreCase = true))
                             }.sortedWith(
                                 compareByDescending<ArenaChatRoom> { room ->
                                     room.typingByUid.any { (uid, ts) ->
@@ -1131,29 +1232,28 @@ fun ChatArenaScreen(
                                     val timeStr = remember(room.lastMessageAtMs) {
                                         if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = smile.cardSurface,
-                                        border = BorderStroke(1.dp, if (room.eventEnded) smile.divider else primary.copy(alpha = 0.28f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .clickable {
-                                                if (myProfile == null) showProfileDialog = true
-                                                else onOpenChat(room.id, room.title, room.memberUids)
-                                            }
-                                            .testTag("arena_event_room_${room.id}"),
-                                    ) {
+                                    val evtUnread = unreadCountsByChat[room.id] ?: 0
+                                    val evtTyping = room.typingByUid.any { (uid, ts) ->
+                                        uid != myUid && uid !in blockedUsers.keys &&
+                                            ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                    }
+                                    Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(
-                                            modifier = Modifier.padding(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (myProfile == null) showProfileDialog = true
+                                                    else onOpenChat(room.id, room.title, room.memberUids)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                .testTag("arena_event_room_${room.id}"),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(48.dp)
+                                                    .size(52.dp)
                                                     .clip(CircleShape)
-                                                    .background(smile.blueSoft),
+                                                    .background(smile.mutedPill),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 if (room.eventImageUrl?.startsWith("https://") == true) {
@@ -1167,136 +1267,160 @@ fun ChatArenaScreen(
                                                     Icon(
                                                         Icons.Rounded.Groups,
                                                         contentDescription = null,
-                                                        tint = primary,
-                                                        modifier = Modifier.size(24.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(26.dp),
                                                     )
                                                 }
                                             }
-                                            Spacer(Modifier.width(12.dp))
-                                            val evtUnread = unreadCountsByChat[room.id] ?: 0
-                                            val evtTyping = room.typingByUid.any { (uid, ts) ->
-                                                uid != myUid && uid !in blockedUsers.keys &&
-                                                    ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Spacer(Modifier.width(14.dp))
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
                                                 Row(
+                                                    modifier = Modifier.fillMaxWidth(),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
                                                 ) {
-                                                    Text(
-                                                        text = room.title,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false),
-                                                    )
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = if (room.eventEnded) Color(0xFFDC2626).copy(alpha = 0.14f) else primary.copy(alpha = 0.14f),
+                                                    Row(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         Text(
-                                                            text = if (room.eventEnded) "ENDED" else "EVENT",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = if (room.eventEnded) Color(0xFFDC2626) else primary,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                            text = room.title,
+                                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 16.sp,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
                                                         )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = when {
-                                                        room.eventEnded -> "This event has ended • ${room.memberUids.size} members"
-                                                        evtTyping -> "Someone is typing…"
-                                                        room.lastMessageText.isNotBlank() && room.lastMessageSenderName.isNotBlank() ->
-                                                            "${room.lastMessageSenderName}: ${room.lastMessageText}"
-                                                        else -> room.lastMessageText.ifBlank { "${room.memberUids.size} members • Tap to chat" }
-                                                    },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = when {
-                                                        evtTyping -> Color(0xFF25D366)
-                                                        evtUnread > 0 -> MaterialTheme.colorScheme.onSurface
-                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    fontWeight = if (evtTyping || evtUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            Column(
-                                                horizontalAlignment = Alignment.End,
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                if (timeStr.isNotEmpty()) {
-                                                    Text(
-                                                        text = timeStr,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = if (evtUnread > 0) FontWeight.Bold else FontWeight.Normal,
-                                                        ),
-                                                        color = if (evtUnread > 0) Color(0xFF25D366) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                if (evtUnread > 0) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = Color(0xFF25D366),
-                                                        modifier = Modifier.heightIn(min = 21.dp).widthIn(min = 21.dp),
-                                                    ) {
-                                                        Box(
-                                                            contentAlignment = Alignment.Center,
-                                                            modifier = Modifier.padding(horizontal = 5.dp),
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = if (room.eventEnded) Color(0xFFDC2626).copy(alpha = 0.14f) else smile.mutedPill,
                                                         ) {
                                                             Text(
-                                                                text = if (evtUnread > 99) "99+" else evtUnread.toString(),
+                                                                text = if (room.eventEnded) "ENDED" else "EVENT",
                                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                                    fontSize = 10.5.sp,
-                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    fontSize = 9.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
                                                                 ),
-                                                                color = Color.White,
-                                                                maxLines = 1,
-                                                                softWrap = false,
+                                                                color = if (room.eventEnded) Color(0xFFDC2626) else mutedSubTint,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
                                                             )
                                                         }
                                                     }
-                                                } else {
-                                                    MemberCountBadge(
-                                                        count = room.memberUids.size,
-                                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        iconSize = 15.dp,
-                                                    )
-                                                }
-                                            }
-                                            if (room.eventEnded && (isAdminUser || room.eventAdminUid == myUid)) {
-                                                IconButton(
-                                                    onClick = {
-                                                        eventRoomToDeleteConfirm = Triple(
-                                                            room.eventId.orEmpty(),
-                                                            room.id,
-                                                            room.title,
+                                                    if (timeStr.isNotEmpty()) {
+                                                        Text(
+                                                            text = timeStr,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 12.sp,
+                                                                fontWeight = if (evtUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                            ),
+                                                            color = if (evtUnread > 0) Color(0xFF25D366) else mutedSubTint,
                                                         )
-                                                    },
-                                                    modifier = Modifier.testTag("arena_list_delete_event_${room.id}"),
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.DeleteOutline,
-                                                        contentDescription = "Delete ended event",
-                                                        tint = Color(0xFFDC2626),
+                                                    Text(
+                                                        text = when {
+                                                            room.eventEnded -> "This event has ended • ${room.memberUids.size} members"
+                                                            evtTyping -> "Someone is typing…"
+                                                            room.lastMessageText.isNotBlank() && room.lastMessageSenderName.isNotBlank() ->
+                                                                "${room.lastMessageSenderName}: ${room.lastMessageText}"
+                                                            else -> room.lastMessageText.ifBlank { "${room.memberUids.size} members • Tap to chat" }
+                                                        },
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                                        color = when {
+                                                            evtTyping -> Color(0xFF25D366)
+                                                            evtUnread > 0 -> MaterialTheme.colorScheme.onSurface
+                                                            else -> mutedSubTint
+                                                        },
+                                                        fontWeight = if (evtTyping || evtUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
                                                     )
+                                                    if (evtUnread > 0) {
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = Color(0xFF25D366),
+                                                            modifier = Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp),
+                                                        ) {
+                                                            Box(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier.padding(horizontal = 6.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = if (evtUnread > 99) "99+" else evtUnread.toString(),
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontSize = 11.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                    ),
+                                                                    color = Color.White,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                )
+                                                            }
+                                                        }
+                                                    } else if (room.eventEnded && (isAdminUser || room.eventAdminUid == myUid)) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                eventRoomToDeleteConfirm = Triple(
+                                                                    room.eventId.orEmpty(),
+                                                                    room.id,
+                                                                    room.title,
+                                                                )
+                                                            },
+                                                            modifier = Modifier.testTag("arena_list_delete_event_${room.id}"),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                                contentDescription = "Delete ended event",
+                                                                tint = Color(0xFFDC2626),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
+                                        HorizontalDivider(
+                                            color = waDividerColor,
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+                                        )
                                     }
                                 }
                             }
 
-                            val privateRooms = dmRooms.filter {
-                                !it.isGlobal && !isRegionalLoungeChatId(it.id) &&
-                                    !it.isEvent && !com.example.data.isEventChatId(it.id) &&
-                                    (
-                                        it.lastMessageAtMs > 0L ||
-                                            it.lastMessageText.isNotBlank() ||
-                                            it.typingByUid.any { (uid, ts) ->
-                                                uid != myUid && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
-                                            }
-                                        )
+                            val privateRooms = dmRooms.filter { room ->
+                                if (room.isGlobal || isRegionalLoungeChatId(room.id) || room.isEvent || com.example.data.isEventChatId(room.id)) {
+                                    return@filter false
+                                }
+                                val hasHistory = room.lastMessageAtMs > 0L ||
+                                    room.lastMessageText.isNotBlank() ||
+                                    room.typingByUid.any { (uid, ts) ->
+                                        uid != myUid && ts > 0L && (presenceNowMs - ts) in -45_000L..10_000L
+                                    }
+                                if (!hasHistory) return@filter false
+                                if (searchQ.isEmpty()) return@filter true
+                                val pid = room.memberUids.firstOrNull { it != myUid }
+                                    ?: room.id.removePrefix("dm_").split("_").firstOrNull { it != myUid }
+                                val c = pid?.let { uid -> contacts.firstOrNull { it.contactUid == uid } }
+                                val cp = pid?.let { uid -> peerProfilesCache[uid] }
+                                val dm = pid?.let { uid -> arenaDirectory.firstOrNull { it.userId == uid } }
+                                val nameMatch = listOfNotNull(c?.preferredName, cp?.displayName, dm?.displayName, cp?.handle, dm?.handle, room.lastMessageSenderName)
+                                    .any { it.contains(searchQ, ignoreCase = true) }
+                                nameMatch || room.lastMessageText.contains(searchQ, ignoreCase = true)
                             }.sortedWith(
                                 compareByDescending<ArenaChatRoom> { room ->
                                     room.typingByUid.any { (uid, ts) ->
@@ -1304,7 +1428,7 @@ fun ChatArenaScreen(
                                     }
                                 }.thenByDescending { it.lastMessageAtMs },
                             )
-                            if (privateRooms.isEmpty() && eventRooms.isEmpty()) {
+                            if (privateRooms.isEmpty() && eventRooms.isEmpty() && searchQ.isEmpty()) {
                                 item(key = "empty_dms_hint") {
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
@@ -1336,6 +1460,18 @@ fun ChatArenaScreen(
                                         }
                                     }
                                 }
+                            } else if (privateRooms.isEmpty() && eventRooms.isEmpty() && !showLounge && !showRobo) {
+                                item(key = "search_empty_chats") {
+                                    Text(
+                                        text = "No chats matching \"$searchQ\"",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedSubTint,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    )
+                                }
                             } else if (privateRooms.isNotEmpty()) {
                                 items(privateRooms, key = { it.id }) { room ->
                                     val peerUid = room.memberUids.firstOrNull { it != myUid }
@@ -1349,8 +1485,8 @@ fun ChatArenaScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 16.dp)
-                                                .height(74.dp),
-                                            shape = RoundedCornerShape(18.dp),
+                                                .height(70.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                         )
                                     } else {
                                         val label = contact?.preferredName
@@ -1382,6 +1518,7 @@ fun ChatArenaScreen(
                                                 ?: contact?.nameplateUrl,
                                             cosmetics = cosmetics,
                                         )
+                                        val hasPlate = CosmeticMediaSupport.isValidCosmeticSource(nameplateUrl)
                                         val peerLastSeen = cachedPeer?.lastSeenMs ?: dirMember?.lastSeenMs ?: 0L
                                         val isPeerOnline = arenaIsOnline(peerLastSeen, presenceNowMs)
                                         val dmUnread = unreadCountsByChat[room.id] ?: 0
@@ -1392,21 +1529,28 @@ fun ChatArenaScreen(
                                         val timeStr = remember(room.lastMessageAtMs) {
                                             if (room.lastMessageAtMs <= 0L) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(room.lastMessageAtMs))
                                         }
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = smile.cardSurface,
-                                            border = BorderStroke(1.dp, smile.divider),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp)
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .clickable {
-                                                    if (myProfile == null) showProfileDialog = true
-                                                    else onOpenChat(room.id, label, room.memberUids)
-                                                },
-                                        ) {
+                                        val peerBlocked = peerUid != null && peerUid in blockedUsers
+                                        val sentByMe = room.lastMessageSenderUid == myUid
+                                        val previewMsg = room.lastMessageText.trim()
+                                        val isVoicePreview = previewMsg.contains("Voice message", ignoreCase = true) ||
+                                            previewMsg.contains("Voice note", ignoreCase = true) ||
+                                            previewMsg.startsWith("🎤")
+                                        val isPhotoPreview = previewMsg.startsWith("📷") ||
+                                            previewMsg.equals("Photo", ignoreCase = true)
+
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             Row(
-                                                modifier = Modifier.padding(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            if (myProfile == null) showProfileDialog = true
+                                                            else onOpenChat(room.id, label, room.memberUids)
+                                                        },
+                                                        onLongClick = { dmToDeleteConfirm = room.id to label },
+                                                    )
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                    .testTag("arena_dm_row_${room.id}"),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Box {
@@ -1415,7 +1559,7 @@ fun ChatArenaScreen(
                                                         avatarBase64 = avatarBase64,
                                                         isPro = isPeerPro,
                                                         decorationUrl = decorationUrl,
-                                                        size = 48.dp,
+                                                        size = 52.dp,
                                                     )
                                                     if (isPeerOnline) {
                                                         Box(
@@ -1423,111 +1567,171 @@ fun ChatArenaScreen(
                                                                 .align(Alignment.BottomEnd)
                                                                 .size(13.dp)
                                                                 .clip(CircleShape)
-                                                                .background(smile.cardSurface)
+                                                                .background(MaterialTheme.colorScheme.background)
                                                                 .padding(2.dp)
                                                                 .clip(CircleShape)
-                                                                .background(Color(0xFF22C55E)),
+                                                                .background(Color(0xFF25D366)),
                                                         )
                                                     }
                                                 }
-                                                Spacer(Modifier.width(12.dp))
+                                                Spacer(Modifier.width(14.dp))
                                                 Column(
                                                     modifier = Modifier.weight(1f),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(if (hasPlate) 5.dp else 3.dp),
                                                 ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    ) {
+                                                    if (hasPlate) {
+                                                        // Full-width nameplate strip across the top of the row
                                                         ArenaNameplateBanner(
                                                             displayName = label,
                                                             nameplateUrl = nameplateUrl,
                                                             isPro = isPeerPro,
+                                                            showProBadge = false,
                                                             compact = true,
-                                                            modifier = Modifier.weight(1f, fill = false),
+                                                            trailingContent = {
+                                                                if (timeStr.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = timeStr,
+                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                            fontSize = 11.5.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                        ),
+                                                                        color = if (dmUnread > 0) Color(0xFF25D366) else Color.White.copy(alpha = 0.90f),
+                                                                        maxLines = 1,
+                                                                        softWrap = false,
+                                                                    )
+                                                                }
+                                                            },
+                                                            modifier = Modifier.fillMaxWidth(),
                                                         )
-                                                        if (peerUid != null && peerUid in blockedUsers) {
-                                                            Surface(
-                                                                shape = RoundedCornerShape(6.dp),
-                                                                color = Color(0xFFDC2626).copy(alpha = 0.14f),
-                                                            ) {
-                                                                Text(
-                                                                    text = "Blocked",
-                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                                    color = Color(0xFFDC2626),
-                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    val peerBlocked = peerUid != null && peerUid in blockedUsers
-                                                    Text(
-                                                        text = when {
-                                                            peerBlocked -> "Blocked user — tap to manage"
-                                                            isPeerTypingHere -> "typing…"
-                                                            else -> room.lastMessageText.ifBlank { "Open conversation" }
-                                                        },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = when {
-                                                            peerBlocked -> Color(0xFFDC2626)
-                                                            isPeerTypingHere -> Color(0xFF25D366)
-                                                            dmUnread > 0 -> MaterialTheme.colorScheme.onSurface
-                                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                        },
-                                                        fontWeight = if (isPeerTypingHere || dmUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                                Column(
-                                                    horizontalAlignment = Alignment.End,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    if (timeStr.isNotEmpty()) {
-                                                        Text(
-                                                            text = timeStr,
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontWeight = if (dmUnread > 0) FontWeight.Bold else FontWeight.Normal,
-                                                            ),
-                                                            color = if (dmUnread > 0) Color(0xFF25D366) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                    if (dmUnread > 0) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = Color(0xFF25D366),
-                                                            modifier = Modifier.heightIn(min = 21.dp).widthIn(min = 21.dp),
+                                                    } else {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
                                                         ) {
-                                                            Box(
-                                                                contentAlignment = Alignment.Center,
-                                                                modifier = Modifier.padding(horizontal = 5.dp),
+                                                            Row(
+                                                                modifier = Modifier.weight(1f),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                             ) {
                                                                 Text(
-                                                                    text = if (dmUnread > 99) "99+" else dmUnread.toString(),
-                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                        fontSize = 10.5.sp,
-                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                    text = label,
+                                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        fontSize = 16.sp,
                                                                     ),
-                                                                    color = Color.White,
+                                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false),
+                                                                )
+                                                                if (peerBlocked) {
+                                                                    Surface(
+                                                                        shape = RoundedCornerShape(6.dp),
+                                                                        color = Color(0xFFDC2626).copy(alpha = 0.14f),
+                                                                    ) {
+                                                                        Text(
+                                                                            text = "Blocked",
+                                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                            color = Color(0xFFDC2626),
+                                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (timeStr.isNotEmpty()) {
+                                                                Spacer(Modifier.width(8.dp))
+                                                                Text(
+                                                                    text = timeStr,
+                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                        fontSize = 12.sp,
+                                                                        fontWeight = if (dmUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    ),
+                                                                    color = if (dmUnread > 0) Color(0xFF25D366) else mutedSubTint,
                                                                     maxLines = 1,
                                                                     softWrap = false,
                                                                 )
                                                             }
                                                         }
                                                     }
-                                                }
-                                                IconButton(
-                                                    onClick = { dmToDeleteConfirm = room.id to label },
-                                                    modifier = Modifier.testTag("arena_list_delete_dm_${room.id}"),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.DeleteOutline,
-                                                        contentDescription = "Delete conversation",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
+
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    ) {
+                                                        if (!peerBlocked && !isPeerTypingHere && sentByMe && previewMsg.isNotEmpty()) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.DoneAll,
+                                                                contentDescription = null,
+                                                                tint = if (dmUnread == 0) Color(0xFF53BDEB) else mutedSubTint,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                        if (!peerBlocked && !isPeerTypingHere && isVoicePreview) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Mic,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFF53BDEB),
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        } else if (!peerBlocked && !isPeerTypingHere && isPhotoPreview) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Photo,
+                                                                contentDescription = null,
+                                                                tint = mutedSubTint,
+                                                                modifier = Modifier.size(15.dp),
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = when {
+                                                                peerBlocked -> "Blocked user — tap to manage"
+                                                                isPeerTypingHere -> "typing…"
+                                                                else -> previewMsg.ifBlank { "Open conversation" }
+                                                            },
+                                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                                            color = when {
+                                                                peerBlocked -> Color(0xFFDC2626)
+                                                                isPeerTypingHere -> Color(0xFF25D366)
+                                                                dmUnread > 0 -> MaterialTheme.colorScheme.onSurface
+                                                                else -> mutedSubTint
+                                                            },
+                                                            fontWeight = if (isPeerTypingHere || dmUnread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        if (dmUnread > 0) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = Color(0xFF25D366),
+                                                                modifier = Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp),
+                                                            ) {
+                                                                Box(
+                                                                    contentAlignment = Alignment.Center,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (dmUnread > 99) "99+" else dmUnread.toString(),
+                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                            fontSize = 11.sp,
+                                                                            fontWeight = FontWeight.ExtraBold,
+                                                                        ),
+                                                                        color = Color.White,
+                                                                        maxLines = 1,
+                                                                        softWrap = false,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
+                                            HorizontalDivider(
+                                                color = waDividerColor,
+                                                thickness = 0.5.dp,
+                                                modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+                                            )
                                         }
                                     }
                                 }
@@ -1760,7 +1964,9 @@ fun ChatArenaScreen(
                                                     displayName = contact.preferredName,
                                                     nameplateUrl = plateUrl,
                                                     isPro = isPeerPro,
+                                                    showProBadge = false,
                                                     compact = true,
+                                                    modifier = Modifier.fillMaxWidth(),
                                                 )
                                                 Text(
                                                     text = "@${contact.handle} • ${contact.phoneNumber}",
@@ -1870,7 +2076,9 @@ fun ChatArenaScreen(
                                                         displayName = profile.displayName,
                                                         nameplateUrl = plateUrl,
                                                         isPro = profile.isPro,
+                                                        showProBadge = false,
                                                         compact = true,
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     )
                                                     Text(
                                                         text = "@${profile.handle} • Tap to save nickname",
@@ -2432,7 +2640,6 @@ private fun AddArenaContactDialog(
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f, fill = false),
                                                     )
-                                                    if (member.isPro) ArenaProBadgePill(compact = true)
                                                 }
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -2541,7 +2748,6 @@ private fun AddArenaContactDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                             ) {
                                                 Text(p.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                                if (p.isPro) ArenaProBadgePill(compact = true)
                                             }
                                             Text(
                                                 text = if (p.phoneNumber.isNotBlank()) "@${p.handle} • ${p.phoneNumber}" else "@${p.handle}",
@@ -2639,9 +2845,9 @@ private fun ArenaPeerProfileDialog(
     val ringStyle = remember(peer.proRingStyle) { ArenaProRingStyle.byId(peer.proRingStyle) }
     val bannerGradient = remember(ringStyle, peer.isPro) {
         if (peer.isPro) {
-            Brush.linearGradient(ringStyle.colors.map { Color(it).copy(alpha = 0.88f) } + listOf(Color(0xFF0E1B33)))
+            Brush.linearGradient(ringStyle.colors.map { Color(it).copy(alpha = 0.88f) } + listOf(Color(0xFF09090B)))
         } else {
-            Brush.linearGradient(listOf(Color(0xFF147CE5), Color(0xFF1E3A8A), Color(0xFF0F172A)))
+            Brush.linearGradient(listOf(Color(0xFF27272A), Color(0xFF18181B), Color(0xFF09090B)))
         }
     }
     val serverCode = remember(peer.homeServerCode, peer.countryCode) {
@@ -2826,6 +3032,7 @@ private fun ArenaPeerProfileDialog(
                                 subtitle = "@${peer.handle}",
                                 nameplateUrl = resolvedNameplate,
                                 isPro = peer.isPro,
+                                showProBadge = true,
                                 compact = false,
                                 modifier = Modifier.fillMaxWidth(),
                             )

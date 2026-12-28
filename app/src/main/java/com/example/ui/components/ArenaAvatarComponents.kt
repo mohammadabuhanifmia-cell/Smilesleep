@@ -95,20 +95,27 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+import androidx.compose.foundation.layout.heightIn
+
 @Composable
 fun ArenaProBadgePill(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
+    val gold = Color(0xFFFACC15)
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.primary,
+        color = Color(0xFF18181B),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = gold.copy(alpha = 0.55f),
+        ),
         modifier = modifier,
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (compact) 6.dp else 8.dp,
-                vertical = if (compact) 1.5.dp else 2.5.dp,
+                horizontal = if (compact) 7.dp else 9.dp,
+                vertical = if (compact) 2.dp else 3.dp,
             ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -116,7 +123,7 @@ fun ArenaProBadgePill(
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
-                tint = Color.White,
+                tint = gold,
                 modifier = Modifier.size(if (compact) 9.dp else 11.dp),
             )
             Text(
@@ -124,9 +131,9 @@ fun ArenaProBadgePill(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = if (compact) 9.sp else 10.sp,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.6.sp,
                 ),
-                color = Color.White,
+                color = gold,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -232,30 +239,54 @@ fun ArenaNameplateBanner(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     compact: Boolean = false,
+    showProBadge: Boolean = false,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val hasPlate = CosmeticMediaSupport.isValidCosmeticSource(nameplateUrl)
     if (!hasPlate && compact) {
         Row(
-            modifier = modifier,
+            modifier = modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (leadingContent != null) {
+                leadingContent()
+            }
             Text(
                 text = displayName,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = trailingContent != null),
             )
-            if (isPro) ArenaProBadgePill(compact = true)
+            if (isPro && showProBadge) {
+                ArenaProBadgePill(compact = true)
+            }
+            if (trailingContent != null) {
+                trailingContent()
+            }
         }
         return
     }
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(if (compact) 10.dp else 14.dp))
+            .fillMaxWidth()
+            .then(
+                if (hasPlate) {
+                    Modifier.heightIn(min = if (compact) 40.dp else 56.dp)
+                } else {
+                    Modifier
+                },
+            )
+            .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
             .background(
-                if (hasPlate) Color(0xFF101B2E) else Color.Transparent,
+                if (hasPlate) Color(0xFF14181E) else Color.Transparent,
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -272,43 +303,59 @@ fun ArenaNameplateBanner(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.56f),
-                                Color.Black.copy(alpha = 0.24f),
+                                Color.Black.copy(alpha = 0.62f),
+                                Color.Black.copy(alpha = 0.28f),
                             ),
                         ),
                     ),
             )
         }
         Row(
-            modifier = Modifier.padding(
-                horizontal = if (hasPlate) (if (compact) 8.dp else 12.dp) else 0.dp,
-                vertical = if (hasPlate) (if (compact) 3.dp else 6.dp) else 0.dp,
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = if (hasPlate) (if (compact) 10.dp else 14.dp) else 0.dp,
+                    vertical = if (hasPlate) (if (compact) 6.dp else 8.dp) else 0.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (leadingContent != null) {
+                leadingContent()
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Text(
                     text = displayName,
                     style = if (compact) {
-                        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                        )
                     } else {
                         MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                     },
                     color = if (hasPlate) Color.White else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (hasPlate) Color.White.copy(alpha = 0.86f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (hasPlate) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (isPro) {
+            if (isPro && showProBadge) {
                 ArenaProBadgePill(compact = compact)
+            }
+            if (trailingContent != null) {
+                trailingContent()
             }
         }
     }
@@ -340,9 +387,9 @@ fun ArenaLayeredProfileHeader(
     val hasEffect = CosmeticMediaSupport.isValidCosmeticSource(profileEffectUrl)
     val baseGradient = remember(isPro) {
         if (isPro) {
-            Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF312E81), Color(0xFF0F172A)))
+            Brush.linearGradient(listOf(Color(0xFF1E1E24), Color(0xFF18181B), Color(0xFF09090B)))
         } else {
-            Brush.linearGradient(listOf(Color(0xFF147CE5), Color(0xFF1E3A8A), Color(0xFF0F172A)))
+            Brush.linearGradient(listOf(Color(0xFF27272A), Color(0xFF18181B), Color(0xFF09090B)))
         }
     }
 
@@ -413,7 +460,9 @@ fun ArenaLayeredProfileHeader(
                     subtitle = "@$handle",
                     nameplateUrl = nameplateUrl,
                     isPro = isPro,
+                    showProBadge = true,
                     compact = false,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 Column(

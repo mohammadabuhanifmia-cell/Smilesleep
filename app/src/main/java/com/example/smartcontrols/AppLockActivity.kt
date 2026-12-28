@@ -311,20 +311,11 @@ private fun AppLockScreenContent(
         enrolledTemplates.isNotEmpty() &&
         AppLockCameraHelper.hasCameraPermission(context)
 
-    val inAppFingerprintProfile = remember(config.inAppFingerprintJson) {
-        InAppFingerprintProfile.fromJson(config.inAppFingerprintJson)
+    val deviceBiometricStatus = remember(context) {
+        DeviceBiometricHelper.getStatus(context)
     }
-    val deviceBiometricStatus = remember(context, config.fingerprintMode) {
-        if (config.fingerprintMode == AppLockFingerprintMode.DEVICE) {
-            DeviceBiometricHelper.getStatus(context)
-        } else {
-            DeviceBiometricStatus.NO_HARDWARE
-        }
-    }
-    val fingerprintUnlockReady = config.fingerprintUnlockEnabled && (
-        (config.fingerprintMode == AppLockFingerprintMode.IN_APP && inAppFingerprintProfile != null) ||
-            (config.fingerprintMode == AppLockFingerprintMode.DEVICE && deviceBiometricStatus == DeviceBiometricStatus.READY)
-    )
+    val fingerprintUnlockReady = config.fingerprintUnlockEnabled &&
+        deviceBiometricStatus == DeviceBiometricStatus.READY
 
     var faceScanState by remember(canAutoFaceUnlock) {
         mutableStateOf(if (canAutoFaceUnlock) FaceScanUiState.SCANNING else FaceScanUiState.IDLE)
@@ -353,12 +344,8 @@ private fun AppLockScreenContent(
         )
     }
 
-    LaunchedEffect(fingerprintUnlockReady, config.fingerprintMode, canAutoFaceUnlock) {
-        if (fingerprintUnlockReady &&
-            config.fingerprintMode == AppLockFingerprintMode.DEVICE &&
-            !canAutoFaceUnlock &&
-            !unlockedTriggered
-        ) {
+    LaunchedEffect(fingerprintUnlockReady, canAutoFaceUnlock) {
+        if (fingerprintUnlockReady && !canAutoFaceUnlock && !unlockedTriggered) {
             delay(180L)
             launchSystemBiometric()
         }
@@ -900,24 +887,14 @@ private fun AppLockScreenContent(
                     }
                 }
 
-                // Middle-bottom transparent Fingerprint pad (positioned cleanly above bottom action bar so it never overlaps any button)
+                // Middle-bottom hardware Fingerprint button
                 if (fingerprintUnlockReady) {
                     MiddleBottomTransparentFingerprintPad(
-                        mode = config.fingerprintMode,
-                        enrolledProfile = inAppFingerprintProfile,
                         isLightSurface = isLight,
                         inkPrimary = inkPrimary,
                         inkSecondary = inkSecondary,
                         hapticEnabled = config.hapticSoundEnabled,
                         onRequestDeviceBiometric = { launchSystemBiometric() },
-                        onVerified = {
-                            errorMessage = null
-                            unlockedTriggered = true
-                            onUnlocked()
-                        },
-                        onMismatch = { msg ->
-                            errorMessage = msg
-                        },
                     )
                 }
 
@@ -1242,66 +1219,15 @@ private fun AppleFaceBracketCanvas(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun MiddleBottomTransparentFingerprintPad(
-    mode: AppLockFingerprintMode,
-    enrolledProfile: InAppFingerprintProfile?,
     isLightSurface: Boolean,
     inkPrimary: Color,
     inkSecondary: Color,
     hapticEnabled: Boolean,
     onRequestDeviceBiometric: () -> Unit,
-    onVerified: () -> Unit,
-    onMismatch: (String) -> Unit,
 ) {
     val view = LocalView.current
-    var padSize by remember { mutableStateOf(IntSize.Zero) }
-    var isHolding by remember { mutableStateOf(false) }
-    var scanProgress by remember { mutableFloatStateOf(0f) }
-    var verified by remember { mutableStateOf(false) }
-    var latestSample by remember { mutableStateOf<FingerTouchSample?>(null) }
-    val samples = remember { mutableStateListOf<FingerTouchSample>() }
-
-    LaunchedEffect(isHolding, mode, verified) {
-        if (mode != AppLockFingerprintMode.IN_APP || !isHolding || verified) return@LaunchedEffect
-        val targetSamples = 12
-        while (isHolding && !verified) {
-            latestSample?.let { s ->
-                samples.add(s)
-                val p = (samples.size.toFloat() / targetSamples).coerceIn(0f, 1f)
-                scanProgress = p
-                if (samples.size in listOf(4, 8)) {
-                    if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
-                if (samples.size >= targetSamples) {
-                    isHolding = false
-                    val matched = enrolledProfile != null && InAppFingerprintEngine.verifyMatch(enrolledProfile, samples.toList())
-                    if (matched) {
-                        verified = true
-                        scanProgress = 1f
-                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        delay(160L)
-                        onVerified()
-                    } else {
-                        samples.clear()
-                        scanProgress = 0f
-                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        onMismatch("Fingerprint not recognized. Hold steadily or try again.")
-                    }
-                    break
-                }
-            }
-            delay(55L)
-        }
-    }
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = scanProgress,
-        animationSpec = tween(durationMillis = 100),
-        label = "lock_fp_progress",
-    )
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1312,110 +1238,35 @@ private fun MiddleBottomTransparentFingerprintPad(
         } else {
             Color.White.copy(alpha = 0.12f)
         }
-        val baseModifier = Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .onSizeChanged { padSize = it }
-            .let { mod ->
-                if (mode == AppLockFingerprintMode.DEVICE) {
-                    mod.clickable {
-                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onRequestDeviceBiometric()
-                    }
-                } else {
-                    mod.pointerInteropFilter { event ->
-                        if (verified) return@pointerInteropFilter false
-                        val w = padSize.width.toFloat().coerceAtLeast(1f)
-                        val h = padSize.height.toFloat().coerceAtLeast(1f)
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                                if (event.pointerCount > 1) {
-                                    isHolding = false
-                                    samples.clear()
-                                    scanProgress = 0f
-                                    return@pointerInteropFilter true
-                                }
-                                val normDist = InAppFingerprintEngine.isInsideCircle(event.x, event.y, w, h)
-                                if (normDist <= 1.08f) {
-                                    latestSample = FingerTouchSample(
-                                        touchMajor = event.touchMajor,
-                                        touchMinor = event.touchMinor,
-                                        size = event.size,
-                                        pressure = event.pressure,
-                                        normDistFromCenter = normDist,
-                                    )
-                                    if (!isHolding) {
-                                        samples.clear()
-                                        scanProgress = 0f
-                                        isHolding = true
-                                    }
-                                } else {
-                                    isHolding = false
-                                    samples.clear()
-                                    scanProgress = 0f
-                                }
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                if (!verified && isHolding) {
-                                    isHolding = false
-                                    samples.clear()
-                                    scanProgress = 0f
-                                }
-                                true
-                            }
-                            else -> false
-                        }
-                    }
+        Surface(
+            shape = CircleShape,
+            color = padFill,
+            border = BorderStroke(1.2.dp, inkPrimary.copy(alpha = 0.24f)),
+            modifier = Modifier
+                .size(60.dp)
+                .clip(CircleShape)
+                .clickable {
+                    if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onRequestDeviceBiometric()
                 }
-            }
-            .testTag("lock_middle_bottom_fingerprint_button")
-
-        Box(
-            modifier = baseModifier,
-            contentAlignment = Alignment.Center,
+                .testTag("lock_middle_bottom_fingerprint_button"),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 3.dp.toPx()
-                drawCircle(
-                    color = padFill,
-                    radius = (size.minDimension / 2f) - 2.dp.toPx(),
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = "Unlock with Fingerprint",
+                    tint = inkPrimary.copy(alpha = 0.88f),
+                    modifier = Modifier.size(30.dp),
                 )
-                drawCircle(
-                    color = inkPrimary.copy(alpha = if (verified) 0.55f else 0.24f),
-                    radius = (size.minDimension / 2f) - 2.dp.toPx(),
-                    style = Stroke(width = 1.2.dp.toPx()),
-                )
-                if (animatedProgress > 0.01f) {
-                    drawArc(
-                        color = Color(0xFF22C55E),
-                        startAngle = -90f,
-                        sweepAngle = animatedProgress * 360f,
-                        useCenter = false,
-                        topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                }
             }
-            Icon(
-                imageVector = if (verified) Icons.Rounded.CheckCircle else Icons.Rounded.Fingerprint,
-                contentDescription = "Unlock with Fingerprint",
-                tint = if (verified || isHolding) Color(0xFF22C55E) else inkPrimary.copy(alpha = 0.88f),
-                modifier = Modifier.size(30.dp),
-            )
         }
         Text(
-            text = when {
-                verified -> "Fingerprint recognized"
-                isHolding -> "Scanning…"
-                mode == AppLockFingerprintMode.DEVICE -> "Tap Fingerprint"
-                else -> "Hold Fingerprint"
-            },
+            text = "Fingerprint",
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-            color = if (verified || isHolding) Color(0xFF22C55E) else inkSecondary,
+            color = inkSecondary,
             maxLines = 1,
             softWrap = false,
         )
     }
 }
+

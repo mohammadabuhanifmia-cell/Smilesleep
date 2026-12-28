@@ -18,6 +18,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,6 +114,7 @@ private data class LockableAppInfo(
     val isSystemSettings: Boolean = false,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppLockSheet(
     onDismiss: () -> Unit,
@@ -139,6 +142,7 @@ fun AppLockSheet(
     var showSecurityQDialog by remember { mutableStateOf(false) }
     var showFaceEnrollDialog by remember { mutableStateOf(false) }
     var showFingerprintSetupDialog by remember { mutableStateOf(false) }
+    var deviceBiometricStatus by remember { mutableStateOf(DeviceBiometricHelper.getStatus(context)) }
     var showIntruderDialog by remember { mutableStateOf(false) }
     var intruderPhotos by remember { mutableStateOf<List<IntruderPhotoItem>>(emptyList()) }
     var pendingCameraAction by remember { mutableStateOf<String?>(null) }
@@ -186,6 +190,7 @@ fun AppLockSheet(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
                 hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                deviceBiometricStatus = DeviceBiometricHelper.getStatus(context)
                 SmartControlsService.syncFromPrefs(context)
                 intruderPhotos = AppLockPrefs.listIntruderPhotos(context)
             }
@@ -729,38 +734,39 @@ fun AppLockSheet(
                             }
                         }
 
-                        // Fingerprint Unlock (directly under Smart Face Unlock)
+                        // Fingerprint Unlock (hardware sensor only, clean & non-clipping)
+                        val fingerprintActive = config.fingerprintUnlockEnabled &&
+                            deviceBiometricStatus == DeviceBiometricStatus.READY
                         AppLockToggleRow(
-                            title = "Fingerprint Unlock",
+                            title = "Fingerprint",
                             subtitle = when {
-                                config.fingerprintUnlockEnabled && config.fingerprintMode == AppLockFingerprintMode.DEVICE ->
-                                    "Phone system fingerprint active on lock screen"
-                                config.hasInAppFingerprint ->
-                                    "1 fingerprint enrolled — scan on the bottom transparent pad"
+                                deviceBiometricStatus == DeviceBiometricStatus.NO_HARDWARE ->
+                                    "Unavailable on this device"
+                                fingerprintActive ->
+                                    "Phone fingerprint active"
                                 else ->
-                                    "Scan in-app on any phone or link your phone's fingerprint sensor"
+                                    "Use your phone's fingerprint"
                             },
-                            checked = config.fingerprintUnlockEnabled && config.hasFingerprintConfigured,
+                            checked = fingerprintActive,
                             icon = Icons.Rounded.Fingerprint,
                             testTag = "app_lock_fingerprint_switch",
                             onCheckedChange = { checked ->
                                 if (checked) {
-                                    if (config.hasFingerprintConfigured) {
-                                        AppLockPrefs.update(context) { it.copy(fingerprintUnlockEnabled = true) }
-                                    } else {
-                                        showFingerprintSetupDialog = true
-                                    }
+                                    showFingerprintSetupDialog = true
                                 } else {
-                                    AppLockPrefs.update(context) { it.copy(fingerprintUnlockEnabled = false) }
+                                    AppLockPrefs.setFingerprintEnabled(context, false)
                                 }
                             },
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(start = 34.dp),
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 34.dp),
                         ) {
-                            if (config.hasFingerprintConfigured) {
+                            if (fingerprintActive) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = Color(0xFFE6F4EA),
@@ -777,13 +783,11 @@ fun AppLockSheet(
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Text(
-                                            text = if (config.fingerprintMode == AppLockFingerprintMode.DEVICE) {
-                                                "Phone sensor active"
-                                            } else {
-                                                "${config.enrolledFingerprintCount} fingerprint recognized"
-                                            },
+                                            text = "Active",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = Color(0xFF0F7B3F),
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                 }
@@ -795,7 +799,7 @@ fun AppLockSheet(
                                     .testTag("app_lock_configure_fingerprint_button"),
                             ) {
                                 Text(
-                                    text = if (config.hasFingerprintConfigured) "Change / Re-enroll" else "Add Fingerprint",
+                                    text = if (fingerprintActive) "Re-verify" else "Set Up",
                                     color = inkPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -1088,17 +1092,16 @@ fun AppLockSheet(
 
     if (showFingerprintSetupDialog) {
         AppLockFingerprintSetupDialog(
-            initialMode = config.fingerprintMode,
-            hasInAppFingerprint = config.hasInAppFingerprint,
-            onSaveInAppFingerprint = { profile ->
-                AppLockPrefs.saveInAppFingerprint(context, profile)
-                Toast.makeText(context, "1 fingerprint recognized & saved!", Toast.LENGTH_SHORT).show()
-            },
+            isCurrentlyEnabled = config.fingerprintUnlockEnabled,
             onEnableDeviceFingerprint = {
-                AppLockPrefs.enableDeviceFingerprint(context)
+                AppLockPrefs.setFingerprintEnabled(context, true)
+                deviceBiometricStatus = DeviceBiometricHelper.getStatus(context)
                 Toast.makeText(context, "Phone fingerprint enabled!", Toast.LENGTH_SHORT).show()
             },
-            onDismiss = { showFingerprintSetupDialog = false },
+            onDismiss = {
+                deviceBiometricStatus = DeviceBiometricHelper.getStatus(context)
+                showFingerprintSetupDialog = false
+            },
         )
     }
 

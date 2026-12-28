@@ -455,6 +455,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val rewardedDuelIds = mutableSetOf<String>()
     private var lastPresenceTouchMs: Long = 0L
     private var lastTypingPingMs: Long = 0L
+    private var lastTypingChatId: String = ""
+    private var typingWriteJob: Job? = null
     private var activeCloudUid: String? = null
     private var lastManualDowngradeMs: Long = 0L
     private var lastLocalCreditConsumeMs: Long = 0L
@@ -463,6 +465,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val notifSeenKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var notifSeedCompleted = false
     private var lastAutoReplySaveMs: Long = 0L
+    private var lastHandledDuelRemindMs: Long = 0L
 
     private val arenaOutboxMutex = Mutex()
     private val connectivityManager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -1964,11 +1967,33 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                 )
                             }
                         }
+                        if (duel.remindedUid == user.uid && duel.remindedAtMs > lastHandledDuelRemindMs) {
+                            val ageMs = System.currentTimeMillis() - duel.remindedAtMs
+                            if (ageMs in -30_000L..60_000L) {
+                                lastHandledDuelRemindMs = duel.remindedAtMs
+                                val fromName = if (duel.hostUid == user.uid) duel.guestName else duel.hostName
+                                runCatching {
+                                    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                    RingtoneManager.getRingtone(app, uri)?.play()
+                                }
+                                if (_activeFriendDuelId.value != duel.id || !isAppInForeground) {
+                                    ArenaNotificationHelper.showDuelReminderNotification(
+                                        context = app,
+                                        duelId = duel.id,
+                                        chatId = duel.chatId,
+                                        fromName = fromName,
+                                    )
+                                }
+                                if (isAppInForeground) {
+                                    showMessage("$fromName reminded you to join the Memory Duel!")
+                                }
+                            }
+                        }
                         if (duel.status == "finished" && duel.id !in rewardedDuelIds && _activeFriendDuelId.value == duel.id) {
                             rewardedDuelIds += duel.id
                             when {
                                 duel.winnerUid == user.uid -> recordDreamGuardSession(4, 45, true)
-                                duel.winnerUid == "draw" -> recordDreamGuardSession(1, 20, false)
+                                duel.winnerUid == "draw" -> Unit
                                 duel.winnerUid.isNotBlank() -> recordDreamGuardSession(-2, 0, false)
                             }
                         }
@@ -4806,6 +4831,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             viewModelScope.launch { repo.setArenaTypingState(closingId, false) }
         }
         lastTypingPingMs = 0L
+        typingWriteJob?.cancel()
         arenaTypingClearJob?.cancel()
         activePeerProfileJob?.cancel()
         activeEventRoomJob?.cancel()
@@ -4846,6 +4872,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             presenceHeartbeatJob?.cancel()
             presenceHeartbeatJob = null
             lastTypingPingMs = 0L
+            typingWriteJob?.cancel()
             val openChatId = _activeArenaChatId.value
             viewModelScope.launch(NonCancellable) {
                 if (!openChatId.isNullOrBlank() && !isRegionalLoungeChatId(openChatId)) {
@@ -4877,23 +4904,29 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val myUid = activeCloudUid ?: Firebase.auth.currentUser?.uid ?: return
         val members = resolveActiveDmMembers(chatId, myUid)
         val roomTitle = _activeArenaRoomTitle.value.ifBlank { "Direct Chat" }
+        if (lastTypingChatId != chatId) {
+            lastTypingChatId = chatId
+            lastTypingPingMs = 0L
+        }
         arenaTypingClearJob?.cancel()
         val now = System.currentTimeMillis()
         if (isTyping) {
-            if (now - lastTypingPingMs > 900L) {
+            if (lastTypingPingMs == 0L || now - lastTypingPingMs >= 1_600L) {
                 lastTypingPingMs = now
-                viewModelScope.launch {
+                typingWriteJob?.cancel()
+                typingWriteJob = viewModelScope.launch {
                     repo.setArenaTypingState(chatId, true, members, roomTitle)
                 }
             }
             arenaTypingClearJob = viewModelScope.launch {
-                kotlinx.coroutines.delay(4_000L)
+                kotlinx.coroutines.delay(4_200L)
                 lastTypingPingMs = 0L
                 repo.setArenaTypingState(chatId, false, members, roomTitle)
             }
         } else {
             lastTypingPingMs = 0L
-            viewModelScope.launch {
+            typingWriteJob?.cancel()
+            typingWriteJob = viewModelScope.launch {
                 repo.setArenaTypingState(chatId, false, members, roomTitle)
             }
         }
@@ -6825,6 +6858,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openFriendDuel(duelId: String) {
         _activeFriendDuelId.value = duelId
+        ArenaNotificationHelper.cancelDuelReminderNotification(app, duelId)
     }
 
     fun closeFriendDuel() {
@@ -6866,6 +6900,29 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun resolveFriendDuelPair(duel: FriendMemoryDuel) {
         viewModelScope.launch {
             repo.resolveFriendDuelPair(duel)
+        }
+    }
+
+    fun setFriendDuelActive(duel: FriendMemoryDuel, active: Boolean) {
+        viewModelScope.launch {
+            repo.setFriendDuelPresence(duel, active)
+        }
+    }
+
+    fun remindFriendDuelOpponent(duel: FriendMemoryDuel) {
+        val currentUid = activeCloudUid ?: Firebase.auth.currentUser?.uid
+        val oppName = if (duel.hostUid == currentUid) duel.guestName else duel.hostName
+        viewModelScope.launch {
+            repo.remindFriendDuelOpponent(duel)
+                .onSuccess { showMessage("Reminded $oppName!") }
+                .onFailure { err -> showMessage(err.message ?: "Could not send reminder.") }
+        }
+    }
+
+    fun endFriendDuelAsDraw(duel: FriendMemoryDuel) {
+        viewModelScope.launch {
+            repo.endFriendDuelAsDraw(duel)
+                .onFailure { err -> showMessage(err.message ?: "Could not end duel.") }
         }
     }
 

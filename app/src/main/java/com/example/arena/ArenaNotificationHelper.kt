@@ -35,6 +35,7 @@ object ArenaNotificationHelper {
     const val EXTRA_ARENA_CHAT_ID = "extra_arena_chat_id"
     const val EXTRA_ARENA_ROOM_TITLE = "extra_arena_room_title"
     const val EXTRA_NOTIFICATION_ID = "extra_arena_notif_id"
+    const val EXTRA_FRIEND_DUEL_ID = "extra_friend_duel_id"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -56,9 +57,58 @@ object ArenaNotificationHelper {
     fun notificationIdForChat(chatId: String): Int =
         9300 + ((chatId.hashCode() and 0x7FFFFFFF) % 600)
 
+    fun notificationIdForDuel(duelId: String): Int =
+        9950 + ((duelId.hashCode() and 0x7FFFFFFF) % 400)
+
     fun cancelForChat(context: Context, chatId: String) {
         runCatching {
             NotificationManagerCompat.from(context).cancel(notificationIdForChat(chatId))
+        }
+    }
+
+    fun cancelDuelReminderNotification(context: Context, duelId: String) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(notificationIdForDuel(duelId))
+        }
+    }
+
+    fun showDuelReminderNotification(
+        context: Context,
+        duelId: String,
+        chatId: String,
+        fromName: String,
+    ) {
+        ensureChannel(context)
+        if (!PermissionHelper.hasNotificationsPermission(context)) return
+
+        val notifId = notificationIdForDuel(duelId)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(ReminderScheduler.EXTRA_OPEN_TARGET, NotificationTarget.CHAT_ARENA.name)
+            putExtra(EXTRA_ARENA_CHAT_ID, chatId)
+            putExtra(EXTRA_FRIEND_DUEL_ID, duelId)
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val soundUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ARENA_CHAT)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setContentTitle("$fromName is waiting in Memory Duel!")
+            .setContentText("Tap to jump back into your live duel now.")
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSound(soundUri)
+            .setAutoCancel(true)
+            .setTimeoutAfter(8_000L)
+            .setContentIntent(openPendingIntent)
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
         }
     }
 

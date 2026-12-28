@@ -63,16 +63,6 @@ val APP_LOCK_WALLPAPERS: List<AppLockWallpaperPreset> = listOf(
     AppLockWallpaperPreset("midnight", "Midnight Ink", 0xFF0B0F19L, 0xFF1E293BL, isLightSurface = false),
 )
 
-enum class AppLockFingerprintMode(val id: String, val label: String) {
-    IN_APP("in_app", "In-App Finger Scanner"),
-    DEVICE("device", "Phone System Fingerprint");
-
-    companion object {
-        fun fromId(id: String?): AppLockFingerprintMode =
-            entries.firstOrNull { it.id == id } ?: IN_APP
-    }
-}
-
 data class AppLockConfig(
     val enabled: Boolean = false,
     val lockType: AppLockType = AppLockType.PIN,
@@ -88,8 +78,6 @@ data class AppLockConfig(
     val faceUnlockEnabled: Boolean = false,
     val faceTemplateJson: String = "",
     val fingerprintUnlockEnabled: Boolean = false,
-    val fingerprintMode: AppLockFingerprintMode = AppLockFingerprintMode.IN_APP,
-    val inAppFingerprintJson: String = "",
     val wallpaperId: String = APP_LOCK_DEFAULT_WALLPAPER_ID,
     val wallpaperUserSelected: Boolean = false,
     val customWallpaperPath: String = "",
@@ -99,11 +87,6 @@ data class AppLockConfig(
     val hasSecurityQuestion: Boolean get() = securityQuestion.isNotBlank() && securityAnswerHash.isNotBlank()
     val hasFaceTemplate: Boolean get() = faceTemplateJson.isNotBlank()
     val enrolledFaceCount: Int get() = if (hasFaceTemplate) 1 else 0
-    val hasInAppFingerprint: Boolean get() = InAppFingerprintProfile.fromJson(inAppFingerprintJson) != null
-    val enrolledFingerprintCount: Int
-        get() = if (hasInAppFingerprint || (fingerprintUnlockEnabled && fingerprintMode == AppLockFingerprintMode.DEVICE)) 1 else 0
-    val hasFingerprintConfigured: Boolean
-        get() = hasInAppFingerprint || (fingerprintUnlockEnabled && fingerprintMode == AppLockFingerprintMode.DEVICE)
     val isReadyToLock: Boolean get() = enabled && hasSecret && lockedPackages.isNotEmpty()
 }
 
@@ -156,8 +139,6 @@ object AppLockPrefs {
     private const val KEY_FACE_UNLOCK = "face_unlock_enabled"
     private const val KEY_FACE_TEMPLATE = "face_template_json"
     private const val KEY_FINGERPRINT_UNLOCK = "fingerprint_unlock_enabled"
-    private const val KEY_FINGERPRINT_MODE = "fingerprint_mode"
-    private const val KEY_IN_APP_FINGERPRINT = "in_app_fingerprint_json"
     private const val KEY_WALLPAPER_ID = "wallpaper_id"
     private const val KEY_WALLPAPER_USER_SET = "wallpaper_user_selected"
     private const val KEY_CUSTOM_WALLPAPER = "custom_wallpaper_path"
@@ -198,10 +179,6 @@ object AppLockPrefs {
             faceUnlockEnabled = p.getBoolean(KEY_FACE_UNLOCK, false),
             faceTemplateJson = p.getString(KEY_FACE_TEMPLATE, "").orEmpty(),
             fingerprintUnlockEnabled = p.getBoolean(KEY_FINGERPRINT_UNLOCK, false),
-            fingerprintMode = AppLockFingerprintMode.fromId(
-                p.getString(KEY_FINGERPRINT_MODE, AppLockFingerprintMode.IN_APP.id),
-            ),
-            inAppFingerprintJson = p.getString(KEY_IN_APP_FINGERPRINT, "").orEmpty(),
             wallpaperId = resolvedWall,
             wallpaperUserSelected = userSelectedWall,
             customWallpaperPath = p.getString(KEY_CUSTOM_WALLPAPER, "").orEmpty(),
@@ -231,8 +208,6 @@ object AppLockPrefs {
             .putBoolean(KEY_FACE_UNLOCK, next.faceUnlockEnabled)
             .putString(KEY_FACE_TEMPLATE, next.faceTemplateJson)
             .putBoolean(KEY_FINGERPRINT_UNLOCK, next.fingerprintUnlockEnabled)
-            .putString(KEY_FINGERPRINT_MODE, next.fingerprintMode.id)
-            .putString(KEY_IN_APP_FINGERPRINT, next.inAppFingerprintJson)
             .putString(KEY_WALLPAPER_ID, next.wallpaperId)
             .putBoolean(KEY_WALLPAPER_USER_SET, next.wallpaperUserSelected)
             .putString(KEY_CUSTOM_WALLPAPER, next.customWallpaperPath)
@@ -328,30 +303,10 @@ object AppLockPrefs {
         }.getOrDefault(emptyList())
     }
 
-    fun saveInAppFingerprint(context: Context, profile: InAppFingerprintProfile): AppLockConfig =
+    fun setFingerprintEnabled(context: Context, enabled: Boolean): AppLockConfig =
         update(context) {
-            it.copy(
-                fingerprintUnlockEnabled = true,
-                fingerprintMode = AppLockFingerprintMode.IN_APP,
-                inAppFingerprintJson = profile.toJson(),
-            )
+            it.copy(fingerprintUnlockEnabled = enabled)
         }
-
-    fun enableDeviceFingerprint(context: Context): AppLockConfig =
-        update(context) {
-            it.copy(
-                fingerprintUnlockEnabled = true,
-                fingerprintMode = AppLockFingerprintMode.DEVICE,
-            )
-        }
-
-    fun loadInAppFingerprint(context: Context): InAppFingerprintProfile? =
-        InAppFingerprintProfile.fromJson(get(context).inAppFingerprintJson)
-
-    fun verifyInAppFingerprint(context: Context, samples: List<FingerTouchSample>): Boolean {
-        val profile = loadInAppFingerprint(context) ?: return false
-        return InAppFingerprintEngine.verifyMatch(profile, samples)
-    }
 
     fun defaultWallpaperCacheFile(context: Context): File =
         File(context.filesDir, "app_lock_default_wallpaper.jpg")

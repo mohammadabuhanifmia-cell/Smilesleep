@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,11 +36,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,6 +140,9 @@ fun FriendMemoryDuelOverlay(
     onAcceptInvite: () -> Unit,
     onDeclineInvite: () -> Unit,
     onCancelDuel: () -> Unit = onDeclineInvite,
+    onPresenceHeartbeat: (Boolean) -> Unit = {},
+    onRemindOpponent: () -> Unit = {},
+    onEndGameAsDraw: () -> Unit = {},
     onFlipCard: (Int) -> Unit,
     onResolvePair: () -> Unit,
     onDismiss: () -> Unit,
@@ -146,10 +154,39 @@ fun FriendMemoryDuelOverlay(
     val isHost = duel.hostUid == myUid
     val myName = if (isHost) duel.hostName else duel.guestName
     val foeName = if (isHost) duel.guestName else duel.hostName
+    val foeUid = if (isHost) duel.guestUid else duel.hostUid
     val myScore = if (isHost) duel.hostScore else duel.guestScore
     val foeScore = if (isHost) duel.guestScore else duel.hostScore
     val isMyTurn = duel.turnUid == myUid
     var resolving by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(duel.id, duel.status) {
+        if (duel.status == "invited" || duel.status == "playing") {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                onPresenceHeartbeat(true)
+                delay(3_000L)
+            }
+        }
+    }
+
+    LaunchedEffect(duel.id) {
+        while (true) {
+            delay(2_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    DisposableEffect(duel.id) {
+        onDispose {
+            onPresenceHeartbeat(false)
+        }
+    }
+
+    val peerActiveAtMs = if (isHost) duel.guestActiveAtMs else duel.hostActiveAtMs
+    val isOpponentActive = peerActiveAtMs > 0L && (nowMs - peerActiveAtMs) in -30_000L..8_000L
+    val recentlyReminded = duel.remindedUid == foeUid && duel.remindedAtMs > 0L && (nowMs - duel.remindedAtMs) in -30_000L..10_000L
 
     // Turn owner resolves the pair after both players have time to see the 2nd card
     LaunchedEffect(duel.flippedIndices, duel.turnUid, duel.status) {
@@ -260,6 +297,49 @@ fun FriendMemoryDuelOverlay(
                                             ) { Text("Play Live", fontWeight = FontWeight.Bold) }
                                         }
                                     } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (isOpponentActive) Color(0xFF16A34A).copy(alpha = 0.14f) else smile.mutedPill,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isOpponentActive) Color(0xFF16A34A) else Color(0xFF94A3B8)),
+                                                )
+                                                Text(
+                                                    text = if (isOpponentActive) "$foeName is active in game" else "$foeName is inactive",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (isOpponentActive) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        if (!isOpponentActive) {
+                                            OutlinedButton(
+                                                onClick = onRemindOpponent,
+                                                enabled = !recentlyReminded,
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("friend_duel_remind_btn"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.NotificationsActive,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (recentlyReminded) "Reminded ✓" else "Remind $foeName",
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -328,7 +408,7 @@ fun FriendMemoryDuelOverlay(
                                     Text(
                                         text = when {
                                             iWon -> "You Defeated $foeName!"
-                                            isDraw -> "Friendly Draw!"
+                                            isDraw -> "Match Ended in a Draw!"
                                             else -> "$foeName Won!"
                                         },
                                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -342,7 +422,7 @@ fun FriendMemoryDuelOverlay(
                                     Text(
                                         text = when {
                                             iWon -> "+45 Coins • +4m Pure Sleep awarded!"
-                                            isDraw -> "+20 Coins awarded to both players."
+                                            isDraw -> "Fair draw — no points deducted."
                                             else -> "-2m Pure Sleep. Rematch in chat anytime!"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -397,6 +477,58 @@ fun FriendMemoryDuelOverlay(
                             }
                         }
 
+                        // Opponent Live Active Status + Remind Bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isOpponentActive) Color(0xFF16A34A).copy(alpha = 0.14f) else smile.mutedPill,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOpponentActive) Color(0xFF16A34A) else Color(0xFFD97706)),
+                                    )
+                                    Text(
+                                        text = if (isOpponentActive) "$foeName • Active" else "$foeName • Inactive",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isOpponentActive) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (!isOpponentActive) {
+                                OutlinedButton(
+                                    onClick = onRemindOpponent,
+                                    enabled = !recentlyReminded,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.height(48.dp).testTag("friend_duel_remind_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (recentlyReminded) "Reminded ✓" else "Remind",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
                         // Live Synced 4x4 3D Flip Board
                         Column(
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -432,19 +564,16 @@ fun FriendMemoryDuelOverlay(
                         }
                         Spacer(Modifier.height(6.dp))
                         OutlinedButton(
-                            onClick = {
-                                onCancelDuel()
-                                onDismiss()
-                            },
+                            onClick = onEndGameAsDraw,
                             shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
-                            border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.45f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD97706)),
+                            border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("friend_duel_leave_btn"),
+                                .testTag("friend_duel_end_game_btn"),
                         ) {
-                            Text("Cancel & Close Duel", fontWeight = FontWeight.SemiBold)
+                            Text("End Game", fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(8.dp))
                     }

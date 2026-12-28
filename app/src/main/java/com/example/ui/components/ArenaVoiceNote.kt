@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import com.example.data.ArenaMessageDeliveryState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -403,6 +405,12 @@ fun ArenaVoiceNoteBubble(
     accentColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
+    senderDisplayName: String = "",
+    senderAvatarBase64: String? = null,
+    isOwn: Boolean = true,
+    isNight: Boolean = false,
+    timeLabel: String = "",
+    deliveryState: ArenaMessageDeliveryState? = null,
 ) {
     val context = LocalContext.current
     var isPlaying by remember(messageId) { mutableStateOf(false) }
@@ -425,7 +433,7 @@ fun ArenaVoiceNoteBubble(
             val pos = runCatching { mp.currentPosition }.getOrDefault(0).coerceAtLeast(0)
             progress = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             currentSec = pos / 1000
-            delay(120L)
+            delay(90L)
         }
     }
 
@@ -470,58 +478,149 @@ fun ArenaVoiceNoteBubble(
 
     val totalSec = durationSec.coerceAtLeast(1)
     val displaySec = if (isPlaying || currentSec > 0) currentSec else totalSec
+    val iconTint = if (isNight) Color(0xFFAEBAC1) else Color(0xFF54656F)
+    val subTint = if (isNight) Color(0xFF8696A0) else Color(0xFF667781)
+    val playedColor = Color(0xFF53BDEB)
+    val unplayedColor = if (isNight) Color(0xFF5D6B73) else Color(0xFFB3BFC7)
+    val micBadgeColor = if (isOwn) Color(0xFF53BDEB) else Color(0xFF25D366)
+    val barHeights = remember(messageId) {
+        val seed = messageId.hashCode()
+        List(28) { idx ->
+            val v = kotlin.math.abs((seed * 31 + idx * 17) xor (idx * 73)) % 100
+            (0.24f + (v / 100f) * 0.76f).coerceIn(0.24f, 1f)
+        }
+    }
+
+    @Composable
+    fun AvatarWithMic() {
+        Box(modifier = Modifier.size(44.dp)) {
+            ArenaAvatar(
+                displayName = senderDisplayName.ifBlank { "Member" },
+                avatarBase64 = senderAvatarBase64,
+                size = 42.dp,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Surface(
+                shape = CircleShape,
+                color = if (isNight) Color(0xFF005C4B) else if (isOwn) Color(0xFFD9FDD3) else Color.White,
+                modifier = Modifier
+                    .align(if (isOwn) Alignment.BottomEnd else Alignment.BottomStart)
+                    .size(18.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = micBadgeColor,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
+    }
 
     Row(
         modifier = modifier
-            .widthIn(min = 188.dp, max = 240.dp)
-            .padding(vertical = 2.dp),
+            .widthIn(min = 232.dp, max = 278.dp)
+            .padding(top = 2.dp, bottom = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Surface(
+        if (isOwn) {
+            AvatarWithMic()
+        }
+
+        IconButton(
             onClick = { togglePlayback() },
-            shape = CircleShape,
-            color = accentColor,
             modifier = Modifier.size(48.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause voice note" else "Play voice note",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (isPlaying) "Pause voice note" else "Play voice note",
+                tint = iconTint,
+                modifier = Modifier.size(30.dp),
+            )
         }
+
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            LinearProgressIndicator(
-                progress = { progress },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = accentColor,
-                trackColor = contentColor.copy(alpha = 0.22f),
-            )
+                    .height(26.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val activeBarCount = (progress * barHeights.size).toInt()
+                    barHeights.forEachIndexed { idx, factor ->
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .height(4.dp + (18.dp * factor))
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (idx < activeBarCount) playedColor else unplayedColor),
+                        )
+                    }
+                }
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                ) {
+                    val dotX = (size.width * progress).coerceIn(4.dp.toPx(), size.width - 4.dp.toPx())
+                    drawCircle(
+                        color = playedColor,
+                        radius = 4.8.dp.toPx(),
+                        center = androidx.compose.ui.geometry.Offset(dotX, size.height / 2f),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Voice note",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.78f),
-                )
-                Text(
                     text = String.format(Locale.getDefault(), "%d:%02d", displaySec / 60, displaySec % 60),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = contentColor.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = subTint,
                 )
+                if (timeLabel.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            ),
+                            color = subTint,
+                        )
+                        if (isOwn && deliveryState != null) {
+                            ArenaMessageStatusTicks(
+                                state = deliveryState,
+                                tintDefault = subTint,
+                            )
+                        }
+                    }
+                }
             }
+        }
+
+        if (!isOwn) {
+            Spacer(Modifier.width(4.dp))
+            AvatarWithMic()
         }
     }
 }

@@ -855,6 +855,12 @@ class SmilesleepRepository(
         cloudArena.acceptFriendMemoryDuel(duelId, startingUid)
     suspend fun declineFriendMemoryDuel(duelId: String) = cloudArena.declineFriendMemoryDuel(duelId)
     suspend fun cancelFriendMemoryDuel(duelId: String) = cloudArena.cancelFriendMemoryDuel(duelId)
+    suspend fun setFriendDuelPresence(duel: FriendMemoryDuel, active: Boolean) =
+        cloudArena.setFriendDuelPresence(duel, active)
+    suspend fun remindFriendDuelOpponent(duel: FriendMemoryDuel) =
+        cloudArena.remindFriendDuelOpponent(duel)
+    suspend fun endFriendDuelAsDraw(duel: FriendMemoryDuel) =
+        cloudArena.endFriendDuelAsDraw(duel)
     suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int) = cloudArena.flipFriendDuelCard(duel, index)
     suspend fun resolveFriendDuelPair(duel: FriendMemoryDuel) = cloudArena.resolveFriendDuelPair(duel)
 

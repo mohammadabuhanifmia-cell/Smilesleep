@@ -1914,7 +1914,6 @@ class FirestoreArenaRepository(context: Context) {
                 "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
                 "lastMessageId" to messageId.take(128),
                 "lastMessageAtMs" to nowMs,
-                "typingByUid" to emptyMap<String, Long>(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         } else {
@@ -1927,7 +1926,6 @@ class FirestoreArenaRepository(context: Context) {
                 "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
                 "lastMessageId" to messageId.take(128),
                 "lastMessageAtMs" to nowMs,
-                "typingByUid" to emptyMap<String, Long>(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         }
@@ -1935,13 +1933,19 @@ class FirestoreArenaRepository(context: Context) {
         val batch = db.batch()
         val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
         val msgRef = roomRef.collection(SUBCOLLECTION_MESSAGES).document(messageId)
-        if (isEvent) {
-            batch.set(roomRef, roomPayload, SetOptions.merge())
-        } else {
-            batch.set(roomRef, roomPayload)
-        }
+        batch.set(roomRef, roomPayload, SetOptions.merge())
         batch.set(msgRef, msgPayload)
         batch.commit().await()
+        if (!isGlobal) {
+            runCatching {
+                roomRef.update(
+                    mapOf(
+                        "typingByUid.$uid" to FieldValue.delete(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -2226,27 +2230,27 @@ class FirestoreArenaRepository(context: Context) {
                 ),
             ).await()
         }
-        if (updated.isFailure && isTyping && !isEventChatId(chatId)) {
+        val err = updated.exceptionOrNull()
+        val isNotFound = err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.NOT_FOUND
+        if (isNotFound && isTyping && !isEventChatId(chatId)) {
             val finalMembers = memberUids.filter { it.isNotBlank() }.distinct().take(2)
             if (uid in finalMembers && finalMembers.size == 2) {
                 runCatching {
-                    val snap = roomRef.get().await()
-                    if (!snap.exists()) {
-                        roomRef.set(
-                            mapOf(
-                                "isGlobal" to false,
-                                "title" to roomTitle.trim().take(100).ifBlank { "Direct Chat" },
-                                "memberUids" to finalMembers,
-                                "lastMessageText" to "",
-                                "lastMessageSenderUid" to "",
-                                "lastMessageSenderName" to "",
-                                "lastMessageId" to "",
-                                "lastMessageAtMs" to 0L,
-                                "typingByUid" to mapOf(uid to now),
-                                "updatedAt" to FieldValue.serverTimestamp(),
-                            ),
-                        ).await()
-                    }
+                    roomRef.set(
+                        mapOf(
+                            "isGlobal" to false,
+                            "title" to roomTitle.trim().take(100).ifBlank { "Direct Chat" },
+                            "memberUids" to finalMembers,
+                            "lastMessageText" to "",
+                            "lastMessageSenderUid" to "",
+                            "lastMessageSenderName" to "",
+                            "lastMessageId" to "",
+                            "lastMessageAtMs" to 0L,
+                            "typingByUid" to mapOf(uid to now),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                        SetOptions.merge(),
+                    ).await()
                 }
             }
         }
@@ -2742,6 +2746,10 @@ class FirestoreArenaRepository(context: Context) {
             "hostScore" to 0,
             "guestScore" to 0,
             "winnerUid" to "",
+            "hostActiveAtMs" to nowMs,
+            "guestActiveAtMs" to 0L,
+            "remindedUid" to "",
+            "remindedAtMs" to 0L,
             "updatedAtMs" to nowMs,
             "createdAtMs" to nowMs,
         )
@@ -2763,6 +2771,10 @@ class FirestoreArenaRepository(context: Context) {
                 hostScore = 0,
                 guestScore = 0,
                 winnerUid = "",
+                hostActiveAtMs = nowMs,
+                guestActiveAtMs = 0L,
+                remindedUid = "",
+                remindedAtMs = 0L,
                 updatedAtMs = nowMs,
                 createdAtMs = nowMs,
             ),
@@ -2826,6 +2838,59 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Unable to cancel duel."))
+    }
+
+    suspend fun setFriendDuelPresence(duel: FriendMemoryDuel, active: Boolean): Result<Unit> = try {
+        val uid = requireUid()
+        val field = when (uid) {
+            duel.hostUid -> "hostActiveAtMs"
+            duel.guestUid -> "guestActiveAtMs"
+            else -> return Result.success(Unit)
+        }
+        val value = if (active) System.currentTimeMillis() else 0L
+        db.collection(COLLECTION_FRIEND_DUELS).document(duel.id).update(field, value).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to update duel status."))
+    }
+
+    suspend fun remindFriendDuelOpponent(duel: FriendMemoryDuel): Result<Unit> = try {
+        val uid = requireUid()
+        val targetUid = if (uid == duel.hostUid) duel.guestUid else duel.hostUid
+        if (targetUid.isBlank()) return Result.success(Unit)
+        val nowMs = System.currentTimeMillis()
+        db.collection(COLLECTION_FRIEND_DUELS).document(duel.id).update(
+            mapOf(
+                "remindedUid" to targetUid,
+                "remindedAtMs" to nowMs,
+                "updatedAtMs" to nowMs,
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to remind opponent."))
+    }
+
+    suspend fun endFriendDuelAsDraw(duel: FriendMemoryDuel): Result<Unit> = try {
+        requireUid()
+        val nowMs = System.currentTimeMillis()
+        db.collection(COLLECTION_FRIEND_DUELS).document(duel.id).update(
+            mapOf(
+                "status" to "finished",
+                "winnerUid" to "draw",
+                "flippedIndices" to emptyList<Int>(),
+                "updatedAtMs" to nowMs,
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Unable to end duel."))
     }
 
     suspend fun flipFriendDuelCard(duel: FriendMemoryDuel, index: Int): Result<Unit> = try {
@@ -2924,6 +2989,10 @@ class FirestoreArenaRepository(context: Context) {
             hostScore = (getLong("hostScore") ?: 0L).toInt(),
             guestScore = (getLong("guestScore") ?: 0L).toInt(),
             winnerUid = getString("winnerUid").orEmpty(),
+            hostActiveAtMs = getLong("hostActiveAtMs") ?: 0L,
+            guestActiveAtMs = getLong("guestActiveAtMs") ?: 0L,
+            remindedUid = getString("remindedUid").orEmpty(),
+            remindedAtMs = getLong("remindedAtMs") ?: 0L,
             updatedAtMs = getLong("updatedAtMs") ?: 0L,
             createdAtMs = getLong("createdAtMs") ?: 0L,
         )

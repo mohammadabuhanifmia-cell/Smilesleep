@@ -978,6 +978,10 @@ data class FriendMemoryDuel(
     val hostScore: Int = 0,
     val guestScore: Int = 0,
     val winnerUid: String = "",
+    val hostActiveAtMs: Long = 0L,
+    val guestActiveAtMs: Long = 0L,
+    val remindedUid: String = "",
+    val remindedAtMs: Long = 0L,
     val updatedAtMs: Long = 0L,
     val createdAtMs: Long = 0L,
 )

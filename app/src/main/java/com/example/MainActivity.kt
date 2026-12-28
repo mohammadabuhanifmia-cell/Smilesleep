@@ -165,6 +165,7 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     private val pendingNavTarget = mutableStateOf<String?>(null)
     private val pendingArenaChatId = mutableStateOf<String?>(null)
+    private val pendingFriendDuelId = mutableStateOf<String?>(null)
     private val pendingOpenUpdate = mutableStateOf(false)
     private val pendingOpenSmileClaw = mutableStateOf(false)
     private val pendingSmileClawSessionId = mutableStateOf(-1L)
@@ -176,6 +177,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         pendingNavTarget.value = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
+        pendingFriendDuelId.value = intent?.getStringExtra(ArenaNotificationHelper.EXTRA_FRIEND_DUEL_ID)
         pendingOpenUpdate.value = intent?.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false) == true
         pendingOpenSmileClaw.value = intent?.action == SmileClawShortcutHelper.ACTION_OPEN_SMILE_CLAW ||
             intent?.getBooleanExtra(SmileClawNotificationHelper.EXTRA_OPEN_SMILE_CLAW, false) == true
@@ -190,6 +192,7 @@ class MainActivity : FragmentActivity() {
             SmilesleepRootApp(
                 pendingNavTarget = pendingNavTarget.value,
                 pendingArenaChatId = pendingArenaChatId.value,
+                pendingFriendDuelId = pendingFriendDuelId.value,
                 pendingOpenUpdate = pendingOpenUpdate.value,
                 pendingOpenSmileClaw = pendingOpenSmileClaw.value,
                 pendingSmileClawSessionId = pendingSmileClawSessionId.value,
@@ -198,6 +201,7 @@ class MainActivity : FragmentActivity() {
                 onConsumedNavTarget = {
                     pendingNavTarget.value = null
                     pendingArenaChatId.value = null
+                    pendingFriendDuelId.value = null
                     pendingOpenUpdate.value = false
                     pendingOpenSmileClaw.value = false
                     pendingSmileClawSessionId.value = -1L
@@ -213,6 +217,7 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         pendingNavTarget.value = intent.getStringExtra(ReminderScheduler.EXTRA_OPEN_TARGET)
         pendingArenaChatId.value = intent.getStringExtra(ArenaNotificationHelper.EXTRA_ARENA_CHAT_ID)
+        pendingFriendDuelId.value = intent.getStringExtra(ArenaNotificationHelper.EXTRA_FRIEND_DUEL_ID)
         if (intent.getBooleanExtra(AppUpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             pendingOpenUpdate.value = true
         }
@@ -233,6 +238,7 @@ class MainActivity : FragmentActivity() {
 private fun SmilesleepRootApp(
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
+    pendingFriendDuelId: String? = null,
     pendingOpenUpdate: Boolean = false,
     pendingOpenSmileClaw: Boolean = false,
     pendingSmileClawSessionId: Long = -1L,
@@ -345,6 +351,7 @@ private fun SmilesleepRootApp(
             onSignInClick = triggerGoogleSignIn,
             pendingNavTarget = pendingNavTarget,
             pendingArenaChatId = pendingArenaChatId,
+            pendingFriendDuelId = pendingFriendDuelId,
             pendingOpenUpdate = pendingOpenUpdate,
             pendingOpenSmileClaw = pendingOpenSmileClaw,
             pendingSmileClawSessionId = pendingSmileClawSessionId,
@@ -366,6 +373,7 @@ private fun SmilesleepMainApp(
     onSignInClick: () -> Unit,
     pendingNavTarget: String? = null,
     pendingArenaChatId: String? = null,
+    pendingFriendDuelId: String? = null,
     pendingOpenUpdate: Boolean = false,
     pendingOpenSmileClaw: Boolean = false,
     pendingSmileClawSessionId: Long = -1L,
@@ -638,9 +646,9 @@ private fun SmilesleepMainApp(
         }
     }
 
-    LaunchedEffect(pendingNavTarget, pendingArenaChatId) {
-        if (!pendingNavTarget.isNullOrBlank()) {
-            when (runCatching { NotificationTarget.valueOf(pendingNavTarget) }.getOrNull()) {
+    LaunchedEffect(pendingNavTarget, pendingArenaChatId, pendingFriendDuelId) {
+        if (!pendingNavTarget.isNullOrBlank() || !pendingFriendDuelId.isNullOrBlank()) {
+            when (pendingNavTarget?.let { runCatching { NotificationTarget.valueOf(it) }.getOrNull() }) {
                 NotificationTarget.SETTINGS -> currentTab = AppDestination.SETTINGS
                 NotificationTarget.EXPLORE -> {
                     currentTab = AppDestination.EXPLORE
@@ -679,6 +687,11 @@ private fun SmilesleepMainApp(
                 }
                 NotificationTarget.HOME -> currentTab = AppDestination.HOME
                 null -> Unit
+            }
+            if (!pendingFriendDuelId.isNullOrBlank()) {
+                currentTab = AppDestination.ARENA
+                vm.openFriendDuel(pendingFriendDuelId)
+                ArenaNotificationHelper.cancelDuelReminderNotification(context, pendingFriendDuelId)
             }
             onConsumedNavTarget()
         }
@@ -2075,6 +2088,9 @@ private fun SmilesleepMainApp(
                     onAcceptInvite = { vm.acceptFriendDuel(activeDuelObj) },
                     onDeclineInvite = { vm.declineFriendDuel(activeDuelObj) },
                     onCancelDuel = { vm.cancelFriendDuel(activeDuelObj) },
+                    onPresenceHeartbeat = { active -> vm.setFriendDuelActive(activeDuelObj, active) },
+                    onRemindOpponent = { vm.remindFriendDuelOpponent(activeDuelObj) },
+                    onEndGameAsDraw = { vm.endFriendDuelAsDraw(activeDuelObj) },
                     onFlipCard = { idx -> vm.flipFriendDuelCard(activeDuelObj, idx) },
                     onResolvePair = { vm.resolveFriendDuelPair(activeDuelObj) },
                     onDismiss = { vm.closeFriendDuel() },

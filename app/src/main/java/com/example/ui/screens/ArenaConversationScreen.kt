@@ -208,11 +208,12 @@ import com.example.ui.components.ArenaEmojiStickerPicker
 import com.example.ui.components.ArenaMessageActionSheet
 import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
-import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaVoiceNoteBubble
 import com.example.ui.components.ArenaWallpaperStoreModal
+import com.example.ui.components.ArenaWhatsAppLinkPreviewCard
 import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.components.CountryIllustrationBadge
+import com.example.ui.components.extractFirstArenaUrl
 import com.example.ui.components.serverCountryName
 import com.example.ui.components.ForwardMessageModal
 import com.example.ui.components.FriendDuelInviteConfirmDialog
@@ -231,6 +232,7 @@ fun ArenaConversationScreen(
     chatId: String,
     roomTitle: String,
     peerProfile: ArenaUserProfile?,
+    myProfile: ArenaUserProfile? = null,
     myUid: String,
     messages: List<ArenaMessage>,
     wallpaperId: String,
@@ -466,8 +468,8 @@ fun ArenaConversationScreen(
             } else {
                 val prev = observedTypingByUid[uid]
                 if (!hasSeenInitialTypingSnapshot) {
-                    // On initial room open, accept recent timestamps (within ±60s)
-                    if (kotlin.math.abs(nowWall - remoteTs) <= 60_000L) {
+                    // On initial room open, accept recent timestamps (within ±5m to accommodate minor clock skew)
+                    if (kotlin.math.abs(nowWall - remoteTs) <= 300_000L) {
                         observedTypingByUid[uid] = remoteTs to nowMono
                     } else if (prev != null && prev.first != remoteTs) {
                         observedTypingByUid[uid] = remoteTs to nowMono
@@ -483,7 +485,7 @@ fun ArenaConversationScreen(
         hasSeenInitialTypingSnapshot = true
         if (activeRoomTypingByUid.isNotEmpty()) {
             while (true) {
-                kotlinx.coroutines.delay(900L)
+                kotlinx.coroutines.delay(500L)
                 typingNowWallMs = System.currentTimeMillis()
                 typingNowMonoMs = SystemClock.elapsedRealtime()
             }
@@ -752,8 +754,6 @@ fun ArenaConversationScreen(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
-                                } else if (!isEventChat && peerProfile?.isPro == true) {
-                                    ArenaProBadgePill(compact = true)
                                 }
                             }
                             val peerLastSeen = peerProfile?.lastSeenMs
@@ -1285,11 +1285,13 @@ fun ArenaConversationScreen(
                                 val cachedSender = peerProfilesCache[msg.senderUid]
                                 val dirSender = arenaDirectory.firstOrNull { it.userId == msg.senderUid }
                                 val contactSender = contacts.firstOrNull { it.contactUid == msg.senderUid }
-                                val resolvedName = contactSender?.preferredName
+                                val resolvedName = (if (isOwn) myProfile?.displayName?.takeIf { it.isNotBlank() } else null)
+                                    ?: contactSender?.preferredName
                                     ?: cachedSender?.displayName?.takeIf { it.isNotBlank() }
                                     ?: dirSender?.displayName?.takeIf { it.isNotBlank() }
                                     ?: msg.senderName
-                                val resolvedAvatar = cachedSender?.avatarBase64
+                                val resolvedAvatar = (if (isOwn) myProfile?.avatarBase64?.takeIf { it.isNotBlank() } else null)
+                                    ?: cachedSender?.avatarBase64
                                     ?: dirSender?.avatarBase64
                                     ?: contactSender?.avatarBase64
                                     ?: msg.senderAvatarBase64
@@ -2382,7 +2384,9 @@ fun ArenaConversationScreen(
                                                 cosmetics = cosmetics,
                                             ),
                                             isPro = member.isPro,
+                                            showProBadge = false,
                                             compact = true,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         Text(
                                             text = "@${member.handle} • Lv. ${member.level}",
@@ -2391,7 +2395,6 @@ fun ArenaConversationScreen(
                                             maxLines = 1,
                                         )
                                     }
-                                    if (member.isPro) ArenaProBadgePill(compact = true)
                                 }
                             }
                         }
@@ -2434,8 +2437,8 @@ private fun ArenaMessageBubble(
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
-    val ownBubbleBg = if (smile.isNight) Color(0xFF173D5C) else Color(0xFFD9ECFF)
-    val peerBubbleBg = if (smile.isNight) Color(0xFF1F2C34) else Color.White
+    val ownBubbleBg = if (smile.isNight) Color(0xFF005C4B) else Color(0xFFD9FDD3)
+    val peerBubbleBg = if (smile.isNight) Color(0xFF202C33) else Color.White
     val highlightColor by animateColorAsState(
         targetValue = if (isNewHighlight) Color(0x4422C55E) else Color.Transparent,
         animationSpec = tween(durationMillis = if (isNewHighlight) 240 else 1100),
@@ -2445,6 +2448,9 @@ private fun ArenaMessageBubble(
     val swipeTriggerPx = 110f
     val isSticker = !message.deletedForEveryone && message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()
     val isAutoReplyMsg = !message.deletedForEveryone && message.isAutoReply
+    val detectedUrl = remember(message.text, message.messageType, message.deletedForEveryone) {
+        if (!message.deletedForEveryone && message.messageType == "TEXT") extractFirstArenaUrl(message.text) else null
+    }
     val isPureImage = !message.deletedForEveryone &&
         !isAutoReplyMsg &&
         message.messageType == "IMAGE" &&
@@ -2458,7 +2464,7 @@ private fun ArenaMessageBubble(
         WhatsAppBubbleShape(
             isOwn = isOwn,
             showTail = showTail,
-            cornerDp = 12.dp,
+            cornerDp = 10.dp,
             tailWidthDp = tailWidthDp,
             tailHeightDp = 11.dp,
         )
@@ -2468,6 +2474,7 @@ private fun ArenaMessageBubble(
     }
     val isCompactInlineText = !message.deletedForEveryone &&
         message.messageType == "TEXT" &&
+        detectedUrl == null &&
         !showSenderHeader &&
         !isAutoReplyMsg &&
         message.replyToText.isNullOrBlank() &&
@@ -2637,25 +2644,19 @@ private fun ArenaMessageBubble(
                         }
                     }
                 } else if (!isOwn && showSenderHeader) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSenderClick() }
-                            .padding(bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    val isRoboSender = RoboModerator.isRoboUid(message.senderUid)
+                    val hasPlate = !isRoboSender && CosmeticMediaSupport.isValidCosmeticSource(senderNameplateUrl)
+                    val senderAvatarBlock: @Composable () -> Unit = {
                         Box {
-                            val isRoboMsg = RoboModerator.isRoboUid(message.senderUid)
                             ArenaAvatar(
                                 displayName = senderDisplayName,
                                 avatarBase64 = senderAvatarBase64,
-                                isPro = senderIsPro || isRoboMsg,
+                                isPro = senderIsPro || isRoboSender,
                                 ringStyleId = senderRingStyle,
                                 animStyleId = senderAnimStyle,
-                                decorationUrl = if (isRoboMsg) RoboModerator.ROBO_DECORATION_URL else senderDecorationUrl,
-                                avatarUrl = if (isRoboMsg) RoboModerator.ROBO_LOGO_URL else null,
-                                size = 30.dp,
+                                decorationUrl = if (isRoboSender) RoboModerator.ROBO_DECORATION_URL else senderDecorationUrl,
+                                avatarUrl = if (isRoboSender) RoboModerator.ROBO_LOGO_URL else null,
+                                size = 28.dp,
                             )
                             if (senderIsOnline) {
                                 Box(
@@ -2670,29 +2671,57 @@ private fun ArenaMessageBubble(
                                 )
                             }
                         }
-                        val isRoboSender = RoboModerator.isRoboUid(message.senderUid)
+                    }
+                    if (hasPlate) {
                         ArenaNameplateBanner(
                             displayName = senderDisplayName,
                             nameplateUrl = senderNameplateUrl,
-                            isPro = senderIsPro && !isRoboSender,
+                            isPro = senderIsPro,
+                            showProBadge = false,
                             compact = true,
+                            leadingContent = senderAvatarBlock,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSenderClick() },
                         )
-                        if (isRoboSender) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = primary.copy(alpha = 0.14f),
-                            ) {
-                                Text(
-                                    text = RoboModerator.ROBO_BADGE,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    ),
-                                    color = primary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-                                )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSenderClick() }
+                                .padding(bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            senderAvatarBlock()
+                            Text(
+                                text = senderDisplayName.ifBlank { "Member" },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (smile.isNight) Color(0xFF53BDEB) else Color(0xFF008069),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isRoboSender) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = primary.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = RoboModerator.ROBO_BADGE,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -2803,7 +2832,15 @@ private fun ArenaMessageBubble(
                         voiceBase64 = message.voiceBase64,
                         durationSec = message.voiceDurationSec,
                         accentColor = primary,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = if (smile.isNight) Color(0xFFE9EDEF) else Color(0xFF111B21),
+                        senderDisplayName = senderDisplayName,
+                        senderAvatarBase64 = senderAvatarBase64,
+                        isOwn = isOwn,
+                        isNight = smile.isNight,
+                        timeLabel = timeLabel,
+                        deliveryState = if (isOwn && !message.deletedForEveryone) {
+                            message.deliveryStateForSender(if (isGlobalRoom) null else peerUid)
+                        } else null,
                     )
                 } else if (message.messageType == "STICKER" && !message.stickerUrl.isNullOrBlank()) {
                     AnimatedCosmeticImage(
@@ -2974,7 +3011,26 @@ private fun ArenaMessageBubble(
                     val annotatedText = remember(message.text, primary) {
                         formatArenaMarkdownText(message.text, primary)
                     }
-                    if (isCompactInlineText) {
+                    if (detectedUrl != null) {
+                        ArenaWhatsAppLinkPreviewCard(
+                            url = detectedUrl,
+                            isOwn = isOwn,
+                        )
+                        val remainderText = remember(message.text, detectedUrl) {
+                            message.text.replace(detectedUrl, "").trim()
+                        }
+                        if (remainderText.isNotEmpty()) {
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                text = formatArenaMarkdownText(remainderText, primary),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                ),
+                                color = if (smile.isNight) Color(0xFFE9EDEF) else Color(0xFF111B21),
+                            )
+                        }
+                    } else if (isCompactInlineText) {
                         var lastLineRightPx by remember(message.id, message.text) { mutableIntStateOf(Int.MAX_VALUE) }
                         var textLinesCount by remember(message.id, message.text) { mutableIntStateOf(1) }
                         Layout(
@@ -3066,8 +3122,11 @@ private fun ArenaMessageBubble(
                     } else {
                         Text(
                             text = annotatedText,
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 15.5.sp,
+                                lineHeight = 20.sp,
+                            ),
+                            color = if (smile.isNight) Color(0xFFE9EDEF) else Color(0xFF111B21),
                         )
                     }
                     val route = message.actionRoute
@@ -3127,8 +3186,9 @@ private fun ArenaMessageBubble(
                     }
                 }
 
-                // Footer row: Edited + Time + Ticks (hidden for compact inline text and borderless image-only bubbles)
-                if (!isPureImage && !isCompactInlineText) {
+                // Footer row: Edited + Time + Ticks (hidden for compact inline text, voice note, and borderless image-only bubbles)
+                if (!isPureImage && !isCompactInlineText && message.messageType != "VOICE") {
+                    val footerColor = if (smile.isNight) Color(0xFF8696A0) else Color(0xFF667781)
                     Row(
                         modifier = Modifier
                             .align(Alignment.End)
@@ -3143,18 +3203,18 @@ private fun ArenaMessageBubble(
                                     fontSize = 10.sp,
                                     fontStyle = FontStyle.Italic,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = footerColor,
                             )
                         }
                         Text(
                             text = timeLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = footerColor,
                         )
                         if (isOwn && !message.deletedForEveryone) {
                             ArenaMessageStatusTicks(
                                 state = message.deliveryStateForSender(if (isGlobalRoom) null else peerUid),
-                                tintDefault = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tintDefault = footerColor,
                             )
                         }
                     }
@@ -3434,7 +3494,7 @@ private fun ArenaWhatsAppTypingBubble(
         WhatsAppBubbleShape(
             isOwn = false,
             showTail = true,
-            cornerDp = 12.dp,
+            cornerDp = 10.dp,
             tailWidthDp = tailWidthDp,
             tailHeightDp = 11.dp,
         )
@@ -3470,7 +3530,7 @@ private fun ArenaWhatsAppTypingBubble(
         }
         Surface(
             shape = bubbleShape,
-            color = if (smile.isNight) Color(0xFF1F2C34) else Color.White,
+            color = if (smile.isNight) Color(0xFF202C33) else Color.White,
             shadowElevation = 1.dp,
         ) {
             Row(

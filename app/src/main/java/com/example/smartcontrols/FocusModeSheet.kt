@@ -404,7 +404,9 @@ fun FocusModeSheet(
                             verticalAlignment = Alignment.Top,
                         ) {
                             PortraitFitLoopingVideoPlayer(
-                                videoUrl = FOCUS_MODE_PREVIEW_VIDEO_URL,
+                                videoUrl = remember(context) {
+                                    ExploreModuleManager.resolveVideoSource(context, "focus_mode", FOCUS_MODE_PREVIEW_VIDEO_URL)
+                                },
                                 playPauseTestTag = "focus_mode_video_play_pause",
                                 modifier = Modifier
                                     .width(116.dp)

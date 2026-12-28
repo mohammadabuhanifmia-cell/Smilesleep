@@ -124,6 +124,7 @@ fun SmartControlsScreen(
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
     val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
+    val moduleStates by ExploreModuleManager.states.collectAsStateWithLifecycle()
     val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
     var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
     var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
@@ -134,6 +135,7 @@ fun SmartControlsScreen(
         FocusModePrefs.load(context)
         AppLockPrefs.load(context)
         SmartVaultPrefs.load(context)
+        ExploreModuleManager.load(context)
         SmartControlsService.syncFromPrefs(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -163,6 +165,7 @@ fun SmartControlsScreen(
     var showFocusModeSheet by remember { mutableStateOf(false) }
     var showAppLockSheet by remember { mutableStateOf(false) }
     var showFilesHiderSheet by remember { mutableStateOf(false) }
+    var pendingModuleItem by remember { mutableStateOf<SmartControlItem?>(null) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -179,7 +182,7 @@ fun SmartControlsScreen(
         }
     }
 
-    fun launchControl(item: SmartControlItem) {
+    fun openInstalledControl(item: SmartControlItem) {
         when (item.id) {
             "double_tap_screen_off" -> showDoubleTapSheet = true
             "focus_mode" -> showFocusModeSheet = true
@@ -192,6 +195,15 @@ fun SmartControlsScreen(
                     Toast.makeText(context, "Could not open ${item.title} on this device.", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+    }
+
+    fun launchControl(item: SmartControlItem) {
+        val modState = moduleStates[item.id] ?: ModuleInstallState.NotInstalled
+        if (ExploreModuleManager.specFor(item.id) != null && modState !is ModuleInstallState.Installed) {
+            pendingModuleItem = item
+        } else {
+            openInstalledControl(item)
         }
     }
 
@@ -692,12 +704,70 @@ fun SmartControlsScreen(
                                 )
                             }
 
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open ${item.title}",
-                                tint = inkSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            val modState = moduleStates[item.id] ?: ModuleInstallState.NotInstalled
+                            when (modState) {
+                                is ModuleInstallState.Installing -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = subtleBg,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = inkPrimary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = "${modState.percent}%",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = inkPrimary,
+                                            )
+                                        }
+                                    }
+                                }
+                                ModuleInstallState.NotInstalled -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = accentDark,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { pendingModuleItem = item }
+                                            .testTag("smart_control_install_${item.id}"),
+                                    ) {
+                                        Text(
+                                            text = "Install",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = accentOnDark,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                                is ModuleInstallState.Installed -> {
+                                    IconButton(
+                                        onClick = { pendingModuleItem = item },
+                                        modifier = Modifier.testTag("smart_control_manage_${item.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "Manage ${item.title}",
+                                            tint = inkSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Open ${item.title}",
+                                        tint = inkSecondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
                         }
                         HorizontalDivider(
                             color = dividerColor,
@@ -760,5 +830,18 @@ fun SmartControlsScreen(
                 hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
             },
         )
+    }
+
+    pendingModuleItem?.let { item ->
+        val spec = ExploreModuleManager.specFor(item.id)
+        if (spec != null) {
+            ExploreModuleInstallDialog(
+                spec = spec,
+                icon = item.icon,
+                state = moduleStates[item.id] ?: ModuleInstallState.NotInstalled,
+                onDismiss = { pendingModuleItem = null },
+                onOpen = { openInstalledControl(item) },
+            )
+        }
     }
 }

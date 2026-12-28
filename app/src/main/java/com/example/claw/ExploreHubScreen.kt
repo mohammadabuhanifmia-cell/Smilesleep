@@ -78,6 +78,9 @@ import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.text.style.TextAlign
+import com.example.smartcontrols.ExploreModuleInstallDialog
+import com.example.smartcontrols.ExploreModuleManager
+import com.example.smartcontrols.ModuleInstallState
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.theme.SmileTheme
@@ -120,6 +123,13 @@ fun ExploreHubScreen(
     val isPinned by viewModel.isSmileClawPinned.collectAsStateWithLifecycle()
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val moduleStates by ExploreModuleManager.states.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(context) {
+        ExploreModuleManager.load(context)
+    }
+    var pendingModuleTool by remember { mutableStateOf<ExploreHubTool?>(null) }
 
     var showNoticeModal by rememberSaveable(hasSeenNotice, isSignedIn) {
         mutableStateOf(isSignedIn && !hasSeenNotice)
@@ -411,10 +421,19 @@ fun ExploreHubScreen(
                         }
                     } else {
                         items(filteredTools, key = { it.id }) { tool ->
+                            val modState = moduleStates[tool.id] ?: ModuleInstallState.NotInstalled
                             ExploreHubToolCard(
                                 tool = tool,
+                                moduleState = modState,
                                 isPinned = false,
-                                onClick = { onOpenSmileClaw(tool.action) },
+                                onManageClick = { pendingModuleTool = tool },
+                                onClick = {
+                                    if (modState is ModuleInstallState.Installed) {
+                                        onOpenSmileClaw(tool.action)
+                                    } else {
+                                        pendingModuleTool = tool
+                                    }
+                                },
                             )
                         }
                     }
@@ -431,6 +450,19 @@ fun ExploreHubScreen(
                 showNoticeModal = false
             },
         )
+    }
+
+    pendingModuleTool?.let { tool ->
+        val spec = ExploreModuleManager.specFor(tool.id)
+        if (spec != null) {
+            ExploreModuleInstallDialog(
+                spec = spec,
+                icon = tool.fallbackIcon,
+                state = moduleStates[tool.id] ?: ModuleInstallState.NotInstalled,
+                onDismiss = { pendingModuleTool = null },
+                onOpen = { onOpenSmileClaw(tool.action) },
+            )
+        }
     }
 }
 
@@ -507,7 +539,9 @@ private fun ExploreHubSearchBar(
 @Composable
 private fun ExploreHubToolCard(
     tool: ExploreHubTool,
+    moduleState: ModuleInstallState,
     isPinned: Boolean,
+    onManageClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -625,31 +659,66 @@ private fun ExploreHubToolCard(
                 )
             }
 
-            // Bottom Uniform Action Strip
+            // Bottom Uniform Action Strip (Install / Installing % / Open + Uninstall chip)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val actionLabel = when (moduleState) {
+                    is ModuleInstallState.Installed -> "Open"
+                    is ModuleInstallState.Installing -> "${moduleState.percent}%"
+                    ModuleInstallState.NotInstalled -> "Install"
+                }
                 Text(
-                    text = "Open",
+                    text = actionLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = accentColor,
                 )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = accentColor.copy(alpha = 0.14f),
-                    modifier = Modifier.size(26.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            tint = accentColor,
+                    if (moduleState is ModuleInstallState.Installed) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = accentColor.copy(alpha = 0.08f),
                             modifier = Modifier
-                                .size(14.dp)
-                                .then(Modifier.graphicsLayer { rotationZ = 180f }),
-                        )
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onManageClick),
+                        ) {
+                            Text(
+                                text = "Manage",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accentColor.copy(alpha = 0.14f),
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (moduleState is ModuleInstallState.Installing) {
+                                CircularProgressIndicator(
+                                    color = accentColor,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .then(Modifier.graphicsLayer { rotationZ = 180f }),
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -499,6 +499,37 @@ class SmartControlsService : Service(), SensorEventListener {
                 dm,
             ).toInt()
 
+            val statusBarHeightPx: Int = run {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val insets = runCatching {
+                        wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                            android.view.WindowInsets.Type.statusBars() or
+                                android.view.WindowInsets.Type.displayCutout(),
+                        )
+                    }.getOrNull()
+                    if (insets != null && insets.top > 0) {
+                        insets.top
+                    } else {
+                        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+                        if (resId > 0) resources.getDimensionPixelSize(resId) else dp(32)
+                    }
+                } else {
+                    val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+                    if (resId > 0) resources.getDimensionPixelSize(resId) else dp(28)
+                }
+            }
+
+            val screenWpx: Int
+            val screenHpx: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.currentWindowMetrics.bounds
+                screenWpx = bounds.width().coerceAtLeast(dm.widthPixels)
+                screenHpx = bounds.height().coerceAtLeast(dm.heightPixels)
+            } else {
+                screenWpx = dm.widthPixels
+                screenHpx = dm.heightPixels
+            }
+
             val sizePx = dp(cfg.zoneSizeDp)
             val widthPx: Int
             val heightPx: Int
@@ -508,21 +539,22 @@ class SmartControlsService : Service(), SensorEventListener {
 
             when (cfg.zonePosition) {
                 TapZonePosition.TOP_STRIP -> {
-                    widthPx = dp((cfg.zoneSizeDp * 2.8f).toInt().coerceIn(110, 240))
-                    heightPx = dp(34.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    widthPx = dp((cfg.zoneSizeDp * 3.0f).toInt().coerceIn(120, 260))
+                    heightPx = dp(44.coerceAtLeast(cfg.zoneSizeDp))
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                     xOffset = 0
-                    yOffset = dp(4)
+                    // Sit cleanly below the Android status bar & display cutout so touches always register!
+                    yOffset = statusBarHeightPx + dp(6)
                 }
                 TapZonePosition.RIGHT_EDGE -> {
-                    widthPx = dp(30.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    widthPx = dp(38.coerceAtLeast(cfg.zoneSizeDp / 2))
                     heightPx = dp((cfg.zoneSizeDp * 2.6f).toInt().coerceIn(110, 240))
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     xOffset = 0
                     yOffset = 0
                 }
                 TapZonePosition.LEFT_EDGE -> {
-                    widthPx = dp(30.coerceAtLeast(cfg.zoneSizeDp / 2))
+                    widthPx = dp(38.coerceAtLeast(cfg.zoneSizeDp / 2))
                     heightPx = dp((cfg.zoneSizeDp * 2.6f).toInt().coerceIn(110, 240))
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     xOffset = 0
@@ -542,6 +574,18 @@ class SmartControlsService : Service(), SensorEventListener {
                     xOffset = dp(10)
                     yOffset = dp(84)
                 }
+                TapZonePosition.CUSTOM -> {
+                    widthPx = dp(cfg.customWidthDp.coerceIn(40, 220))
+                    heightPx = dp(cfg.customHeightDp.coerceIn(36, 180))
+                    gravity = Gravity.TOP or Gravity.START
+                    val safeTopPx = statusBarHeightPx + dp(6)
+                    val maxLeft = (screenWpx - widthPx).coerceAtLeast(0)
+                    val spanY = ((screenHpx - heightPx) - safeTopPx).coerceAtLeast(1)
+                    xOffset = (cfg.customXFraction.coerceIn(0f, 1f) * maxLeft).toInt().coerceIn(0, maxLeft)
+                    yOffset = (safeTopPx + cfg.customYFraction.coerceIn(0f, 1f) * spanY)
+                        .toInt()
+                        .coerceIn(safeTopPx, (screenHpx - heightPx).coerceAtLeast(safeTopPx))
+                }
             }
 
             val view = View(this).apply {
@@ -550,12 +594,13 @@ class SmartControlsService : Service(), SensorEventListener {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(16).toFloat()
                     if (cfg.showZoneOutline) {
-                        setColor(Color.argb(26, 255, 255, 255))
-                        setStroke(dp(1).coerceAtLeast(1), Color.argb(95, 255, 255, 255))
+                        setColor(Color.argb(30, 255, 255, 255))
+                        setStroke(dp(1).coerceAtLeast(1), Color.argb(110, 255, 255, 255))
                     } else {
                         setColor(Color.TRANSPARENT)
                     }
                 }
+                isClickable = true
                 setOnTouchListener { v, ev ->
                     if (ev.action == MotionEvent.ACTION_DOWN) {
                         val now = SystemClock.elapsedRealtime()
@@ -569,6 +614,8 @@ class SmartControlsService : Service(), SensorEventListener {
                         } else {
                             lastTapElapsedMs = now
                         }
+                    } else if (ev.action == MotionEvent.ACTION_UP) {
+                        v.performClick()
                     }
                     true
                 }
@@ -592,6 +639,10 @@ class SmartControlsService : Service(), SensorEventListener {
                 this.gravity = gravity
                 this.x = xOffset
                 this.y = yOffset
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
 
             runCatching {

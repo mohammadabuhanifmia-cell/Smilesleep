@@ -124,6 +124,13 @@ class AppLockActivity : ComponentActivity() {
         val isVaultMode = intent?.getBooleanExtra(EXTRA_VAULT_MODE, false) ?: false
         val isVaultAppLaunch = intent?.getBooleanExtra(EXTRA_VAULT_APP_LAUNCH, false) ?: false
 
+        if (isVaultMode || isVaultAppLaunch) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            )
+        }
+
         val appLabel = when {
             isVaultMode -> "Smart Files Hider Vault"
             isVaultAppLaunch && targetPackage.isNotBlank() -> runCatching {

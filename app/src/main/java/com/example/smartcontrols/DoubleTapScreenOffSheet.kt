@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
@@ -110,6 +111,7 @@ fun DoubleTapScreenOffSheet(
         mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context))
     }
     var adminPopupAttempted by remember { mutableStateOf(false) }
+    var showCustomZonePlacer by remember { mutableStateOf(false) }
 
     val deviceAdminLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -231,7 +233,9 @@ fun DoubleTapScreenOffSheet(
                         verticalAlignment = Alignment.Top,
                     ) {
                         PortraitFitLoopingVideoPlayer(
-                            videoUrl = DOUBLE_TAP_PREVIEW_VIDEO_URL,
+                            videoUrl = remember(context) {
+                                ExploreModuleManager.resolveVideoSource(context, "double_tap_screen_off", DOUBLE_TAP_PREVIEW_VIDEO_URL)
+                            },
                             playPauseTestTag = "double_tap_video_play_pause",
                             modifier = Modifier
                                 .width(116.dp)
@@ -596,26 +600,56 @@ fun DoubleTapScreenOffSheet(
                                 shape = RoundedCornerShape(50),
                                 color = if (selected) accentDark else surfaceSubtle,
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .clickable {
                                         SmartScreenOffPrefs.update(context) { it.copy(zonePosition = pos) }
+                                        if (pos == TapZonePosition.CUSTOM) {
+                                            showCustomZonePlacer = true
+                                        }
                                     }
                                     .testTag("double_tap_pos_${pos.id}"),
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 ) {
                                     Text(
                                         text = pos.label,
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = if (selected) accentOnDark else inkPrimary,
                                         maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showCustomZonePlacer = true },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, dividerColor),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("double_tap_place_anywhere_button"),
+                    ) {
+                        Icon(Icons.Rounded.OpenWith, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (config.zonePosition == TapZonePosition.CUSTOM) {
+                                "Adjust Custom Zone (${config.customWidthDp}×${config.customHeightDp} dp)"
+                            } else {
+                                "Place Zone Anywhere on Screen"
+                            },
+                            color = inkPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -712,6 +746,29 @@ fun DoubleTapScreenOffSheet(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+
+    if (showCustomZonePlacer) {
+        CustomLockZonePlacementDialog(
+            initialXFraction = config.customXFraction,
+            initialYFraction = config.customYFraction,
+            initialWidthDp = config.customWidthDp,
+            initialHeightDp = config.customHeightDp,
+            onDismiss = { showCustomZonePlacer = false },
+            onSave = { xf, yf, w, h ->
+                showCustomZonePlacer = false
+                SmartScreenOffPrefs.update(context) {
+                    it.copy(
+                        zonePosition = TapZonePosition.CUSTOM,
+                        customXFraction = xf,
+                        customYFraction = yf,
+                        customWidthDp = w,
+                        customHeightDp = h,
+                    )
+                }
+                Toast.makeText(context, "Custom quick-lock zone saved!", Toast.LENGTH_SHORT).show()
+            },
+        )
     }
 
 }

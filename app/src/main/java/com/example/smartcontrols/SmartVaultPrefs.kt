@@ -45,6 +45,17 @@ enum class VaultItemType(val id: String, val label: String) {
     }
 }
 
+enum class HiddenAppCoverMode(val id: String, val label: String, val description: String) {
+    SILENT_HOME("silent_home", "Silent Exit", "Immediately closes back to Home without mentioning Smilesleep."),
+    FAKE_UNAVAILABLE("fake_unavailable", "App Unavailable", "Shows a plain system \"App isn't available\" popup with no Smilesleep branding."),
+    PASSCODE("passcode", "Ask Passcode", "Opens the blank lock screen directly to unlock.");
+
+    companion object {
+        fun fromId(id: String?): HiddenAppCoverMode =
+            entries.firstOrNull { it.id == id } ?: SILENT_HOME
+    }
+}
+
 data class VaultMediaItem(
     val id: String,
     val displayName: String,
@@ -65,6 +76,7 @@ data class SmartVaultConfig(
     val autoLockOnExit: Boolean = true,
     val hideAppsFromSearch: Boolean = true,
     val stealthGuardEnabled: Boolean = true,
+    val hiddenAppCoverMode: HiddenAppCoverMode = HiddenAppCoverMode.SILENT_HOME,
     val vaultKeyBase64: String = "",
 ) {
     val hasBackupFolder: Boolean get() = backupFolderUri.isNotBlank()
@@ -88,6 +100,7 @@ object SmartVaultPrefs {
     private const val KEY_AUTO_LOCK = "auto_lock_on_exit"
     private const val KEY_HIDE_FROM_SEARCH = "hide_apps_from_search"
     private const val KEY_STEALTH_GUARD = "stealth_guard_enabled"
+    private const val KEY_HIDDEN_COVER_MODE = "hidden_app_cover_mode"
     private const val KEY_VAULT_KEY_B64 = "vault_master_key_b64"
     private const val KEY_HIDDEN_APPS = "hidden_app_packages"
 
@@ -175,6 +188,7 @@ object SmartVaultPrefs {
             autoLockOnExit = p.getBoolean(KEY_AUTO_LOCK, true),
             hideAppsFromSearch = p.getBoolean(KEY_HIDE_FROM_SEARCH, true),
             stealthGuardEnabled = p.getBoolean(KEY_STEALTH_GUARD, true),
+            hiddenAppCoverMode = HiddenAppCoverMode.fromId(p.getString(KEY_HIDDEN_COVER_MODE, HiddenAppCoverMode.SILENT_HOME.id)),
             vaultKeyBase64 = keyB64,
         )
         _config.value = cfg
@@ -193,6 +207,7 @@ object SmartVaultPrefs {
             .putBoolean(KEY_AUTO_LOCK, cfg.autoLockOnExit)
             .putBoolean(KEY_HIDE_FROM_SEARCH, cfg.hideAppsFromSearch)
             .putBoolean(KEY_STEALTH_GUARD, cfg.stealthGuardEnabled)
+            .putString(KEY_HIDDEN_COVER_MODE, cfg.hiddenAppCoverMode.id)
             .putString(KEY_VAULT_KEY_B64, cfg.vaultKeyBase64)
             .apply()
         _config.value = cfg

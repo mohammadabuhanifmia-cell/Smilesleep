@@ -167,11 +167,30 @@ object SmartControlsPermissions {
     }
 
     /**
-     * Best-effort launcher into OEM Privacy / Security Settings where users can also toggle
-     * system-level "Hide apps" (ColorOS Private Safe, Samsung Secure Folder, Xiaomi Hidden Apps).
+     * Best-effort launcher into OEM Privacy / Hide Apps / Private Space settings where Android allows
+     * physically hiding an app icon from the home screen & system app drawer.
      */
     fun openSystemPrivacySettings(context: Context): Boolean {
+        val componentTargets = listOf(
+            // ColorOS / Realme / OnePlus Hide Apps & Privacy Safe
+            "com.coloros.safecenter" to "com.coloros.privacypermissionsentry.PermissionTopActivity",
+            "com.oplus.safecenter" to "com.oplus.safecenter.privacy.view.ExchangeActivity",
+            // Samsung Secure Folder / Home Hide Apps
+            "com.samsung.knox.securefolder" to "com.samsung.knox.securefolder.presentation.switcher.view.B2CStoreActivity",
+            // Xiaomi / HyperOS Hidden Apps
+            "com.miui.securitycenter" to "com.miui.appmanager.ApplicationsDetailsActivity",
+        )
+        for ((pkg, cls) in componentTargets) {
+            val intent = Intent().apply {
+                component = ComponentName(pkg, cls)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) {
+                return true
+            }
+        }
         val candidates = listOf(
+            Intent("android.settings.PRIVATE_SPACE_SETTINGS"),
             Intent(Settings.ACTION_PRIVACY_SETTINGS),
             Intent(Settings.ACTION_SECURITY_SETTINGS),
             Intent(Settings.ACTION_SETTINGS),

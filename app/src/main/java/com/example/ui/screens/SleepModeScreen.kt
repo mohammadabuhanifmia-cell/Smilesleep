@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
@@ -99,6 +100,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -2262,6 +2264,7 @@ fun ActiveSleepModeOverlay(
         chainAlarmIds.mapNotNull { id -> alarms.firstOrNull { it.id == id } }
     }
 
+    val activeRingingAlarm by com.example.alarm.AlarmRingingService.activeAlarmState.collectAsState()
     val cardDark = Color(0xFF111115)
     val cardBorder = Color.White.copy(alpha = 0.14f)
     val mutedInk = Color.White.copy(alpha = 0.62f)
@@ -2278,6 +2281,66 @@ fun ActiveSleepModeOverlay(
             isDark = true,
             modifier = Modifier.fillMaxSize(),
         )
+
+        activeRingingAlarm?.let { ringing ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFFDC2626),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .clickable {
+                        runCatching {
+                            context.startActivity(
+                                Intent(context, com.example.alarm.AlarmRingingActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                },
+                            )
+                        }
+                    }
+                    .testTag("sleep_status_active_alarm_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Alarm,
+                        contentDescription = "Alarm ringing",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Alarm Ringing • ${ringing.label}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!ringing.hasChallenge) {
+                        Button(
+                            onClick = { com.example.alarm.AlarmRingingService.stopRinging(context) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFFDC2626),
+                            ),
+                            modifier = Modifier.testTag("sleep_status_alarm_stop_btn"),
+                        ) {
+                            Text(
+                                text = "Stop",
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         Column(
             modifier = Modifier

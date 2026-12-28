@@ -5603,6 +5603,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun finishSleepModeSession(onFinished: (() -> Unit)? = null) {
         viewModelScope.launch {
+            val activeAlarm = com.example.alarm.AlarmRingingService.activeAlarmState.value
+            if (activeAlarm != null && !activeAlarm.hasChallenge) {
+                com.example.alarm.AlarmRingingService.stopRinging(app)
+            }
             val snap = playback.value
             if (snap.isPlaying || snap.isAmbientPlaying) {
                 ensureServiceAndRun(PlaybackCommand.ClosePlayer)
@@ -6870,7 +6874,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("No valid update package is available right now.")
             return
         }
-        AppUpdateDownloadService.startDownload(app, release)
+        val opened = AppUpdateInstaller.openDownloadUrlInBrowser(app, release.apkUrl)
+        if (opened) {
+            showMessage("Opening official update download in your browser…")
+        } else {
+            showMessage("Could not open update link.")
+        }
     }
 
     fun cancelAppUpdateDownload() {
@@ -6878,27 +6887,17 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun retryAppUpdateDownload(failed: UpdateDownloadState.Failed) {
-        AppUpdateDownloadService.retryDownload(app, failed)
+        if (!AppUpdateInstaller.openDownloadUrlInBrowser(app, failed.apkUrl)) {
+            startAppUpdateDownload()
+        }
     }
 
     fun installDownloadedAppUpdate() {
-        val ready = updateDownloadState.value as? UpdateDownloadState.ReadyToInstall
-        if (ready == null) {
-            showMessage("Download the update first.")
-            return
-        }
-        when (AppUpdateInstaller.launchInstall(app, ready.apkPath)) {
-            InstallLaunchResult.Launched -> Unit
-            InstallLaunchResult.NeedsInstallPermission ->
-                showMessage("Allow 'Install unknown apps' for Smilesleep, then tap Install.")
-            InstallLaunchResult.InvalidFile -> {
-                showMessage("Update file expired — starting a fresh download.")
-                viewModelScope.launch { repo.preferencesStore.clearDownloadedUpdate() }
-                AppUpdateDownloadService.resetToIdle()
-                startAppUpdateDownload()
-            }
-            InstallLaunchResult.Failed ->
-                showMessage("Could not open the installer. Try again.")
+        val url = _activeAppUpdate.value?.apkUrl.orEmpty()
+        if (url.startsWith("https://")) {
+            AppUpdateInstaller.openDownloadUrlInBrowser(app, url)
+        } else {
+            showMessage("Open the Releases page to download the latest update.")
         }
     }
 

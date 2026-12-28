@@ -727,8 +727,8 @@ fun AppUpdateFullScreenModal(
                         }
                     }
 
-                    // Permission Checklist (only shown when something needs granting so updates never stall)
-                    if (!hasNotificationPermission || !hasInstallPermission) {
+                    // Permission Checklist (only shown when update notifications need enabling)
+                    if (!hasNotificationPermission) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = smile.cardSurface,
@@ -740,28 +740,17 @@ fun AppUpdateFullScreenModal(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "Quick Setup for Smooth Updates",
+                                    text = "Update Alerts",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                if (!hasNotificationPermission) {
-                                    PermissionMiniRow(
-                                        icon = Icons.Rounded.NotificationsActive,
-                                        title = "Update notifications",
-                                        subtitle = "Shows live download % and Install button.",
-                                        granted = false,
-                                        onEnable = onRequestNotifications,
-                                    )
-                                }
-                                if (!hasInstallPermission) {
-                                    PermissionMiniRow(
-                                        icon = Icons.Rounded.Security,
-                                        title = "Allow installing updates",
-                                        subtitle = "Needed once so Android lets Smilesleep update itself.",
-                                        granted = false,
-                                        onEnable = onRequestInstallPermission,
-                                    )
-                                }
+                                PermissionMiniRow(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = "Update notifications",
+                                    subtitle = "Receive alerts when new Smilesleep releases are ready.",
+                                    granted = false,
+                                    onEnable = onRequestNotifications,
+                                )
                             }
                         }
                     }

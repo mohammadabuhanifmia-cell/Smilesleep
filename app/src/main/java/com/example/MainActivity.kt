@@ -76,6 +76,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
@@ -476,7 +478,7 @@ private fun SmilesleepMainApp(
     val whatsNewVersionLabel by vm.whatsNewVersionLabel.collectAsStateWithLifecycle()
     val userSurveys by vm.userSurveys.collectAsStateWithLifecycle()
     val showAppSurvey by vm.showAppSurvey.collectAsStateWithLifecycle()
-    var canInstallUnknownApps by remember { mutableStateOf(AppUpdateInstaller.canRequestPackageInstalls(context)) }
+    val activeRingingAlarm by com.example.alarm.AlarmRingingService.activeAlarmState.collectAsStateWithLifecycle()
     val hasUpdateAvailable = remember(activeAppUpdate) {
         val upd = activeAppUpdate
         upd != null && upd.isValidForDelivery() &&
@@ -488,16 +490,6 @@ private fun SmilesleepMainApp(
             vm.openAppUpdateModal()
             onConsumedNavTarget()
         }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canInstallUnknownApps = AppUpdateInstaller.canRequestPackageInstalls(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
@@ -784,7 +776,11 @@ private fun SmilesleepMainApp(
         }
     }
     val requestAudio: () -> Unit = {
-        audioPermLauncher.launch(PermissionHelper.audioPermissionName())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            audioPermLauncher.launch(PermissionHelper.audioPermissionName())
+        } else {
+            safAudioPicker.launch(arrayOf("audio/*"))
+        }
     }
     val requestExactAlarm: () -> Unit = {
         PermissionHelper.openExactAlarmSettings(context)
@@ -881,6 +877,101 @@ private fun SmilesleepMainApp(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
+                        // Active Alarm / Vibration Recovery Banner so user can always see & stop a ringing alarm
+                        AnimatedVisibility(
+                            visible = activeRingingAlarm != null,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            activeRingingAlarm?.let { ringing ->
+                                Surface(
+                                    color = Color(0xFFDC2626),
+                                    contentColor = Color.White,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(context, com.example.alarm.AlarmRingingActivity::class.java).apply {
+                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        .testTag("top_active_alarm_banner"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Alarm,
+                                            contentDescription = "Alarm ringing",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Alarm Ringing • ${ringing.label}",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = if (ringing.hasChallenge) "Tap Open to complete wake-up mission" else "Tap Stop to silence sound & vibration",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(context, com.example.alarm.AlarmRingingActivity::class.java).apply {
+                                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("top_active_alarm_open_btn"),
+                                        ) {
+                                            Text(
+                                                text = "Open",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        if (!ringing.hasChallenge) {
+                                            Button(
+                                                onClick = { com.example.alarm.AlarmRingingService.stopRinging(context) },
+                                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = Color.White,
+                                                    contentColor = Color(0xFFDC2626),
+                                                ),
+                                                modifier = Modifier.testTag("top_active_alarm_stop_btn"),
+                                            ) {
+                                                Text(
+                                                    text = "Stop",
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Tiny, non-intrusive dismissible red Wi-Fi offline banner at very top of app
                         AnimatedVisibility(
                             visible = !isDeviceOnline && !dismissOfflineBanner,
@@ -2210,11 +2301,9 @@ private fun SmilesleepMainApp(
                         downloadState = updateDownloadState,
                         history = appUpdateHistory,
                         hasNotificationPermission = permissions.notificationsGranted,
-                        hasInstallPermission = canInstallUnknownApps,
+                        hasInstallPermission = true,
                         onRequestNotifications = requestNotifications,
-                        onRequestInstallPermission = {
-                            AppUpdateInstaller.openUnknownAppsSettings(context)
-                        },
+                        onRequestInstallPermission = {},
                         onStartDownload = {
                             if (!permissions.notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

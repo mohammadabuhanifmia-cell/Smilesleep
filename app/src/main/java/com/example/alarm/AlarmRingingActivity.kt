@@ -11,9 +11,11 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -169,7 +171,18 @@ class AlarmRingingActivity : ComponentActivity() {
                     }
                 }
 
+                val activeServiceAlarm by AlarmRingingService.activeAlarmState.collectAsStateWithLifecycle()
+                var sawServiceActive by remember { mutableStateOf(false) }
+                LaunchedEffect(activeServiceAlarm) {
+                    if (activeServiceAlarm != null) {
+                        sawServiceActive = true
+                    } else if (sawServiceActive) {
+                        finish()
+                    }
+                }
+
                 val onDismissAction = {
+                    AlarmRingingService.cancelSystemVibration(this@AlarmRingingActivity)
                     startService(
                         Intent(this@AlarmRingingActivity, AlarmRingingService::class.java).apply {
                             action = AlarmRingingService.ACTION_STOP_RINGING
@@ -179,6 +192,7 @@ class AlarmRingingActivity : ComponentActivity() {
                 }
 
                 val onSnoozeAction = {
+                    AlarmRingingService.cancelSystemVibration(this@AlarmRingingActivity)
                     startService(
                         Intent(this@AlarmRingingActivity, AlarmRingingService::class.java).apply {
                             action = AlarmRingingService.ACTION_SNOOZE_RINGING
@@ -202,6 +216,19 @@ class AlarmRingingActivity : ComponentActivity() {
                         }
                     } else {
                         challengeConfig = AlarmChallengeConfig()
+                    }
+                }
+
+                // Never allow hardware Back to close the screen while leaving background vibration running
+                BackHandler(enabled = true) {
+                    if (challengeConfig.hasActiveMission) {
+                        android.widget.Toast.makeText(
+                            this@AlarmRingingActivity,
+                            "Complete your wake-up mission or use Emergency PIN to stop.",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        onDismissAction()
                     }
                 }
 

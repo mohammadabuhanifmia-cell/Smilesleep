@@ -158,18 +158,7 @@ object AppUpdateNotificationHelper {
         isReminder: Boolean = false,
     ) {
         ensureChannels(context)
-        val file = File(apkPath)
-        val installIntent = AppUpdateInstaller.buildInstallIntent(context, file)
-        val installPending = if (installIntent != null && AppUpdateInstaller.canRequestPackageInstalls(context)) {
-            PendingIntent.getActivity(
-                context,
-                if (isReminder) 9421 else 9420,
-                installIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        } else {
-            openAppUpdatePendingIntent(context, if (isReminder) 9421 else 9420)
-        }
+        val installPending = openAppUpdatePendingIntent(context, if (isReminder) 9421 else 9420)
 
         val title = if (isReminder) {
             "Finish installing Smilesleep $versionLabel"

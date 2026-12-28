@@ -570,14 +570,14 @@ fun SmartControlsScreen(
                 } else {
                     items(filteredControls, key = { it.id }) { item ->
                         val statusBadge: Pair<String, Boolean>? = when (item.id) {
-                            "double_tap_screen_off" -> when {
-                                (systemEnabled || serviceRunning) && (doubleTapConfig.enabled || doubleTapConfig.doubleTapTurnOnEnabled) -> "Active" to true
-                                systemEnabled || serviceRunning -> "Off" to false
-                                else -> "Setup" to false
+                            "double_tap_screen_off" -> if (doubleTapConfig.enabled || doubleTapConfig.doubleTapTurnOnEnabled) {
+                                "Active" to true
+                            } else {
+                                "Off" to false
                             }
                             "focus_mode" -> if (focusConfig.isEffectivelyActive()) "Active" to true else "Off" to false
                             "app_lock" -> when {
-                                appLockConfig.isReadyToLock && (systemEnabled || serviceRunning) -> "Active" to true
+                                appLockConfig.isReadyToLock -> "Active" to true
                                 appLockConfig.hasSecret -> "Off" to false
                                 else -> "Setup" to false
                             }

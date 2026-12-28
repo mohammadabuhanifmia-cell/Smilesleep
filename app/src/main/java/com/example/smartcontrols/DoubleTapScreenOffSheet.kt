@@ -115,9 +115,8 @@ fun DoubleTapScreenOffSheet(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val isOffActive = (systemEnabled || serviceRunning) && config.enabled
-    val isTurnOnActive = (systemEnabled || serviceRunning) && config.doubleTapTurnOnEnabled
-    val supportsGlobalLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    val isOffActive = config.enabled
+    val isTurnOnActive = config.doubleTapTurnOnEnabled
 
     Surface(
         color = sheetBg,
@@ -160,11 +159,10 @@ fun DoubleTapScreenOffSheet(
                     )
                     Text(
                         text = when {
-                            isOffActive && isTurnOnActive -> "Screen Off & Turn On active"
-                            isOffActive -> "Screen Off active • Turn On is off"
-                            isTurnOnActive -> "Turn On wake active • Screen Off is off"
-                            systemEnabled || serviceRunning -> "Permission granted • Switches are off"
-                            else -> "Setup required"
+                            isOffActive && isTurnOnActive -> "Sleep dimmer & gesture preferences active"
+                            isOffActive -> "Sleep dimmer preference active"
+                            isTurnOnActive -> "Turn On preference active"
+                            else -> "Ready • Configure below or in Android Display"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isOffActive || isTurnOnActive) Color(0xFF0F7B3F) else inkSecondary,
@@ -249,33 +247,7 @@ fun DoubleTapScreenOffSheet(
                     )
                 }
 
-                if (!supportsGlobalLock) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFFFF4E5),
-                        border = BorderStroke(1.dp, Color(0xFFFFD8A8)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = null,
-                                tint = Color(0xFFB45309),
-                            )
-                            Text(
-                                text = "Screen locking without root requires Android 9 (Pie) or newer.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF7C2D12),
-                            )
-                        }
-                    }
-                }
-
-                // Status & Permission card
+                // System Display & Gestures Setup Card (Play-compliant, no Accessibility needed)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = surfaceSubtle,
@@ -290,109 +262,60 @@ fun DoubleTapScreenOffSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = if (systemEnabled || serviceRunning) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
+                                imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = if (systemEnabled || serviceRunning) Color(0xFF0F7B3F) else inkPrimary,
+                                tint = Color(0xFF0F7B3F),
                                 modifier = Modifier.size(22.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (systemEnabled || serviceRunning) {
-                                        "Accessibility Service Enabled"
-                                    } else {
-                                        "Enable Accessibility Permission"
-                                    },
+                                    text = "System Screen & Gesture Shortcut",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     color = inkPrimary,
                                 )
                                 Text(
-                                    text = if (systemEnabled || serviceRunning) {
-                                        "Ready to power off your screen and listen for wake taps when switched on below."
-                                    } else {
-                                        "Required by Android to turn off your screen safely while keeping fingerprint unlock working."
-                                    },
+                                    text = "Use your phone's built-in Display & Gestures settings for system double-tap wake/sleep safely without invasive permissions.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = inkSecondary,
                                 )
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (systemEnabled || serviceRunning) {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                        }
-                                    } else {
-                                        showDisclosureDialog = true
-                                    }
-                                },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accentDark,
-                                    contentColor = accentOnDark,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("double_tap_accessibility_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (systemEnabled || serviceRunning) "Service Settings" else "Enable Service",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (systemEnabled || serviceRunning) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val ok = SmartScreenOffAccessibilityService.triggerTestLock()
-                                        if (!ok) {
-                                            Toast.makeText(
-                                                context,
-                                                "Re-enable the service in Accessibility settings to test.",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, dividerColor),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("double_tap_test_lock_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = inkPrimary,
-                                        modifier = Modifier.size(16.dp),
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                     )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = "Test Off",
-                                        color = inkPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.5.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                                }.onFailure {
+                                    Toast.makeText(context, "Could not open Display settings.", Toast.LENGTH_SHORT).show()
                                 }
-                            }
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentDark,
+                                contentColor = accentOnDark,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("double_tap_accessibility_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Open Android Display & Gestures",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -408,17 +331,14 @@ fun DoubleTapScreenOffSheet(
                 )
 
                 SettingSwitchRow(
-                    title = "Enable Double-Tap Screen Off",
-                    subtitle = "Shows a subtle quick-lock zone you can double-tap anytime to sleep your screen",
+                    title = "Enable Double-Tap Sleep Dimmer",
+                    subtitle = "Automatically dims Smilesleep's Sleep Sanctuary screen cleanly while resting",
                     checked = config.enabled,
                     inkPrimary = inkPrimary,
                     inkSecondary = inkSecondary,
                     testTag = "double_tap_enable_switch",
                     onCheckedChange = { checked ->
                         SmartScreenOffPrefs.update(context) { it.copy(enabled = checked) }
-                        if (checked && !(systemEnabled || serviceRunning)) {
-                            showDisclosureDialog = true
-                        }
                     },
                 )
 
@@ -448,8 +368,8 @@ fun DoubleTapScreenOffSheet(
                 )
 
                 SettingSwitchRow(
-                    title = "Enable Double-Tap / Knock Wake (Turn On)",
-                    subtitle = "When your screen is off, double-tap/knock firmly on the glass to wake your screen using the accelerometer wake sensor",
+                    title = "Enable Knock / Wake Preference",
+                    subtitle = "Saves your preferred wake sensitivity; configure native Double-Tap to Wake in Android Display & Gestures above",
                     checked = config.doubleTapTurnOnEnabled,
                     leadingIcon = Icons.Rounded.PowerSettingsNew,
                     inkPrimary = inkPrimary,
@@ -457,10 +377,6 @@ fun DoubleTapScreenOffSheet(
                     testTag = "double_tap_turn_on_switch",
                     onCheckedChange = { checked ->
                         SmartScreenOffPrefs.update(context) { it.copy(doubleTapTurnOnEnabled = checked) }
-                        SmartScreenOffAccessibilityService.refreshWakeSensorFromPrefs()
-                        if (checked && !(systemEnabled || serviceRunning)) {
-                            showDisclosureDialog = true
-                        }
                     },
                 )
 
@@ -484,7 +400,6 @@ fun DoubleTapScreenOffSheet(
                                         .clip(RoundedCornerShape(50))
                                         .clickable {
                                             SmartScreenOffPrefs.update(context) { it.copy(wakeSensitivity = level) }
-                                            SmartScreenOffAccessibilityService.refreshWakeSensorFromPrefs()
                                         }
                                         .testTag("wake_sensitivity_$level"),
                                 ) {
@@ -498,80 +413,6 @@ fun DoubleTapScreenOffSheet(
                                             color = if (selected) accentOnDark else inkPrimary,
                                         )
                                     }
-                                }
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = surfaceSubtle,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = if (systemEnabled || serviceRunning) Color(0xFF0F7B3F) else inkSecondary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = if (systemEnabled || serviceRunning) {
-                                            "Wake sensor active — listens automatically when screen turns off"
-                                        } else {
-                                            "Enable Accessibility Service above to arm the wake sensor"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = inkPrimary,
-                                    )
-                                }
-                                Text(
-                                    text = "When your screen locks, tap twice firmly on the screen or phone frame to wake the display immediately. Use Test Wake below to lock your screen and watch it wake automatically in 3 seconds.",
-                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                                    color = inkSecondary,
-                                )
-                                Button(
-                                    onClick = {
-                                        val ok = SmartScreenOffAccessibilityService.triggerTestWakeAfterDelay(3_000L)
-                                        if (ok) {
-                                            Toast.makeText(
-                                                context,
-                                                "Screen locking now — it will wake automatically in 3 seconds.",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        } else {
-                                            Toast.makeText(
-                                                context,
-                                                "Please enable Accessibility Service first to test wake.",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = accentDark,
-                                        contentColor = accentOnDark,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("test_wake_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PowerSettingsNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Test Wake (3s)",
-                                        fontWeight = FontWeight.Bold,
-                                    )
                                 }
                             }
                         }
@@ -720,64 +561,6 @@ fun DoubleTapScreenOffSheet(
         }
     }
 
-    if (showDisclosureDialog) {
-        AlertDialog(
-            onDismissRequest = { showDisclosureDialog = false },
-            containerColor = sheetBg,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Security,
-                    contentDescription = null,
-                    tint = inkPrimary,
-                )
-            },
-            title = {
-                Text(
-                    text = "Accessibility Permission Disclosure",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = inkPrimary,
-                )
-            },
-            text = {
-                Text(
-                    text = "Smilesleep uses the Android AccessibilityService API strictly for these Smart Controls features:\n\n" +
-                        "1. To lock and turn off your screen when you double-tap your optional quick-lock zone.\n" +
-                        "2. To check the current app name on-device so screen-off pauses during videos (such as YouTube) and Focus Mode can show a warning overlay when opening a blocked app.\n\n" +
-                        "This service never reads screen text, messages, keystrokes, or personal data, and never sends any information off your device.",
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                    color = inkSecondary,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDisclosureDialog = false
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }.onFailure {
-                            Toast.makeText(context, "Could not open Accessibility settings.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentDark,
-                        contentColor = accentOnDark,
-                    ),
-                    modifier = Modifier.testTag("double_tap_disclosure_accept_button"),
-                ) {
-                    Text("Agree & Open Settings")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDisclosureDialog = false },
-                    modifier = Modifier.testTag("double_tap_disclosure_cancel_button"),
-                ) {
-                    Text("Not Now", color = inkSecondary)
-                }
-            },
-        )
-    }
 }
 
 @Composable

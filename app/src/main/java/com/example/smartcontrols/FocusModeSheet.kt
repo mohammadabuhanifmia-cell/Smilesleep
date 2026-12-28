@@ -526,49 +526,41 @@ fun FocusModeSheet(
                     }
                 }
 
-                // Required Permissions Cards
+                // System Do Not Disturb Shortcut (Play-compliant)
                 item(key = "permissions_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Permissions",
+                            text = "Silence Distractions",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = inkPrimary,
                         )
                         PermissionStatusRow(
                             icon = Icons.Rounded.NotificationsOff,
-                            title = "Notification Filter Access",
-                            subtitle = if (hasNotifPerm) {
-                                "Granted — non-SIM notifications will be silenced while active."
-                            } else {
-                                "Required to block app notifications while allowing SIM calls & SMS."
+                            title = "Android Do Not Disturb",
+                            subtitle = "Silence app notifications during focus while keeping SIM calls & alarms allowed.",
+                            granted = false,
+                            actionLabel = "Open DND",
+                            onAction = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_SOUND_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
                             },
-                            granted = hasNotifPerm,
-                            actionLabel = "Grant",
-                            onAction = { showNotifDisclosure = true },
                             inkPrimary = inkPrimary,
                             inkSecondary = inkSecondary,
                             subtleBg = surfaceSubtle,
                             accentDark = accentDark,
                             accentOnDark = accentOnDark,
                             testTag = "focus_perm_notification_button",
-                        )
-                        PermissionStatusRow(
-                            icon = Icons.Rounded.AccessibilityNew,
-                            title = "App Blocking Service",
-                            subtitle = if (hasAccPerm) {
-                                "Granted — opening a paused app shows the Focus Mode warning screen."
-                            } else {
-                                "Optional Accessibility permission to show a warning when opening blocked apps."
-                            },
-                            granted = hasAccPerm,
-                            actionLabel = "Enable",
-                            onAction = { showAccessibilityDisclosure = true },
-                            inkPrimary = inkPrimary,
-                            inkSecondary = inkSecondary,
-                            subtleBg = surfaceSubtle,
-                            accentDark = accentDark,
-                            accentOnDark = accentOnDark,
-                            testTag = "focus_perm_accessibility_button",
                         )
                     }
                 }
@@ -1053,73 +1045,6 @@ fun FocusModeSheet(
         }
     }
 
-    if (showNotifDisclosure) {
-        AlertDialog(
-            onDismissRequest = { showNotifDisclosure = false },
-            title = { Text("Notification Filter Disclosure", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Smilesleep uses Notification Access solely while Focus Mode is active to dismiss distracting app notifications and keep your SIM phone calls, SIM SMS messages, and the Focus status alert visible. No notification contents are stored or sent anywhere.",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showNotifDisclosure = false
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }.onFailure {
-                            Toast.makeText(context, "Could not open Notification Access settings.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.testTag("focus_notif_disclosure_accept"),
-                ) {
-                    Text("Open Settings")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNotifDisclosure = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showAccessibilityDisclosure) {
-        AlertDialog(
-            onDismissRequest = { showAccessibilityDisclosure = false },
-            title = { Text("Accessibility Service Disclosure", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Smilesleep uses the Android Accessibility Service solely to detect when a paused app is opened during an active Focus Mode session so it can display a reminder screen (and for Double-Tap Screen Off & Turn On if enabled). It does not read screen text, passwords, messages, or personal data, and never sends anything off your device.",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAccessibilityDisclosure = false
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }.onFailure {
-                            Toast.makeText(context, "Could not open Accessibility settings.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.testTag("focus_acc_disclosure_accept"),
-                ) {
-                    Text("Open Settings")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAccessibilityDisclosure = false }) { Text("Cancel") }
-            },
-        )
-    }
 }
 
 @Composable

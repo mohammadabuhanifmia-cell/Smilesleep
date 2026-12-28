@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -903,6 +905,14 @@ internal fun AlarmEditorDialog(
 
     val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
 
+    val previewContext = LocalContext.current
+    val previewPlayer = remember { com.example.alarm.AlarmRingtonePreviewPlayer(previewContext) }
+    val previewPlayingUri by previewPlayer.playingUri.collectAsState()
+
+    DisposableEffect(Unit) {
+        onDispose { previewPlayer.release() }
+    }
+
     if (showChallengeSheet) {
         com.example.ui.components.AlarmChallengeConfigSheet(
             initialConfig = challengeConfig,
@@ -917,40 +927,124 @@ internal fun AlarmEditorDialog(
     }
 
     if (showRingtonePicker) {
+        var draftUri by remember(showRingtonePicker) { mutableStateOf(ringtoneUri) }
+        var draftTitle by remember(showRingtonePicker) { mutableStateOf(ringtoneTitle) }
+
+        DisposableEffect(showRingtonePicker) {
+            onDispose { previewPlayer.stop() }
+        }
+
         AlertDialog(
-            onDismissRequest = { showRingtonePicker = false },
-            title = { Text("Choose Ringtone") },
+            onDismissRequest = {
+                previewPlayer.stop()
+                showRingtonePicker = false
+            },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Choose & Preview Ringtone")
+                    Text(
+                        text = "Tap any tone to listen before saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     ringtones.forEach { option ->
-                        Row(
+                        val selected = option.uri == draftUri
+                        val isPlaying = previewPlayingUri == option.uri
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                Color.Transparent
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    ringtoneUri = option.uri
-                                    ringtoneTitle = option.title
-                                    showRingtonePicker = false
+                                    draftUri = option.uri
+                                    draftTitle = option.title
+                                    previewPlayer.play(option.uri)
                                 }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .testTag("ringtone_option_${option.uri}"),
                         ) {
-                            RadioButton(selected = option.uri == ringtoneUri, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(option.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(option.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Spacer(Modifier.width(6.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = option.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (selected || isPlaying) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (isPlaying) "${option.category} • Playing preview…" else option.category,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        draftUri = option.uri
+                                        draftTitle = option.title
+                                        previewPlayer.toggle(option.uri)
+                                    },
+                                    modifier = Modifier.testTag("ringtone_preview_btn_${option.uri}"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "Stop preview of ${option.title}" else "Play preview of ${option.title}",
+                                        tint = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showRingtonePicker = false }) { Text("Close") } },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        ringtoneUri = draftUri
+                        ringtoneTitle = draftTitle
+                        previewPlayer.stop()
+                        showRingtonePicker = false
+                    },
+                    modifier = Modifier.testTag("ringtone_picker_save_btn"),
+                ) {
+                    Text("Use Sound")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        previewPlayer.stop()
+                        showRingtonePicker = false
+                    },
+                ) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            previewPlayer.stop()
+            onDismiss()
+        },
         title = { Text(if (initial.id == 0L) "New Wake-Up Alarm" else "Edit Alarm") },
         text = {
             Column(
@@ -998,19 +1092,50 @@ internal fun AlarmEditorDialog(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = { showRingtonePicker = true },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = ringtoneTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    OutlinedButton(
+                        onClick = {
+                            previewPlayer.stop()
+                            showRingtonePicker = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("alarm_editor_change_ringtone_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = ringtoneTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Change",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    val isInlinePlaying = previewPlayingUri == ringtoneUri
+                    FilledTonalIconButton(
+                        onClick = { previewPlayer.toggle(ringtoneUri) },
+                        modifier = Modifier.testTag("alarm_editor_preview_ringtone_btn"),
+                    ) {
+                        Icon(
+                            imageVector = if (isInlinePlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isInlinePlaying) "Stop alarm ringtone preview" else "Listen to alarm ringtone preview",
+                            tint = if (isInlinePlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
 
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -1099,6 +1224,7 @@ internal fun AlarmEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    previewPlayer.stop()
                     onSave(
                         initial.copy(
                             label = label.trim().ifBlank { "Wake Up" },
@@ -1121,7 +1247,12 @@ internal fun AlarmEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = {
+                    previewPlayer.stop()
+                    onDismiss()
+                },
+            ) { Text("Cancel") }
         },
     )
 }

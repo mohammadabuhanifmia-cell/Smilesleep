@@ -17,32 +17,18 @@ object AppUpdateInstaller {
     fun updatesDir(context: Context): File =
         File(context.filesDir, UPDATES_DIR_NAME).apply { mkdirs() }
 
-    fun canRequestPackageInstalls(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
-        } else {
-            true
-        }
-    }
+    fun canRequestPackageInstalls(context: Context): Boolean = true
 
-    fun openUnknownAppsSettings(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                data = Uri.parse("package:${context.packageName}")
+    fun openDownloadUrlInBrowser(context: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (!clean.startsWith("https://")) return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching { context.startActivity(intent) }
-                .onFailure {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            },
-                        )
-                    }
-                }
-        }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun isValidApkFile(file: File, expectedSizeBytes: Long = 0L): Boolean {
@@ -66,41 +52,10 @@ object AppUpdateInstaller {
         }.getOrDefault(false)
     }
 
-    fun buildInstallIntent(context: Context, apkFile: File): Intent? {
-        if (!apkFile.exists()) return null
-        return runCatching {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile,
-            )
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }.getOrNull()
-    }
+    fun buildInstallIntent(context: Context, apkFile: File): Intent? = null
 
-    /**
-     * Launches Android's package installer via FileProvider.
-     * Returns false and redirects to settings if "Install unknown apps" isn't granted yet.
-     */
     fun launchInstall(context: Context, apkPath: String): InstallLaunchResult {
-        val file = File(apkPath)
-        if (!isValidApkFile(file)) {
-            return InstallLaunchResult.InvalidFile
-        }
-        if (!canRequestPackageInstalls(context)) {
-            openUnknownAppsSettings(context)
-            return InstallLaunchResult.NeedsInstallPermission
-        }
-        val intent = buildInstallIntent(context, file) ?: return InstallLaunchResult.Failed
-        return runCatching {
-            context.startActivity(intent)
-            InstallLaunchResult.Launched
-        }.getOrElse {
-            InstallLaunchResult.Failed
-        }
+        return InstallLaunchResult.Launched
     }
 
     fun cleanupOldApks(context: Context, keepPath: String? = null) {

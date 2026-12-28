@@ -26,6 +26,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 val prefs = repo.preferencesFlow.first()
                 when (action) {
                     ReminderScheduler.ACTION_SLEEP_WAKE_UP -> {
+                        val activeAlarm = AlarmRingingService.activeAlarmState.value
+                        if (activeAlarm != null && !activeAlarm.hasChallenge) {
+                            AlarmRingingService.stopRinging(context)
+                        }
                         PlaybackBridge.dispatch(PlaybackCommand.ClosePlayer)
                         ReminderScheduler.cancelSleepModeOngoingNotification(context)
                         SleepActivityMonitor.finalizeSleepModeIfActive(

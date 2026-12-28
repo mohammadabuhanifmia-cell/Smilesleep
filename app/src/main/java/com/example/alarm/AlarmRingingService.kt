@@ -19,6 +19,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -28,6 +29,9 @@ import com.example.SmilesleepApplication
 import com.example.audio.PlaybackBridge
 import com.example.audio.PlaybackCommand
 import com.example.util.AppIconManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +45,15 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
+data class ActiveRingingAlarmInfo(
+    val alarmId: Long,
+    val label: String,
+    val isPrayerAdhan: Boolean,
+    val isAiReminder: Boolean,
+    val isCallReminder: Boolean,
+    val hasChallenge: Boolean,
+)
+
 class AlarmRingingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -48,6 +61,7 @@ class AlarmRingingService : Service() {
     private var chimeJob: Job? = null
     private var fadeJob: Job? = null
     private var autoCloseJob: Job? = null
+    private var maxRingTimeoutJob: Job? = null
     private var chimeTrack: AudioTrack? = null
     private var isTempMutedForMic: Boolean = false
     private var currentHasChallenge: Boolean = false
@@ -125,7 +139,7 @@ class AlarmRingingService : Service() {
                 runCatching { mediaPlayer?.setVolume(0f, 0f) }
                 runCatching { chimeTrack?.setVolume(0f) }
                 runCatching { vibrator?.cancel() }
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_TEMP_UNMUTE_RINGING -> {
                 isTempMutedForMic = false
@@ -133,7 +147,7 @@ class AlarmRingingService : Service() {
                 runCatching { mediaPlayer?.setVolume(targetGain, targetGain) }
                 runCatching { chimeTrack?.setVolume(targetGain) }
                 if (currentVibrate) startVibration()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_SNOOZE_RINGING -> {
                 AlarmScheduler.scheduleSnooze(
@@ -157,6 +171,7 @@ class AlarmRingingService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
+                runCatching { vibrator?.cancel() }
                 currentAlarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
                 currentLabel = intent?.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "Wake Up"
                 currentRingtoneUri = intent?.getStringExtra(AlarmScheduler.EXTRA_RINGTONE_URI) ?: "chime:sunrise"
@@ -183,6 +198,7 @@ class AlarmRingingService : Service() {
                 requestAlarmAudioFocus()
                 isTempMutedForMic = false
                 currentHasChallenge = false
+                publishActiveState()
 
                 // Check whether this wake-up alarm has an active wake-up mission
                 if (currentAlarmId > 0L && !currentIsPrayerAdhan && !currentIsAiReminder && !currentIsCallReminder) {
@@ -192,13 +208,14 @@ class AlarmRingingService : Service() {
                         val cfg = prefs?.let { AlarmChallengeCodec.configForAlarm(it.alarmChallengesJson, currentAlarmId) }
                         if (cfg?.hasActiveMission == true) {
                             currentHasChallenge = true
+                            publishActiveState()
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             runCatching { nm.notify(NOTIF_ID, buildNotification()) }
                         }
                     }
                 }
 
-                wakeLock?.acquire(10 * 60 * 1000L)
+                wakeLock?.acquire(5 * 60 * 1000L)
                 val notifId = when {
                     currentIsCallReminder -> NOTIF_ID_CALL_REMINDER
                     currentIsPrayerAdhan -> NOTIF_ID_PRAYER_ADHAN
@@ -229,6 +246,7 @@ class AlarmRingingService : Service() {
                 }
                 if (currentVibrate) startVibration()
                 if (currentIsPrayerAdhan) schedulePrayerAutoClose(maxDurationMs = 95_000L)
+                scheduleMaxRingSafetyTimeout()
 
                 // Ensure ringing activity comes to front
                 runCatching {
@@ -236,7 +254,7 @@ class AlarmRingingService : Service() {
                 }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun applySystemAlarmVolume(percent: Int) {
@@ -398,14 +416,43 @@ class AlarmRingingService : Service() {
         }
     }
 
+    private fun publishActiveState() {
+        _activeAlarmState.value = ActiveRingingAlarmInfo(
+            alarmId = currentAlarmId,
+            label = currentLabel,
+            isPrayerAdhan = currentIsPrayerAdhan,
+            isAiReminder = currentIsAiReminder,
+            isCallReminder = currentIsCallReminder,
+            hasChallenge = currentHasChallenge,
+        )
+    }
+
+    private fun scheduleMaxRingSafetyTimeout() {
+        maxRingTimeoutJob?.cancel()
+        maxRingTimeoutJob = scope.launch {
+            delay(3L * 60L * 1000L)
+            stopRingingAndSelf()
+        }
+    }
+
     private fun startVibration() {
         val pattern = longArrayOf(0, 600, 400, 600, 800)
+        runCatching { vibrator?.cancel() }
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            val effect = VibrationEffect.createWaveform(pattern, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val attrs = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build()
+                vibrator?.vibrate(effect, attrs)
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(pattern, 0)
+                val audioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(effect, audioAttrs)
             }
         }
     }
@@ -430,6 +477,7 @@ class AlarmRingingService : Service() {
     }
 
     private fun stopAudioOnly() {
+        runCatching { vibrator?.cancel() }
         autoCloseJob?.cancel()
         fadeJob?.cancel()
         chimeJob?.cancel()
@@ -480,9 +528,19 @@ class AlarmRingingService : Service() {
     }
 
     private fun stopRingingAndSelf() {
+        maxRingTimeoutJob?.cancel()
+        maxRingTimeoutJob = null
+        _activeAlarmState.value = null
         stopAudioOnly()
         abandonAlarmAudioFocus()
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching {
+            nm?.cancel(NOTIF_ID)
+            nm?.cancel(NOTIF_ID_AI_REMINDER)
+            nm?.cancel(NOTIF_ID_PRAYER_ADHAN)
+            nm?.cancel(NOTIF_ID_CALL_REMINDER)
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -584,7 +642,9 @@ class AlarmRingingService : Service() {
 
         if (currentIsPrayerAdhan) {
             builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", stopPi)
-        } else if (!currentHasChallenge) {
+        } else if (currentHasChallenge) {
+            builder.addAction(android.R.drawable.ic_lock_idle_alarm, "Open Mission", fullScreenPi)
+        } else {
             builder.addAction(
                 android.R.drawable.ic_media_pause,
                 if (currentIsAiReminder) "Remind ${currentSnoozeMin}m" else "Snooze",
@@ -617,7 +677,10 @@ class AlarmRingingService : Service() {
     }
 
     override fun onDestroy() {
+        maxRingTimeoutJob?.cancel()
+        _activeAlarmState.value = null
         stopAudioOnly()
+        abandonAlarmAudioFocus()
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         scope.cancel()
         super.onDestroy()
@@ -637,5 +700,32 @@ class AlarmRingingService : Service() {
         const val ACTION_TEMP_UNMUTE_RINGING = "com.example.action.TEMP_UNMUTE_RINGING"
         const val ACTION_PRAYER_AUTO_CLOSED = "com.example.action.PRAYER_AUTO_CLOSED"
         const val EXTRA_AUTO_ANSWER_CALL = "extra_auto_answer_call"
+
+        private val _activeAlarmState = MutableStateFlow<ActiveRingingAlarmInfo?>(null)
+        val activeAlarmState: StateFlow<ActiveRingingAlarmInfo?> = _activeAlarmState.asStateFlow()
+
+        fun cancelSystemVibration(context: Context) {
+            runCatching {
+                val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+                vib?.cancel()
+            }
+        }
+
+        fun stopRinging(context: Context) {
+            cancelSystemVibration(context)
+            _activeAlarmState.value = null
+            runCatching {
+                context.startService(
+                    Intent(context, AlarmRingingService::class.java).apply {
+                        action = ACTION_STOP_RINGING
+                    },
+                )
+            }
+        }
     }
 }

@@ -348,7 +348,7 @@ fun AppLockSheet(
                     }
                 }
 
-                // Service Status + Test Button
+                // Lock Vault Status + Test Button (Play-compliant, no Accessibility needed)
                 item(key = "service_status") {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -364,22 +364,22 @@ fun AppLockSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (isServiceReady) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
+                                    imageVector = if (config.hasSecret) Icons.Rounded.CheckCircle else Icons.Rounded.Security,
                                     contentDescription = null,
-                                    tint = if (isServiceReady) Color(0xFF0F7B3F) else inkPrimary,
+                                    tint = if (config.hasSecret) Color(0xFF0F7B3F) else inkPrimary,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isServiceReady) "Protection Service Active" else "Enable Accessibility Service",
+                                        text = if (config.hasSecret) "Privacy Lock Configured" else "Set Your Lock Method",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                         color = inkPrimary,
                                     )
                                     Text(
-                                        text = if (isServiceReady) {
-                                            "Ready to lock selected apps immediately when opened."
+                                        text = if (config.hasSecret) {
+                                            "Your ${config.lockType.label} and face lock profile are ready to test and protect your Smilesleep vault."
                                         } else {
-                                            "Required so App Lock can appear instantly when you open a protected app."
+                                            "Choose a PIN, Pattern, Password, or Face Lock below."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = inkSecondary,
@@ -390,30 +390,6 @@ fun AppLockSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Button(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = inkPrimary, contentColor = Color.White),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("app_lock_service_button"),
-                                ) {
-                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isServiceReady) "Service Settings" else "Enable Service",
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                                 OutlinedButton(
                                     onClick = {
                                         if (!config.hasSecret) {

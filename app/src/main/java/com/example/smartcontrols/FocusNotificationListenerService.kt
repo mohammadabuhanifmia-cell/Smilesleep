@@ -55,13 +55,6 @@ class FocusNotificationListenerService : NotificationListenerService() {
         private val _connected = MutableStateFlow(false)
         val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
-        fun isEnabledInSystemSettings(context: Context): Boolean {
-            if (_connected.value) return true
-            val flat = ComponentName(context, FocusNotificationListenerService::class.java).flattenToString()
-            val raw = runCatching {
-                Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-            }.getOrNull().orEmpty()
-            return raw.split(':').any { it.equals(flat, ignoreCase = true) }
-        }
+        fun isEnabledInSystemSettings(context: Context): Boolean = false
     }
 }

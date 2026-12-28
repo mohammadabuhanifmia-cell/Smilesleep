@@ -478,26 +478,7 @@ class SmartScreenOffAccessibilityService : AccessibilityService(), SensorEventLi
             "edge",
         )
 
-        fun isEnabledInSystemSettings(context: Context): Boolean {
-            if (_serviceRunning.value && instance != null) return true
-            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-            val enabledList = am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-                .orEmpty()
-            val targetPackage = context.packageName
-            val targetClass = SmartScreenOffAccessibilityService::class.java.name
-            if (enabledList.any { info ->
-                    val si = info.resolveInfo?.serviceInfo
-                    si != null && si.packageName == targetPackage && si.name == targetClass
-                }
-            ) {
-                return true
-            }
-            val expectedFlat = ComponentName(context, SmartScreenOffAccessibilityService::class.java).flattenToString()
-            val raw = runCatching {
-                Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            }.getOrNull().orEmpty()
-            return raw.split(':').any { it.equals(expectedFlat, ignoreCase = true) }
-        }
+        fun isEnabledInSystemSettings(context: Context): Boolean = false
 
         fun refreshOverlayFromPrefs() {
             instance?.updateOverlay()

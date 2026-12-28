@@ -211,6 +211,9 @@ fun HomeScreen(
     effectiveHomeServerCode: String = "",
     onOpenChangeHomeServer: () -> Unit = {},
     onToggleAmbientAtmosphereMusic: (Boolean) -> Unit = {},
+    advertisements: List<com.example.ads.AppAdvertisement> = emptyList(),
+    onDismissAd: (String) -> Unit = {},
+    onOpenAdRoute: (String) -> Unit = {},
     onPlayTrack: (TrackEntity) -> Unit,
     onQuickStartAmbient: (String, Float) -> Unit,
 ) {
@@ -426,6 +429,16 @@ fun HomeScreen(
                     homeServerCode = activeHomeCode,
                     homeServerMemberCount = countryMemberCounts[activeHomeCode] ?: 0,
                 )
+            }
+
+            if (advertisements.isNotEmpty()) {
+                item(key = "home_ad_banner") {
+                    com.example.ui.components.TopAdTickerBanner(
+                        ads = advertisements,
+                        onDismissAd = onDismissAd,
+                        onOpenRoute = onOpenAdRoute,
+                    )
+                }
             }
 
             item {

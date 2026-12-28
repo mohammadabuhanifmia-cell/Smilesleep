@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
@@ -261,12 +262,15 @@ fun SmilesleepNavButton(
     modifier: Modifier = Modifier,
     onBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
-    val smile = SmileTheme.colors
+    val isNight = SmileTheme.colors.isNight
+    val bg = if (isNight) Color(0xFF1E1E22) else Color(0xFFF3F3F5)
+    val border = if (isNight) Color(0xFF323238) else Color(0xFFE2E2E7)
+    val ink = if (isNight) Color.White else Color(0xFF0F0F12)
     Surface(
         shape = CircleShape,
-        color = smile.blueSoft,
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
-        shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+        color = bg,
+        border = BorderStroke(1.dp, border),
+        shadowElevation = 0.dp,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(44.dp)
@@ -283,9 +287,9 @@ fun SmilesleepNavButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Rounded.Apps,
-                contentDescription = "Open navigation drawer",
-                tint = MaterialTheme.colorScheme.primary,
+                imageVector = Icons.Rounded.Menu,
+                contentDescription = "Open navigation menu",
+                tint = ink,
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -1546,4 +1550,108 @@ fun TopFloatingNoticeOverlay(
         }
     }
 }
+
+/**
+ * Subtle, non-disturbing Dynamic-Island-inspired live audio indicator pinned near the top center.
+ * Pulses smoothly with a minimalist 4-bar waveform while music or ambient audio is playing.
+ * Tapping expands the full Now Playing screen; steps aside automatically when a top notice shows.
+ */
+@Composable
+fun TopLiveAudioIndicator(
+    visible: Boolean,
+    title: String,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible && isPlaying,
+        enter = fadeIn(tween(260)) + slideInVertically(initialOffsetY = { -it }),
+        exit = fadeOut(tween(200)) + slideOutVertically(targetOffsetY = { -it }),
+    ) {
+        val transition = rememberInfiniteTransition(label = "live_audio_pill")
+        val bars = listOf(0.42f, 0.96f, 0.62f, 0.85f).mapIndexed { i, maxH ->
+            val anim by transition.animateFloat(
+                initialValue = 0.24f,
+                targetValue = maxH,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 390 + i * 85, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "pill_bar_$i",
+            )
+            anim
+        }
+        val dotAlpha by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pill_dot",
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(top = 4.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF0E0E10).copy(alpha = 0.90f),
+                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(28.dp)
+                    .widthIn(max = 210.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClick)
+                    .testTag("top_live_audio_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.height(14.dp),
+                    ) {
+                        bars.forEach { h ->
+                            Box(
+                                modifier = Modifier
+                                    .width(2.2.dp)
+                                    .height((h * 12).dp.coerceAtLeast(3.dp))
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.94f)),
+                            )
+                        }
+                    }
+                    Text(
+                        text = title.ifBlank { "Playing" },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = dotAlpha)),
+                    )
+                }
+            }
+        }
+    }
+}
+
 

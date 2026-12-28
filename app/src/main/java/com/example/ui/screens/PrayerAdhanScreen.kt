@@ -146,7 +146,11 @@ fun PrayerAdhanScreen(
 
     val context = LocalContext.current
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
 
     var showCityPicker by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -290,8 +294,8 @@ fun PrayerAdhanScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = smile.blueSoft,
-                    border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                    color = surfaceSubtle,
+                    border = BorderStroke(1.dp, smile.divider),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .height(40.dp)
@@ -307,13 +311,13 @@ fun PrayerAdhanScreen(
                         Icon(
                             imageVector = Icons.Rounded.VolumeUp,
                             contentDescription = "Test Adhan",
-                            tint = primary,
+                            tint = inkPrimary,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = "Test Adhan",
+                            text = "Test",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = primary,
+                            color = inkPrimary,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -323,22 +327,17 @@ fun PrayerAdhanScreen(
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 1. Illustrated Hero Card: Place + Live Local Time + Gregorian & Hijri Date
+                // 1. Minimal Monochrome Illustrated Hero Card: Place + Live Local Time + Hijri Date
                 item {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 10f)
-                            .shadow(
-                                elevation = if (smile.isNight) 2.dp else 10.dp,
-                                shape = RoundedCornerShape(26.dp),
-                                ambientColor = primary.copy(alpha = 0.18f),
-                                spotColor = primary.copy(alpha = 0.22f),
-                            )
-                            .clip(RoundedCornerShape(26.dp)),
+                            .aspectRatio(16f / 9.2f)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF0F0F0F)),
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_prayer_hero),
@@ -352,9 +351,9 @@ fun PrayerAdhanScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color(0x99061630),
-                                            Color(0x660B2347),
-                                            Color(0xDD07142B),
+                                            Color(0x990A0A0A),
+                                            Color(0x550A0A0A),
+                                            Color(0xE6080808),
                                         ),
                                     ),
                                 ),
@@ -463,13 +462,13 @@ fun PrayerAdhanScreen(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = Color(0x33FFD54F),
-                                        border = BorderStroke(1.dp, Color(0x66FFE082)),
+                                        color = Color.White.copy(alpha = 0.16f),
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.30f)),
                                     ) {
                                         Text(
                                             text = schedule.hijri.formattedArabic,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xFFFFECB3),
+                                            color = Color.White,
                                             maxLines = 1,
                                             softWrap = false,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -493,12 +492,11 @@ fun PrayerAdhanScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = smile.cardSurface,
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
-                        shadowElevation = if (smile.isNight) 0.dp else 4.dp,
+                        border = BorderStroke(1.dp, smile.divider),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Row(
@@ -509,15 +507,16 @@ fun PrayerAdhanScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = smile.successSoft,
+                                        color = surfaceSubtle,
+                                        border = BorderStroke(0.6.dp, smile.divider),
                                     ) {
                                         Text(
                                             text = "NOW • ${schedule.currentPrayer.englishName.uppercase()} (${schedule.currentPrayer.arabicName})",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.5.sp,
+                                                letterSpacing = 0.4.sp,
                                             ),
-                                            color = smile.successIcon,
+                                            color = inkPrimary,
                                             maxLines = 1,
                                             softWrap = false,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -527,19 +526,18 @@ fun PrayerAdhanScreen(
                                     Text(
                                         text = "Next: ${schedule.nextPrayer.prayer.englishName} • ${schedule.nextPrayer.prayer.arabicName}",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = "Adhan at ${FormatUtils.formatAlarmTime(schedule.nextPrayer.hour, schedule.nextPrayer.minute)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = inkSecondary,
                                     )
                                 }
 
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = smile.blueSoft,
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+                                    color = accentBg,
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -550,18 +548,19 @@ fun PrayerAdhanScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.6.sp,
+                                                fontSize = 10.sp,
                                             ),
-                                            color = primary,
+                                            color = accentFg.copy(alpha = 0.7f),
                                             maxLines = 1,
                                             softWrap = false,
                                         )
                                         Text(
                                             text = countdownText,
                                             style = MaterialTheme.typography.titleLarge.copy(
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 fontFeatureSettings = "tnum",
                                             ),
-                                            color = primary,
+                                            color = accentFg,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -573,10 +572,10 @@ fun PrayerAdhanScreen(
                                 progress = { windowProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(7.dp)
+                                    .height(5.dp)
                                     .clip(RoundedCornerShape(50)),
-                                color = primary,
-                                trackColor = smile.blueSoft,
+                                color = inkPrimary,
+                                trackColor = surfaceSubtle,
                             )
 
                             Row(
@@ -587,7 +586,7 @@ fun PrayerAdhanScreen(
                                 Text(
                                     text = "${schedule.method.shortName} • ${asrSchool.displayName}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = inkSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -598,7 +597,8 @@ fun PrayerAdhanScreen(
                                 ) {
                                     Text(
                                         text = "Change City",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = inkPrimary,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -613,15 +613,15 @@ fun PrayerAdhanScreen(
                     val activeCount = preferences.prayerAdhanEnabledSet.size
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = if (preferences.prayerMasterEnabled) smile.blueSoft else smile.cardSurface,
+                        color = smile.cardSurface,
                         border = BorderStroke(
-                            1.2.dp,
-                            if (preferences.prayerMasterEnabled) primary.copy(alpha = 0.40f) else smile.divider,
+                            1.dp,
+                            if (preferences.prayerMasterEnabled) inkPrimary.copy(alpha = 0.45f) else smile.divider,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Row(
@@ -632,7 +632,7 @@ fun PrayerAdhanScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(if (preferences.prayerMasterEnabled) primary else smile.mutedPill),
+                                        .background(if (preferences.prayerMasterEnabled) accentBg else surfaceSubtle),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -642,8 +642,8 @@ fun PrayerAdhanScreen(
                                             Icons.Rounded.NotificationsOff
                                         },
                                         contentDescription = null,
-                                        tint = if (preferences.prayerMasterEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp),
+                                        tint = if (preferences.prayerMasterEnabled) accentFg else inkSecondary,
+                                        modifier = Modifier.size(21.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -651,24 +651,27 @@ fun PrayerAdhanScreen(
                                     Text(
                                         text = "Prayer Adhan Reminders",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = if (!preferences.prayerMasterEnabled) {
-                                            "Off by default — turn on to choose prayers below"
+                                            "Off by default — turn on to arm prayers below"
                                         } else if (activeCount == 0) {
-                                            "Active — enable the prayers you want to hear below"
+                                            "Active — enable prayers below"
                                         } else {
-                                            "$activeCount of 5 prayers armed • $currentReciterDisplay"
+                                            "$activeCount of 5 armed • $currentReciterDisplay"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = inkSecondary,
                                     )
                                 }
                                 Switch(
                                     checked = preferences.prayerMasterEnabled,
                                     onCheckedChange = onSetMasterEnabled,
-                                    colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = accentFg,
+                                        checkedTrackColor = accentBg,
+                                    ),
                                     modifier = Modifier.testTag("prayer_master_switch"),
                                 )
                             }
@@ -680,29 +683,35 @@ fun PrayerAdhanScreen(
                                 OutlinedButton(
                                     onClick = onEnableAllFive,
                                     shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, smile.divider),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = inkPrimary),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .testTag("prayer_enable_all_button"),
                                 ) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "Turn On All 5",
+                                        color = inkPrimary,
                                         maxLines = 1,
                                         softWrap = false,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     )
                                 }
                                 Button(
                                     onClick = { onTestAdhanAlarm(null) },
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentBg,
+                                        contentColor = accentFg,
+                                    ),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .testTag("prayer_preview_alarm_button"),
                                 ) {
                                     Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -711,7 +720,7 @@ fun PrayerAdhanScreen(
                                         text = "Preview Adhan",
                                         maxLines = 1,
                                         softWrap = false,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     )
                                 }
                             }
@@ -755,11 +764,11 @@ fun PrayerAdhanScreen(
                 // 3b. Ongoing Prayer Status Bar Card (Muslim Pro style)
                 item {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = smile.cardSurface,
                         border = BorderStroke(
                             1.dp,
-                            if (preferences.prayerPersistentNotifEnabled) primary.copy(alpha = 0.35f) else smile.divider,
+                            if (preferences.prayerPersistentNotifEnabled) inkPrimary.copy(alpha = 0.4f) else smile.divider,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -771,14 +780,14 @@ fun PrayerAdhanScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(if (preferences.prayerPersistentNotifEnabled) smile.blueSoft else smile.mutedPill),
+                                    .background(if (preferences.prayerPersistentNotifEnabled) accentBg else surfaceSubtle),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Schedule,
                                     contentDescription = null,
-                                    tint = if (preferences.prayerPersistentNotifEnabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(21.dp),
+                                    tint = if (preferences.prayerPersistentNotifEnabled) accentFg else inkSecondary,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
@@ -786,18 +795,21 @@ fun PrayerAdhanScreen(
                                 Text(
                                     text = "Ongoing Prayer Status Bar",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = inkPrimary,
                                 )
                                 Text(
                                     text = "Live current & next prayer card in notifications until you close it",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = inkSecondary,
                                 )
                             }
                             Switch(
                                 checked = preferences.prayerPersistentNotifEnabled,
                                 onCheckedChange = onSetPersistentNotifEnabled,
-                                colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = accentFg,
+                                    checkedTrackColor = accentBg,
+                                ),
                                 modifier = Modifier.testTag("prayer_persistent_notif_switch"),
                             )
                         }
@@ -821,11 +833,11 @@ fun PrayerAdhanScreen(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = smile.cardSurface,
                         border = BorderStroke(
                             1.dp,
-                            if (preferences.prayerPreReminderEnabled) primary.copy(alpha = 0.35f) else smile.divider,
+                            if (preferences.prayerPreReminderEnabled) inkPrimary.copy(alpha = 0.4f) else smile.divider,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -841,14 +853,14 @@ fun PrayerAdhanScreen(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(if (preferences.prayerPreReminderEnabled) smile.blueSoft else smile.mutedPill),
+                                        .background(if (preferences.prayerPreReminderEnabled) accentBg else surfaceSubtle),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.VolumeUp,
                                         contentDescription = null,
-                                        tint = if (preferences.prayerPreReminderEnabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp),
+                                        tint = if (preferences.prayerPreReminderEnabled) accentFg else inkSecondary,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -856,18 +868,21 @@ fun PrayerAdhanScreen(
                                     Text(
                                         text = "Pre-Prayer Voice Reminder",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = "Spoken alert ${preferences.prayerPreReminderMinutes} min before each prayer",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = inkSecondary,
                                     )
                                 }
                                 Switch(
                                     checked = preferences.prayerPreReminderEnabled,
                                     onCheckedChange = onSetPreReminderEnabled,
-                                    colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = accentFg,
+                                        checkedTrackColor = accentBg,
+                                    ),
                                     modifier = Modifier.testTag("prayer_pre_reminder_switch"),
                                 )
                             }
@@ -915,7 +930,8 @@ fun PrayerAdhanScreen(
 
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = smile.blueSoft,
+                                    color = surfaceSubtle,
+                                    border = BorderStroke(0.6.dp, smile.divider),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -925,16 +941,16 @@ fun PrayerAdhanScreen(
                                         Text(
                                             text = previewContent.message,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = inkPrimary,
                                         )
                                         TextButton(
                                             onClick = { onTestPreReminderVoice(samplePrayer) },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                             modifier = Modifier.align(Alignment.End),
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Test Voice Alert", fontWeight = FontWeight.Bold)
+                                            Text("Test Voice Alert", color = inkPrimary, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -988,10 +1004,10 @@ fun PrayerAdhanScreen(
                             val customSelected = preferences.prayerReciterId == AdhanReciters.CUSTOM_RECITER_ID && hasCustom
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (customSelected) smile.blueSoft else smile.mutedPill,
+                                color = if (customSelected) surfaceSubtle else smile.cardSurface,
                                 border = BorderStroke(
-                                    1.dp,
-                                    if (customSelected) primary else Color.Transparent,
+                                    if (customSelected) 1.5.dp else 1.dp,
+                                    if (customSelected) inkPrimary else smile.divider,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1007,13 +1023,13 @@ fun PrayerAdhanScreen(
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(CircleShape)
-                                            .background(primary.copy(alpha = 0.14f)),
+                                            .background(if (customSelected) accentBg else surfaceSubtle),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.UploadFile,
                                             contentDescription = null,
-                                            tint = primary,
+                                            tint = if (customSelected) accentFg else inkPrimary,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -1026,14 +1042,14 @@ fun PrayerAdhanScreen(
                                                 "Upload Custom Adhan Audio"
                                             },
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = inkPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = "Pick any MP3 / M4A / WAV Adhan file from your phone",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = inkSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1051,14 +1067,14 @@ fun PrayerAdhanScreen(
                                             Icon(
                                                 imageVector = if (isPreviewingCustom) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                                 contentDescription = "Preview uploaded Adhan",
-                                                tint = primary,
+                                                tint = inkPrimary,
                                             )
                                         }
                                     } else {
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronRight,
                                             contentDescription = null,
-                                            tint = primary,
+                                            tint = inkSecondary,
                                         )
                                     }
                                 }
@@ -1077,10 +1093,10 @@ fun PrayerAdhanScreen(
 
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = if (selected) smile.blueSoft else Color.Transparent,
+                                    color = if (selected) surfaceSubtle else Color.Transparent,
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (selected) primary.copy(alpha = 0.55f) else smile.divider,
+                                        if (selected) 1.5.dp else 1.dp,
+                                        if (selected) inkPrimary else smile.divider,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1096,13 +1112,13 @@ fun PrayerAdhanScreen(
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .clip(CircleShape)
-                                                .background(if (selected) primary else smile.mutedPill),
+                                                .background(if (selected) accentBg else surfaceSubtle),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MusicNote,
                                                 contentDescription = null,
-                                                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (selected) accentFg else inkSecondary,
                                                 modifier = Modifier.size(19.dp),
                                             )
                                         }
@@ -1111,20 +1127,21 @@ fun PrayerAdhanScreen(
                                             Text(
                                                 text = reciter.name,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = inkPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = "${reciter.arabicName} • ${if (isOfflineReady) "Offline ready" else "Tap to save offline"}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = if (isOfflineReady) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (isOfflineReady) inkPrimary else inkSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         if (isCaching) {
                                             CircularProgressIndicator(
+                                                color = inkPrimary,
                                                 modifier = Modifier
                                                     .padding(10.dp)
                                                     .size(20.dp),
@@ -1138,7 +1155,7 @@ fun PrayerAdhanScreen(
                                                 Icon(
                                                     imageVector = if (isPlayingPreview) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                                     contentDescription = if (isPlayingPreview) "Stop preview" else "Listen to reciter",
-                                                    tint = primary,
+                                                    tint = inkPrimary,
                                                 )
                                             }
                                         }
@@ -1169,13 +1186,14 @@ fun PrayerAdhanScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Tune,
                                     contentDescription = null,
-                                    tint = primary,
+                                    tint = inkPrimary,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Calculation Method",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = inkPrimary,
                                 )
                             }
 
@@ -1198,8 +1216,8 @@ fun PrayerAdhanScreen(
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = smile.blueSoft,
-                                            selectedLabelColor = primary,
+                                            selectedContainerColor = accentBg,
+                                            selectedLabelColor = accentFg,
                                         ),
                                     )
                                 }
@@ -1208,7 +1226,7 @@ fun PrayerAdhanScreen(
                             Text(
                                 text = "Asr Juristic School",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = inkSecondary,
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1225,8 +1243,8 @@ fun PrayerAdhanScreen(
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = smile.blueSoft,
-                                            selectedLabelColor = primary,
+                                            selectedContainerColor = accentBg,
+                                            selectedLabelColor = accentFg,
                                         ),
                                     )
                                 }
@@ -1241,7 +1259,7 @@ fun PrayerAdhanScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Vibration,
                                     contentDescription = null,
-                                    tint = primary,
+                                    tint = inkPrimary,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(12.dp))
@@ -1249,16 +1267,21 @@ fun PrayerAdhanScreen(
                                     Text(
                                         text = "Vibrate during Adhan alarm",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = "Gentle vibration alongside your selected Qari audio",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = inkSecondary,
                                     )
                                 }
                                 Switch(
                                     checked = preferences.prayerVibrate,
                                     onCheckedChange = onSetVibrate,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = accentFg,
+                                        checkedTrackColor = accentBg,
+                                    ),
                                 )
                             }
                         }
@@ -1297,7 +1320,11 @@ private fun PrayerRowCard(
     onTestPrayer: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
     val icon: ImageVector = when (entry.prayer) {
         PrayerName.FAJR -> Icons.Rounded.WbTwilight
         PrayerName.SUNRISE -> Icons.Rounded.WbSunny
@@ -1309,18 +1336,10 @@ private fun PrayerRowCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = when {
-            isNext -> smile.blueSoft
-            isCurrent -> smile.successSoft.copy(alpha = 0.6f)
-            else -> smile.cardSurface
-        },
+        color = if (isNext) surfaceSubtle else smile.cardSurface,
         border = BorderStroke(
             width = if (isNext || isCurrent) 1.4.dp else 1.dp,
-            color = when {
-                isNext -> primary.copy(alpha = 0.55f)
-                isCurrent -> smile.successIcon.copy(alpha = 0.45f)
-                else -> smile.divider
-            },
+            color = if (isNext || isCurrent) inkPrimary.copy(alpha = if (isNext) 0.7f else 0.35f) else smile.divider,
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1336,19 +1355,13 @@ private fun PrayerRowCard(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(
-                        when {
-                            isNext -> primary
-                            isCurrent -> smile.successIcon
-                            else -> smile.mutedPill
-                        },
-                    ),
+                    .background(if (isNext) accentBg else surfaceSubtle),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isNext || isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isNext) accentFg else inkPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1363,19 +1376,19 @@ private fun PrayerRowCard(
                     Text(
                         text = "${entry.prayer.englishName} • ${entry.prayer.arabicName}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (isNext) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = primary,
+                            color = accentBg,
                         ) {
                             Text(
                                 text = "NEXT",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = accentFg,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -1384,12 +1397,13 @@ private fun PrayerRowCard(
                     } else if (isCurrent) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.successIcon,
+                            color = surfaceSubtle,
+                            border = BorderStroke(0.6.dp, smile.divider),
                         ) {
                             Text(
                                 text = "NOW",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = inkPrimary,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -1400,7 +1414,7 @@ private fun PrayerRowCard(
                 Text(
                     text = entry.prayer.rakaatInfo,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1412,7 +1426,7 @@ private fun PrayerRowCard(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
-                color = if (isNext) primary else MaterialTheme.colorScheme.onSurface,
+                color = inkPrimary,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -1423,7 +1437,10 @@ private fun PrayerRowCard(
                     checked = prayerEnabled && masterEnabled,
                     enabled = masterEnabled,
                     onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(checkedTrackColor = primary),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentFg,
+                        checkedTrackColor = accentBg,
+                    ),
                     modifier = Modifier.testTag("prayer_switch_${entry.prayer.key}"),
                 )
             } else {
@@ -1451,7 +1468,9 @@ private fun PrayerCityPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
     var search by remember { mutableStateOf("") }
     val filtered = remember(search) {
         if (search.isBlank()) PrayerTimeCalculator.cityPresets
@@ -1479,6 +1498,7 @@ private fun PrayerCityPickerSheet(
                     Text(
                         text = "Prayer Location",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = inkPrimary,
                     )
                     Text(
                         text = "Current: $currentCity",
@@ -1489,15 +1509,18 @@ private fun PrayerCityPickerSheet(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = inkPrimary)
                 }
             }
 
             Button(
                 onClick = onDetectGps,
                 enabled = !isDetecting,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primary),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentBg,
+                    contentColor = accentFg,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
@@ -1506,6 +1529,7 @@ private fun PrayerCityPickerSheet(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (isDetecting) "Detecting place..." else "Auto-Detect My Place (GPS)",
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1543,7 +1567,7 @@ private fun PrayerCityPickerSheet(
                             Icon(
                                 imageVector = Icons.Rounded.LocationOn,
                                 contentDescription = null,
-                                tint = primary,
+                                tint = inkPrimary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(10.dp))
@@ -1551,6 +1575,7 @@ private fun PrayerCityPickerSheet(
                                 Text(
                                     text = preset.name,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = inkPrimary,
                                 )
                                 Text(
                                     text = preset.timeZoneId.replace('_', ' '),

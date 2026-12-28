@@ -6527,10 +6527,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String = "",
+        actionLabel: String = "",
         onDone: (Boolean, String) -> Unit,
     ) {
         viewModelScope.launch {
-            repo.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active)
+            repo.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active, actionRoute, actionLabel)
                 .onSuccess {
                     showMessage("Published advertisement \"${it.title}\"")
                     onDone(true, "Advertisement published live!")
@@ -6549,10 +6551,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String = "",
+        actionLabel: String = "",
         onDone: (Boolean, String) -> Unit,
     ) {
         viewModelScope.launch {
-            repo.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active)
+            repo.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active, actionRoute, actionLabel)
                 .onSuccess {
                     showMessage("Updated advertisement \"$title\"")
                     onDone(true, "Advertisement updated!")
@@ -6573,6 +6577,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 sourceLabel = ad.sourceLabel,
                 colorHex = ad.colorHex,
                 active = active,
+                actionRoute = ad.actionRoute,
+                actionLabel = ad.actionLabel,
             ).onSuccess {
                 showMessage(if (active) "Advertisement enabled" else "Advertisement paused")
             }.onFailure { err ->
@@ -7518,16 +7524,51 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // --- In-App User Feedback Survey ---
+    // --- In-App User Feedback Survey (1 time per account, synced with Firestore) ---
+    @Volatile
+    private var verifiedSurveyUid: String? = null
+    @Volatile
+    private var verifiedAccountSurveyDone: Boolean = false
+
+    fun checkSurveyCompletionForUser(uid: String?) {
+        if (uid.isNullOrBlank()) {
+            verifiedSurveyUid = null
+            verifiedAccountSurveyDone = false
+            return
+        }
+        if (verifiedSurveyUid == uid && verifiedAccountSurveyDone) return
+        viewModelScope.launch {
+            val done = repo.hasUserSubmittedSurvey(uid)
+            verifiedSurveyUid = uid
+            if (done) {
+                verifiedAccountSurveyDone = true
+                _showAppSurvey.value = false
+                repo.preferencesStore.setSurveyCompleted(true)
+            }
+        }
+    }
+
     fun recordAppPageVisit(pageKey: String) {
         if (pageKey.isBlank() || pageKey == "home") return
         val prefs = preferences.value
         if (prefs.surveyCompleted || prefs.surveyDismissed || _showAppSurvey.value) return
         if (pageKey in prefs.surveyVisitedPages) return
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid != null && verifiedSurveyUid == uid && verifiedAccountSurveyDone) return
         viewModelScope.launch {
+            if (!uid.isNullOrBlank() && verifiedSurveyUid != uid) {
+                val alreadyDone = repo.hasUserSubmittedSurvey(uid)
+                verifiedSurveyUid = uid
+                if (alreadyDone) {
+                    verifiedAccountSurveyDone = true
+                    _showAppSurvey.value = false
+                    repo.preferencesStore.setSurveyCompleted(true)
+                    return@launch
+                }
+            }
             repo.preferencesStore.recordSurveyVisitedPage(pageKey)
             val total = prefs.surveyVisitedPages.size + 1
-            if (total >= 4 && !_showAppSurvey.value) {
+            if (total >= 4 && !_showAppSurvey.value && !verifiedAccountSurveyDone) {
                 _surveyTriggerContext.value = "visited_${total}_pages"
                 _showAppSurvey.value = true
             }
@@ -7540,6 +7581,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             val prefs = preferences.value
             val ctx = _surveyTriggerContext.value.ifBlank { "in_app_experience" }
             repo.preferencesStore.setSurveyCompleted(true)
+            verifiedSurveyUid = user?.uid
+            verifiedAccountSurveyDone = true
             _showAppSurvey.value = false
             if (user != null) {
                 repo.submitUserSurvey(

@@ -173,7 +173,11 @@ fun SkyLanternsScreen(
 ) {
     BackHandler(onBack = onDismiss)
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
 
     var lanterns by remember(savedLanternsJson) {
         mutableStateOf(parseSkyLanternEntries(savedLanternsJson))
@@ -280,23 +284,24 @@ fun SkyLanternsScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = smile.amberSoft,
+                    color = surfaceSubtle,
+                    border = BorderStroke(0.8.dp, smile.divider),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             Icons.Rounded.LocalFireDepartment,
                             contentDescription = null,
-                            tint = smile.amberIcon,
+                            tint = inkPrimary,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
                             text = "${lanterns.size}",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = smile.amberIcon,
+                            color = inkPrimary,
                         )
                     }
                 }
@@ -481,22 +486,22 @@ fun SkyLanternsScreen(
                         LanternStatPill(
                             label = "Released",
                             value = "${lanterns.size}",
-                            tint = smile.amberIcon,
-                            bg = smile.amberSoft,
+                            tint = inkPrimary,
+                            bg = surfaceSubtle,
                             modifier = Modifier.weight(1f),
                         )
                         LanternStatPill(
                             label = "Gratitudes",
                             value = "$gratitudeCount",
-                            tint = Color(0xFF0D9488),
-                            bg = Color(0xFF0D9488).copy(alpha = if (smile.isNight) 0.22f else 0.12f),
+                            tint = inkPrimary,
+                            bg = surfaceSubtle,
                             modifier = Modifier.weight(1f),
                         )
                         LanternStatPill(
                             label = "Peace Found",
                             value = "$peaceCount",
-                            tint = primary,
-                            bg = smile.blueSoft,
+                            tint = inkPrimary,
+                            bg = surfaceSubtle,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -523,13 +528,13 @@ fun SkyLanternsScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(smile.amberSoft),
+                                        .background(surfaceSubtle),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         Icons.Rounded.AutoAwesome,
                                         contentDescription = null,
-                                        tint = smile.amberIcon,
+                                        tint = inkPrimary,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -537,12 +542,12 @@ fun SkyLanternsScreen(
                                     Text(
                                         text = "Launch a New Lantern",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = inkPrimary,
                                     )
                                     Text(
                                         text = "Choose a mood, write a line, and let it float away",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = inkSecondary,
                                     )
                                 }
                             }
@@ -550,11 +555,10 @@ fun SkyLanternsScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(LanternCategory.entries) { cat ->
                                     val chosen = selectedCategory == cat
-                                    val accent = Color(cat.accentHex)
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = if (chosen) accent else smile.mutedPill,
-                                        border = BorderStroke(1.dp, if (chosen) accent else smile.divider),
+                                        color = if (chosen) accentBg else surfaceSubtle,
+                                        border = BorderStroke(1.dp, if (chosen) accentBg else smile.divider),
                                         modifier = Modifier
                                             .height(48.dp)
                                             .clip(RoundedCornerShape(50))
@@ -567,7 +571,7 @@ fun SkyLanternsScreen(
                                             Text(
                                                 text = cat.shortLabel,
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (chosen) accentFg else inkSecondary,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
@@ -586,7 +590,7 @@ fun SkyLanternsScreen(
                                 maxLines = 4,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(selectedCategory.accentHex),
+                                    focusedBorderColor = inkPrimary,
                                     unfocusedBorderColor = smile.divider,
                                 ),
                                 supportingText = {
@@ -621,8 +625,8 @@ fun SkyLanternsScreen(
                                 enabled = thought.isNotBlank(),
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(selectedCategory.accentHex),
-                                    contentColor = Color.White,
+                                    containerColor = accentBg,
+                                    contentColor = accentFg,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -667,7 +671,7 @@ fun SkyLanternsScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(50),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = primary,
+                                    focusedBorderColor = inkPrimary,
                                     unfocusedBorderColor = smile.divider,
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
@@ -680,8 +684,8 @@ fun SkyLanternsScreen(
                                 val chosen = activeFilter == id
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = if (chosen) primary else smile.cardSurface,
-                                    border = BorderStroke(1.dp, if (chosen) primary else smile.divider),
+                                    color = if (chosen) accentBg else smile.cardSurface,
+                                    border = BorderStroke(1.dp, if (chosen) accentBg else smile.divider),
                                     modifier = Modifier
                                         .height(48.dp)
                                         .clip(RoundedCornerShape(50))
@@ -694,7 +698,7 @@ fun SkyLanternsScreen(
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (chosen) accentFg else inkSecondary,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -739,13 +743,12 @@ fun SkyLanternsScreen(
                 } else {
                     items(filteredLanterns, key = { it.id }) { entry ->
                         val cat = LanternCategory.byId(entry.category)
-                        val accent = Color(cat.accentHex)
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = smile.cardSurface,
                             border = BorderStroke(
                                 1.dp,
-                                if (entry.peaceFound) smile.successIcon.copy(alpha = 0.4f) else smile.divider,
+                                if (entry.peaceFound) inkPrimary.copy(alpha = 0.45f) else smile.divider,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -759,7 +762,7 @@ fun SkyLanternsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF0E1730),
+                                    color = Color(0xFF0F0F0F),
                                     modifier = Modifier.size(50.dp),
                                 ) {
                                     AnimatedBundledOrRemoteGif(
@@ -780,7 +783,8 @@ fun SkyLanternsScreen(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(50),
-                                            color = accent.copy(alpha = if (smile.isNight) 0.24f else 0.14f),
+                                            color = surfaceSubtle,
+                                            border = BorderStroke(0.6.dp, smile.divider),
                                         ) {
                                             Text(
                                                 text = cat.shortLabel,
@@ -788,7 +792,7 @@ fun SkyLanternsScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.sp,
                                                 ),
-                                                color = accent,
+                                                color = inkPrimary,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                             )
                                         }
@@ -796,7 +800,7 @@ fun SkyLanternsScreen(
                                             Icon(
                                                 Icons.Rounded.Verified,
                                                 contentDescription = "Peace found",
-                                                tint = smile.successIcon,
+                                                tint = inkPrimary,
                                                 modifier = Modifier.size(15.dp),
                                             )
                                         }
@@ -804,14 +808,14 @@ fun SkyLanternsScreen(
                                     Text(
                                         text = entry.text,
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = inkPrimary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = dateFmt.format(Date(entry.createdAtMs)),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = inkSecondary,
                                     )
                                 }
                                 IconButton(
@@ -825,7 +829,7 @@ fun SkyLanternsScreen(
                                     Icon(
                                         imageVector = if (entry.peaceFound) Icons.Rounded.CheckCircle else Icons.Rounded.Favorite,
                                         contentDescription = if (entry.peaceFound) "Mark pending" else "Mark peace found",
-                                        tint = if (entry.peaceFound) smile.successIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (entry.peaceFound) inkPrimary else inkSecondary,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -880,12 +884,13 @@ fun SkyLanternsScreen(
                     if (current.peaceFound) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.successSoft,
+                            color = surfaceSubtle,
+                            border = BorderStroke(0.6.dp, smile.divider),
                         ) {
                             Text(
                                 text = "Marked as Peace Found",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = smile.successIcon,
+                                color = inkPrimary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
@@ -894,6 +899,10 @@ fun SkyLanternsScreen(
             },
             confirmButton = {
                 Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentBg,
+                        contentColor = accentFg,
+                    ),
                     onClick = {
                         val toggled = !current.peaceFound
                         persist(lanterns.map { if (it.id == current.id) it.copy(peaceFound = toggled) else it })
@@ -916,7 +925,7 @@ fun SkyLanternsScreen(
                         Text("Delete", color = smile.alertBadge)
                     }
                     TextButton(onClick = { selectedLantern = null }) {
-                        Text("Close")
+                        Text("Close", color = inkPrimary)
                     }
                 }
             },
@@ -932,10 +941,11 @@ private fun LanternStatPill(
     bg: Color,
     modifier: Modifier = Modifier,
 ) {
+    val smile = SmileTheme.colors
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = bg,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.22f)),
+        border = BorderStroke(1.dp, smile.divider),
         modifier = modifier,
     ) {
         Column(

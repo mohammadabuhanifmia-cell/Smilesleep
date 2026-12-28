@@ -90,7 +90,11 @@ fun ArenaProfileStudioDialog(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
     var selectedCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
     var draft by remember(initialEquipped) { mutableStateOf(initialEquipped) }
 
@@ -141,18 +145,19 @@ fun ArenaProfileStudioDialog(
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = smile.blueSoft,
+                                color = surfaceSubtle,
+                                border = BorderStroke(0.6.dp, smile.divider),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = primary, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(12.dp))
                                     Text(
                                         text = "Shop",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = primary,
+                                        color = inkPrimary,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -162,7 +167,7 @@ fun ArenaProfileStudioDialog(
                         Text(
                             text = "Mix & match animated APNG, WebP & GIF collectibles",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -170,7 +175,7 @@ fun ArenaProfileStudioDialog(
                     if (!isProActive) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = primary,
+                            color = accentBg,
                             modifier = Modifier
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(50))
@@ -183,7 +188,7 @@ fun ArenaProfileStudioDialog(
                                 Text(
                                     text = "Get Pro",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color.White,
+                                    color = accentFg,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -222,8 +227,8 @@ fun ArenaProfileStudioDialog(
                         val selected = selectedCategory == cat
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (selected) primary else smile.mutedPill,
-                            border = BorderStroke(1.dp, if (selected) primary else smile.divider),
+                            color = if (selected) accentBg else surfaceSubtle,
+                            border = BorderStroke(1.dp, if (selected) accentBg else smile.divider),
                             modifier = Modifier
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(50))
@@ -237,7 +242,7 @@ fun ArenaProfileStudioDialog(
                                 Text(
                                     text = cat.label,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (selected) accentFg else inkSecondary,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -281,8 +286,8 @@ fun ArenaProfileStudioDialog(
                             val isSelected = activeIdForCat.isNullOrBlank()
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = if (isSelected) smile.blueSoft else smile.cardSurface,
-                                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) primary else smile.divider),
+                                color = if (isSelected) surfaceSubtle else smile.cardSurface,
+                                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) inkPrimary else smile.divider),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(172.dp)
@@ -305,13 +310,13 @@ fun ArenaProfileStudioDialog(
                                         modifier = Modifier
                                             .size(54.dp)
                                             .clip(CircleShape)
-                                            .background(smile.mutedPill),
+                                            .background(if (isSelected) accentBg else surfaceSubtle),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.Close,
                                             contentDescription = "None",
-                                            tint = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (isSelected) accentFg else inkSecondary,
                                         )
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -333,12 +338,12 @@ fun ArenaProfileStudioDialog(
                             val locked = item.isProOnly && !isProActive
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = if (isSelected) smile.blueSoft else smile.cardSurface,
+                                color = if (isSelected) surfaceSubtle else smile.cardSurface,
                                 border = BorderStroke(
                                     width = if (isSelected) 2.2.dp else 1.dp,
-                                    color = if (isSelected) primary else smile.divider,
+                                    color = if (isSelected) inkPrimary else smile.divider,
                                 ),
-                                shadowElevation = if (isSelected) 3.dp else 1.dp,
+                                shadowElevation = if (isSelected) 2.dp else 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(172.dp)
@@ -384,7 +389,7 @@ fun ArenaProfileStudioDialog(
                                         // Badge top-right
                                         Surface(
                                             shape = RoundedCornerShape(50),
-                                            color = if (item.isProOnly) primary else smile.successIcon,
+                                            color = if (item.isProOnly) Color(0xFF0F0F0F) else Color(0xFF16A34A),
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .padding(8.dp),
@@ -412,14 +417,14 @@ fun ArenaProfileStudioDialog(
                                         if (isSelected) {
                                             Surface(
                                                 shape = CircleShape,
-                                                color = primary,
+                                                color = accentBg,
                                                 modifier = Modifier
                                                     .align(Alignment.TopStart)
                                                     .padding(8.dp)
                                                     .size(24.dp),
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = "Equipped", tint = Color.White, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Rounded.Check, contentDescription = "Equipped", tint = accentFg, modifier = Modifier.size(15.dp))
                                                 }
                                             }
                                         }
@@ -444,9 +449,9 @@ fun ArenaProfileStudioDialog(
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = when {
-                                                isSelected -> primary
-                                                locked -> smile.amberIcon
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                isSelected -> inkPrimary
+                                                locked -> inkPrimary
+                                                else -> inkSecondary
                                             },
                                             maxLines = 1,
                                         )
@@ -479,7 +484,10 @@ fun ArenaProfileStudioDialog(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = primary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentBg,
+                            contentColor = accentFg,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)

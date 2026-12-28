@@ -65,9 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.ads.AD_APP_ROUTES
 import com.example.ads.AD_COLOR_PRESETS
 import com.example.ads.AppAdvertisement
 import com.example.ads.adContentColorFor
+import com.example.ads.adRouteDisplayLabel
 import com.example.ads.parseAdColor
 import com.example.ads.sanitizeAdColorHex
 import com.example.ui.theme.SmileTheme
@@ -83,6 +85,8 @@ fun AdminAdvertisementsSection(
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String,
+        actionLabel: String,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
     onUpdateAd: (
@@ -93,6 +97,8 @@ fun AdminAdvertisementsSection(
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String,
+        actionLabel: String,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
     onToggleAdActive: (AppAdvertisement, Boolean) -> Unit,
@@ -111,6 +117,8 @@ fun AdminAdvertisementsSection(
     var imageUrl by remember { mutableStateOf("") }
     var sourceLabel by remember { mutableStateOf("") }
     var colorHex by remember { mutableStateOf("#111111") }
+    var actionRoute by remember { mutableStateOf("") }
+    var actionLabel by remember { mutableStateOf("") }
     var isActive by remember { mutableStateOf(true) }
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -127,6 +135,8 @@ fun AdminAdvertisementsSection(
         imageUrl = ""
         sourceLabel = ""
         colorHex = "#111111"
+        actionRoute = ""
+        actionLabel = ""
         isActive = true
     }
 
@@ -173,7 +183,7 @@ fun AdminAdvertisementsSection(
                                 color = inkPrimary,
                             )
                             Text(
-                                text = "Slim ticker bar pinned at the top of the app.",
+                                text = "Shown in the Home feed (scrolls away naturally).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = inkSecondary,
                             )
@@ -329,6 +339,76 @@ fun AdminAdvertisementsSection(
 
                     HorizontalDivider(color = smile.divider.copy(alpha = 0.7f))
 
+                    // Link to an In-App Page or External URL
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Link Destination (Optional)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = inkPrimary,
+                        )
+                        Text(
+                            text = "Opens an in-app screen or external https:// link when users tap the button inside the ad sheet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = inkSecondary,
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AD_APP_ROUTES.forEach { (routeValue, routeTitle) ->
+                                val selected = actionRoute == routeValue
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) accentBg else surfaceSubtle,
+                                    border = if (selected) null else BorderStroke(0.6.dp, smile.divider),
+                                    modifier = Modifier
+                                        .heightIn(min = 38.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { actionRoute = routeValue }
+                                        .testTag("admin_ad_route_${routeValue.ifBlank { "none" }}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = routeTitle,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) accentFg else inkSecondary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = actionRoute,
+                            onValueChange = { actionRoute = it.take(300) },
+                            label = { Text("Custom Route or https:// URL") },
+                            placeholder = { Text("e.g., https://example.com or explore") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_ad_action_route_input"),
+                        )
+                        if (actionRoute.isNotBlank()) {
+                            OutlinedTextField(
+                                value = actionLabel,
+                                onValueChange = { actionLabel = it.take(40) },
+                                label = { Text("Button Label (Optional)") },
+                                placeholder = { Text("e.g., Open ${adRouteDisplayLabel(actionRoute)}") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_ad_action_label_input"),
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = smile.divider.copy(alpha = 0.7f))
+
                     // Banner Color Picker
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -470,6 +550,8 @@ fun AdminAdvertisementsSection(
                                         sourceLabel.trim(),
                                         cleanHex,
                                         isActive,
+                                        actionRoute.trim(),
+                                        actionLabel.trim(),
                                     ) { ok, msg ->
                                         isBusy = false
                                         isError = !ok
@@ -485,6 +567,8 @@ fun AdminAdvertisementsSection(
                                         sourceLabel.trim(),
                                         cleanHex,
                                         isActive,
+                                        actionRoute.trim(),
+                                        actionLabel.trim(),
                                     ) { ok, msg ->
                                         isBusy = false
                                         isError = !ok
@@ -637,6 +721,23 @@ fun AdminAdvertisementsSection(
                             )
                         }
 
+                        if (ad.actionRoute.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = surfaceSubtle,
+                                border = BorderStroke(0.6.dp, smile.divider),
+                            ) {
+                                Text(
+                                    text = "Links to: ${adRouteDisplayLabel(ad.actionRoute)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
@@ -650,6 +751,8 @@ fun AdminAdvertisementsSection(
                                     imageUrl = ad.imageUrl
                                     sourceLabel = ad.sourceLabel
                                     colorHex = ad.colorHex
+                                    actionRoute = ad.actionRoute
+                                    actionLabel = ad.actionLabel
                                     isActive = ad.active
                                     statusMessage = null
                                 },

@@ -153,7 +153,11 @@ fun ArenaProfileSetupDialog(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
 
     var handle by remember(existingProfile) {
         mutableStateOf(
@@ -327,8 +331,8 @@ fun ArenaProfileSetupDialog(
                         val serverName = remember(serverCode) { serverCountryName(serverCode) }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.blueSoft,
-                            border = BorderStroke(1.dp, primary.copy(alpha = 0.28f)),
+                            color = surfaceSubtle,
+                            border = BorderStroke(1.dp, smile.divider),
                             modifier = Modifier.testTag("own_profile_server_badge"),
                         ) {
                             Row(
@@ -340,7 +344,7 @@ fun ArenaProfileSetupDialog(
                                 Text(
                                     text = "Home Server: $serverName",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = primary,
+                                    color = inkPrimary,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -355,6 +359,8 @@ fun ArenaProfileSetupDialog(
                             )
                         },
                         shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, smile.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = inkPrimary),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -363,11 +369,14 @@ fun ArenaProfileSetupDialog(
                         Icon(
                             imageVector = Icons.Rounded.CameraAlt,
                             contentDescription = "Upload and crop photo",
+                            tint = inkPrimary,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (avatarBase64 == null) "Upload & Crop Photo" else "Change & Crop Photo",
+                            color = inkPrimary,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -400,7 +409,7 @@ fun ArenaProfileSetupDialog(
                                 Text(
                                     text = if (activeSt != null) "Edit" else "Add",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = primary,
+                                    color = inkPrimary,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -417,25 +426,25 @@ fun ArenaProfileSetupDialog(
                             ).forEach { (label, value) ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = smile.blueSoft.copy(alpha = 0.72f),
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.16f)),
+                                    color = surfaceSubtle,
+                                    border = BorderStroke(1.dp, smile.divider),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
                                             text = value,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = primary,
+                                            color = inkPrimary,
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = inkSecondary,
                                         )
                                     }
                                 }
@@ -482,7 +491,7 @@ fun ArenaProfileSetupDialog(
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
                                         contentDescription = "Copy username",
-                                        tint = primary,
+                                        tint = inkPrimary,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -523,7 +532,7 @@ fun ArenaProfileSetupDialog(
                             Icon(
                                 imageVector = Icons.Rounded.CalendarMonth,
                                 contentDescription = "Select date",
-                                tint = primary,
+                                tint = inkPrimary,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -570,8 +579,8 @@ fun ArenaProfileSetupDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = smile.blueSoft.copy(alpha = 0.65f),
-                        border = BorderStroke(1.2.dp, primary.copy(alpha = 0.30f)),
+                        color = surfaceSubtle,
+                        border = BorderStroke(1.dp, smile.divider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
@@ -587,13 +596,13 @@ fun ArenaProfileSetupDialog(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(13.dp))
-                                    .background(primary),
+                                    .background(accentBg),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Storefront,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = accentFg,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -605,13 +614,14 @@ fun ArenaProfileSetupDialog(
                                     Text(
                                         text = "Open Profile Studio",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = inkPrimary,
                                     )
                                     if (isProActive) ArenaProBadgePill(compact = true)
                                 }
                                 Text(
                                     text = "Browse animated decorations, nameplates & effects",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = inkSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -619,7 +629,7 @@ fun ArenaProfileSetupDialog(
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = "Open Profile Studio",
-                                tint = primary,
+                                tint = inkPrimary,
                             )
                         }
                     }
@@ -667,6 +677,10 @@ fun ArenaProfileSetupDialog(
                                         arFeedback = "Enter an auto-reply message or image URL below, then tap Save."
                                     }
                                 },
+                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                    checkedThumbColor = accentFg,
+                                    checkedTrackColor = accentBg,
+                                ),
                                 modifier = Modifier.testTag("arena_auto_reply_switch"),
                             )
                         }
@@ -707,6 +721,10 @@ fun ArenaProfileSetupDialog(
                                 }
                             },
                             shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentBg,
+                                contentColor = accentFg,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -733,22 +751,22 @@ fun ArenaProfileSetupDialog(
                         ProfileStatPill(
                             label = "Level",
                             value = "Lv. $userLevel",
-                            bg = smile.blueSoft,
-                            fg = primary,
+                            bg = surfaceSubtle,
+                            fg = inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         ProfileStatPill(
                             label = "Total XP",
                             value = "$userXp",
-                            bg = smile.amberSoft,
-                            fg = smile.amberIcon,
+                            bg = surfaceSubtle,
+                            fg = inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         ProfileStatPill(
                             label = "Streak",
                             value = "${userStreakDays}d",
-                            bg = smile.successSoft,
-                            fg = smile.successIcon,
+                            bg = surfaceSubtle,
+                            fg = inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -759,15 +777,15 @@ fun ArenaProfileSetupDialog(
                         ProfileStatPill(
                             label = "Today Sleep",
                             value = if (todaySleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
-                            bg = smile.blueSoft,
-                            fg = primary,
+                            bg = surfaceSubtle,
+                            fg = inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         ProfileStatPill(
                             label = "Avg / Day",
                             value = if (avgSleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
-                            bg = smile.blueSoft,
-                            fg = primary,
+                            bg = surfaceSubtle,
+                            fg = inkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -819,11 +837,11 @@ fun ArenaProfileSetupDialog(
                                         maxLines = 1,
                                     )
                                 }
-                                Surface(shape = RoundedCornerShape(50), color = smile.successSoft) {
+                                Surface(shape = RoundedCornerShape(50), color = surfaceSubtle, border = BorderStroke(0.6.dp, smile.divider)) {
                                     Text(
                                         text = "+${entry.xpDelta} XP",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = smile.successIcon,
+                                        color = inkPrimary,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                         maxLines = 1,
                                         softWrap = false,
@@ -882,14 +900,17 @@ fun ArenaProfileSetupDialog(
                     },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentBg,
+                        contentColor = accentFg,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                         .testTag("arena_save_profile_button"),
                 ) {
                     if (isBusy) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(color = accentFg, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
                         Text(
                             text = if (existingProfile == null) "Save & Enter Chat Arena" else "Save Profile Changes",
@@ -1003,11 +1024,14 @@ private fun ProfileAccordionCard(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
+    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = smile.mutedPill.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, if (expanded) primary.copy(alpha = 0.35f) else smile.divider),
+        color = smile.cardSurface,
+        border = BorderStroke(1.dp, if (expanded) inkPrimary.copy(alpha = 0.45f) else smile.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1025,13 +1049,13 @@ private fun ProfileAccordionCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (expanded) primary else smile.blueSoft),
+                        .background(if (expanded) accentBg else surfaceSubtle),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (expanded) Color.White else primary,
+                        tint = if (expanded) accentFg else inkPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }

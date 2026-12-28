@@ -604,6 +604,8 @@ class FirestoreArenaRepository(context: Context) {
             sourceLabel = getString("sourceLabel")?.trim().orEmpty(),
             colorHex = com.example.ads.sanitizeAdColorHex(getString("colorHex").orEmpty()),
             active = getBoolean("active") ?: true,
+            actionRoute = getString("actionRoute")?.trim().orEmpty(),
+            actionLabel = getString("actionLabel")?.trim().orEmpty(),
             createdBy = getString("createdBy").orEmpty(),
             createdAtMs = tsMillis("createdAt"),
             updatedAtMs = tsMillis("updatedAt"),
@@ -1503,6 +1505,8 @@ class FirestoreArenaRepository(context: Context) {
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String = "",
+        actionLabel: String = "",
     ): Result<com.example.ads.AppAdvertisement> = try {
         val uid = requireUid()
         val cleanTitle = title.trim().take(160)
@@ -1510,6 +1514,8 @@ class FirestoreArenaRepository(context: Context) {
         val cleanImg = imageUrl.trim().take(500)
         val cleanSource = sourceLabel.trim().take(60)
         val cleanHex = com.example.ads.sanitizeAdColorHex(colorHex)
+        val cleanRoute = actionRoute.trim().take(300)
+        val cleanActionLabel = actionLabel.trim().take(40)
         require(cleanTitle.isNotEmpty() && cleanDesc.isNotEmpty()) {
             "Title and description are required."
         }
@@ -1524,6 +1530,8 @@ class FirestoreArenaRepository(context: Context) {
             "sourceLabel" to cleanSource,
             "colorHex" to cleanHex,
             "active" to active,
+            "actionRoute" to cleanRoute,
+            "actionLabel" to cleanActionLabel,
             "createdBy" to uid,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -1539,6 +1547,8 @@ class FirestoreArenaRepository(context: Context) {
                 sourceLabel = cleanSource,
                 colorHex = cleanHex,
                 active = active,
+                actionRoute = cleanRoute,
+                actionLabel = cleanActionLabel,
                 createdBy = uid,
                 createdAtMs = now,
                 updatedAtMs = now,
@@ -1558,12 +1568,16 @@ class FirestoreArenaRepository(context: Context) {
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
+        actionRoute: String = "",
+        actionLabel: String = "",
     ): Result<Unit> = try {
         val cleanTitle = title.trim().take(160)
         val cleanDesc = description.trim().take(800)
         val cleanImg = imageUrl.trim().take(500)
         val cleanSource = sourceLabel.trim().take(60)
         val cleanHex = com.example.ads.sanitizeAdColorHex(colorHex)
+        val cleanRoute = actionRoute.trim().take(300)
+        val cleanActionLabel = actionLabel.trim().take(40)
         require(cleanTitle.isNotEmpty() && cleanDesc.isNotEmpty()) {
             "Title and description are required."
         }
@@ -1578,6 +1592,8 @@ class FirestoreArenaRepository(context: Context) {
                 "sourceLabel" to cleanSource,
                 "colorHex" to cleanHex,
                 "active" to active,
+                "actionRoute" to cleanRoute,
+                "actionLabel" to cleanActionLabel,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
@@ -3351,6 +3367,23 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Could not save ad progress."))
+    }
+
+    suspend fun hasUserSubmittedSurvey(uid: String): Boolean = try {
+        if (uid.isBlank()) false
+        else {
+            db.collection(COLLECTION_SURVEYS)
+                .whereEqualTo("userId", uid)
+                .limit(1)
+                .get()
+                .await()
+                .isEmpty
+                .not()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 
     suspend fun submitUserSurvey(

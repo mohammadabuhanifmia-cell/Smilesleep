@@ -920,13 +920,15 @@ service cloud.firestore {
 
     function isValidAdvertisement(d) {
       return d.keys().hasAll(['title', 'description', 'imageUrl', 'sourceLabel', 'colorHex', 'active', 'createdBy', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['title', 'description', 'imageUrl', 'sourceLabel', 'colorHex', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'description', 'imageUrl', 'sourceLabel', 'colorHex', 'active', 'actionRoute', 'actionLabel', 'createdBy', 'createdAt', 'updatedAt'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
         && d.description is string && d.description.size() >= 1 && d.description.size() <= 800
         && d.imageUrl is string && (d.imageUrl.size() == 0 || isHttpsUrl(d.imageUrl))
         && d.sourceLabel is string && d.sourceLabel.size() <= 60
         && d.colorHex is string && d.colorHex.matches('^#[0-9A-Fa-f]{6}$')
         && d.active is bool
+        && (!('actionRoute' in d) || (d.actionRoute is string && d.actionRoute.size() <= 300))
+        && (!('actionLabel' in d) || (d.actionLabel is string && d.actionLabel.size() <= 40))
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;

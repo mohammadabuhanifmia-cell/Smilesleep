@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,15 +57,22 @@ fun AppSurveySheet(
     onSubmit: (rating: String, note: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val isNight = SmileTheme.colors.isNight
+    val bg = if (isNight) Color(0xFF141417) else Color.White
+    val pill = if (isNight) Color(0xFF222226) else Color(0xFFF3F3F5)
+    val ink = if (isNight) Color.White else Color(0xFF0F0F12)
+    val muted = if (isNight) Color(0xFF9E9EA6) else Color(0xFF6B6B73)
+    val divider = if (isNight) Color(0xFF2A2A2F) else Color(0xFFE6E6EA)
+    val accentBg = if (isNight) Color.White else Color(0xFF0F0F12)
+    val accentFg = if (isNight) Color(0xFF0F0F12) else Color.White
+
     var selectedOption by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = smile.cardSurface,
+        containerColor = bg,
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
     ) {
@@ -75,7 +84,6 @@ fun AppSurveySheet(
                 .testTag("app_survey_sheet"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Header row matching reference layout with Smilesleep app logo
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
@@ -84,7 +92,7 @@ fun AppSurveySheet(
                 Surface(
                     shape = CircleShape,
                     color = Color.White,
-                    border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                    border = BorderStroke(1.dp, divider),
                     modifier = Modifier
                         .padding(top = 2.dp)
                         .size(34.dp),
@@ -99,13 +107,13 @@ fun AppSurveySheet(
                     )
                 }
                 Text(
-                    text = "How well did this app deliver on what you just selected?",
+                    text = "How well is Smilesleep working for you?",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         lineHeight = 24.sp,
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = ink,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
@@ -115,7 +123,7 @@ fun AppSurveySheet(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close survey",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = muted,
                     )
                 }
             }
@@ -126,8 +134,8 @@ fun AppSurveySheet(
                 val isSelected = selectedOption == option
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) smile.blueSoft.copy(alpha = 0.8f) else Color.Transparent,
-                    border = if (isSelected) BorderStroke(1.dp, primary.copy(alpha = 0.45f)) else null,
+                    color = if (isSelected) pill else Color.Transparent,
+                    border = if (isSelected) BorderStroke(1.dp, ink.copy(alpha = 0.4f)) else null,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
@@ -145,14 +153,14 @@ fun AppSurveySheet(
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             ),
-                            color = if (isSelected) primary else MaterialTheme.colorScheme.onSurface,
+                            color = ink,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
                         Icon(
                             imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = null,
-                            tint = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            tint = if (isSelected) ink else muted.copy(alpha = 0.55f),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -160,17 +168,26 @@ fun AppSurveySheet(
             }
 
             HorizontalDivider(
-                color = smile.divider,
+                color = divider,
                 modifier = Modifier.padding(vertical = 6.dp),
             )
 
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it.take(400) },
-                label = { Text("Optional note or suggestion") },
+                label = { Text("Optional note") },
                 placeholder = { Text("Tell us what we can improve...") },
                 maxLines = 3,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ink,
+                    unfocusedBorderColor = divider,
+                    focusedLabelColor = ink,
+                    unfocusedLabelColor = muted,
+                    focusedTextColor = ink,
+                    unfocusedTextColor = ink,
+                    cursorColor = ink,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("app_survey_note_input"),
@@ -189,7 +206,13 @@ fun AppSurveySheet(
                         }
                     },
                     enabled = selectedOption.isNotBlank(),
-                    shape = RoundedCornerShape(50),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentBg,
+                        contentColor = accentFg,
+                        disabledContainerColor = pill,
+                        disabledContentColor = muted,
+                    ),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("app_survey_submit_btn"),

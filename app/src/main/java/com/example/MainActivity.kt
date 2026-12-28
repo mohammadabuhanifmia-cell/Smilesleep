@@ -1079,10 +1079,47 @@ private fun SmilesleepMainApp(
                         val visibleTickerAds = remember(advertisements, prefs.dismissedAdIds) {
                             advertisements.filter { it.active && it.id !in prefs.dismissedAdIds }
                         }
-                        com.example.ui.components.TopAdTickerBanner(
-                            ads = visibleTickerAds,
-                            onDismissAd = vm::dismissAdvertisement,
-                        )
+                        val openInAppRoute: (String) -> Unit = { rawRoute ->
+                            val clean = rawRoute.trim()
+                            when {
+                                clean.startsWith("https://", ignoreCase = true) || clean.startsWith("http://", ignoreCase = true) -> {
+                                    runCatching {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(clean))
+                                        context.startActivity(intent)
+                                    }
+                                }
+                                clean.equals("explore", ignoreCase = true) -> {
+                                    currentTab = AppDestination.EXPLORE
+                                    exploreSection = 0
+                                }
+                                clean.equals("arena", ignoreCase = true) -> currentTab = AppDestination.ARENA
+                                clean.equals("library", ignoreCase = true) -> {
+                                    librarySubTab = 0
+                                    currentTab = AppDestination.LIBRARY
+                                }
+                                clean.equals("alarms", ignoreCase = true) -> currentTab = AppDestination.ALARMS
+                                clean.equals("prayer", ignoreCase = true) -> showPrayerAdhan = true
+                                clean.equals("sleep_mode", ignoreCase = true) -> showSleepMode = true
+                                clean.equals("sky_lanterns", ignoreCase = true) -> showSkyLanterns = true
+                                clean.equals("dream_guard", ignoreCase = true) -> showDreamGuard = true
+                                clean.equals("ai", ignoreCase = true) -> showAiAssistant = true
+                                clean.equals("analytics", ignoreCase = true) -> showSleepAnalytics = true
+                                clean.equals("explore_hub", ignoreCase = true) -> showExploreHub = true
+                                clean.equals("nightly", ignoreCase = true) -> {
+                                    currentTab = AppDestination.EXPLORE
+                                    exploreSection = 1
+                                }
+                                clean.equals("subscription", ignoreCase = true) -> vm.triggerSubscriptionPrompt(null)
+                                clean.equals("settings", ignoreCase = true) -> currentTab = AppDestination.SETTINGS
+                                clean.equals("breathing", ignoreCase = true) -> showBreathingSheet = true
+                                clean.equals("timer", ignoreCase = true) -> showTimerSheet = true
+                                clean.equals("credits", ignoreCase = true) -> showCredits = true
+                                else -> {
+                                    currentTab = AppDestination.EXPLORE
+                                    exploreSection = 0
+                                }
+                            }
+                        }
 
                         // Persistent Minimized Sleep Mode Return Banner (when hidden via "Hide")
                         AnimatedVisibility(
@@ -1218,26 +1255,10 @@ private fun SmilesleepMainApp(
                                     currentTab = AppDestination.EXPLORE
                                     exploreSection = 0
                                 },
-                                onHomeBannerAction = { route ->
-                                    when (route.lowercase()) {
-                                        "arena" -> currentTab = AppDestination.ARENA
-                                        "alarms" -> currentTab = AppDestination.ALARMS
-                                        "prayer" -> showPrayerAdhan = true
-                                        "dream_guard" -> showDreamGuard = true
-                                        "breathing" -> showBreathingSheet = true
-                                        "nightly" -> {
-                                            currentTab = AppDestination.EXPLORE
-                                            exploreSection = 1
-                                        }
-                                        "subscription" -> vm.triggerSubscriptionPrompt(null)
-                                        "timer" -> showTimerSheet = true
-                                        "credits" -> showCredits = true
-                                        else -> {
-                                            currentTab = AppDestination.EXPLORE
-                                            exploreSection = 0
-                                        }
-                                    }
-                                },
+                                onHomeBannerAction = openInAppRoute,
+                                advertisements = visibleTickerAds,
+                                onDismissAd = vm::dismissAdvertisement,
+                                onOpenAdRoute = openInAppRoute,
                                 onPlayExploreTrack = { cloudTrack ->
                                     vm.playExploreTrack(cloudTrack)
                                     showNowPlaying = true
@@ -2454,6 +2475,11 @@ private fun SmilesleepMainApp(
                 }
             }
 
+            // Verify one-time survey status from Firestore whenever the signed-in account changes
+            LaunchedEffect(currentUser?.uid) {
+                vm.checkSurveyCompletionForUser(currentUser?.uid)
+            }
+
             // Track visited pages for the one-time in-app feedback survey (after 4+ distinct pages)
             LaunchedEffect(currentTab, showSleepMode, showPrayerAdhan, showSkyLanterns, showDreamGuard, showAiAssistant, showSleepAnalytics) {
                 if (showSplash || prefs.homeServerCode.isBlank()) return@LaunchedEffect
@@ -2615,6 +2641,13 @@ private fun SmilesleepMainApp(
                 onWakeUp = { vm.finishSleepModeSession() },
             )
         }
+
+        com.example.ui.components.TopLiveAudioIndicator(
+            visible = !showNowPlaying && !showSplash && activeNoticeMessage == null && !showRightNavDrawer && !showAdmin,
+            title = playback.displayTitle,
+            isPlaying = playback.isPlaying,
+            onClick = { showNowPlaying = true },
+        )
 
         TopFloatingNoticeOverlay(
             noticeKey = activeNoticeKey,

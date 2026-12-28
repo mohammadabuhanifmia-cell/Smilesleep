@@ -743,7 +743,9 @@ class SmilesleepRepository(
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
-    ) = cloudArena.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active)
+        actionRoute: String = "",
+        actionLabel: String = "",
+    ) = cloudArena.publishAdvertisement(title, description, imageUrl, sourceLabel, colorHex, active, actionRoute, actionLabel)
     suspend fun updateAdvertisement(
         adId: String,
         title: String,
@@ -752,8 +754,11 @@ class SmilesleepRepository(
         sourceLabel: String,
         colorHex: String,
         active: Boolean,
-    ) = cloudArena.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active)
+        actionRoute: String = "",
+        actionLabel: String = "",
+    ) = cloudArena.updateAdvertisement(adId, title, description, imageUrl, sourceLabel, colorHex, active, actionRoute, actionLabel)
     suspend fun deleteAdvertisement(adId: String) = cloudArena.deleteAdvertisement(adId)
+    suspend fun hasUserSubmittedSurvey(uid: String) = cloudArena.hasUserSubmittedSurvey(uid)
 
     fun observeArenaCosmetics() = cloudArena.observeArenaCosmetics()
     suspend fun publishArenaCosmetic(

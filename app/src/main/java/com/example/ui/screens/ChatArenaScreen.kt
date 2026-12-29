@@ -286,6 +286,7 @@ fun ChatArenaScreen(
     onSelectWallpaperId: ((String) -> Unit)? = null,
     onPickCustomGalleryUri: (Uri) -> Unit = {},
     onOpenWisdomHub: () -> Unit = {},
+    onOpenSendGift: (ArenaUserProfile?) -> Unit = {},
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
@@ -414,6 +415,7 @@ fun ChatArenaScreen(
             onOpenFriendDuel = onOpenFriendDuel,
             onCancelFriendDuel = onCancelFriendDuel,
             onOpenSwitchRegion = onOpenChangeHomeServer,
+            onOpenSendGift = onOpenSendGift,
             onBack = onCloseChat,
             onOpenPeerProfile = { targetUid ->
                 (peerProfilesCache[targetUid] ?: arenaDirectory.firstOrNull { it.userId == targetUid }?.toArenaProfile())?.let {

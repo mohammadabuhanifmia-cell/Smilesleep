@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.Image
@@ -300,6 +301,7 @@ fun ArenaConversationScreen(
     cloudWallpapers: List<ArenaCloudWallpaper> = emptyList(),
     onSelectWallpaperId: ((String) -> Unit)? = null,
     onPickCustomGalleryUri: (Uri) -> Unit = {},
+    onOpenSendGift: (ArenaUserProfile?) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -1880,6 +1882,17 @@ fun ArenaConversationScreen(
                                             modifier = Modifier.testTag("arena_option_play_duel"),
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Send Gift", fontWeight = FontWeight.SemiBold) },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = primary)
+                                        },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            onOpenSendGift(if (isPrivateDm) peerProfile else null)
+                                        },
+                                        modifier = Modifier.testTag("arena_option_send_gift"),
+                                    )
                                 }
                             }
                         }

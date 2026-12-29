@@ -1409,5 +1409,65 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'updatedAt']);
       allow delete: if isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid);
     }
+
+    // Pro Subscription Gifts: sender creates, sender/recipient read, recipient opens & redeems.
+    function isValidProGift(d) {
+      return d.keys().hasAll([
+          'senderUid', 'senderName', 'recipientUid', 'recipientName',
+          'planType', 'giftName', 'giftImageUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'senderUid', 'senderName', 'senderHandle', 'senderAvatarBase64',
+          'recipientUid', 'recipientName', 'recipientHandle',
+          'planType', 'giftName', 'giftImageUrl', 'message',
+          'status', 'openedAtMs', 'redeemedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && d.senderUid is string && d.senderUid.size() >= 1 && d.senderUid.size() <= 128
+        && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 100
+        && (!('senderHandle' in d) || (d.senderHandle is string && d.senderHandle.size() <= 40))
+        && (!('senderAvatarBase64' in d) || (d.senderAvatarBase64 is string && d.senderAvatarBase64.size() <= 240000))
+        && d.recipientUid is string && d.recipientUid.size() >= 1 && d.recipientUid.size() <= 128
+        && d.recipientName is string && d.recipientName.size() >= 1 && d.recipientName.size() <= 100
+        && (!('recipientHandle' in d) || (d.recipientHandle is string && d.recipientHandle.size() <= 40))
+        && d.planType in ['monthly', 'lifetime']
+        && d.giftName is string && d.giftName.size() >= 1 && d.giftName.size() <= 80
+        && isHttpsUrl(d.giftImageUrl)
+        && (!('message' in d) || (d.message is string && d.message.size() <= 500))
+        && d.status in ['sent', 'opened', 'redeemed']
+        && (!('openedAtMs' in d) || (d.openedAtMs is number && d.openedAtMs >= 0))
+        && (!('redeemedAtMs' in d) || (d.redeemedAtMs is number && d.redeemedAtMs >= 0))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /pro_gifts/{giftId} {
+      allow get: if isAdmin() || (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid));
+      allow create: if isSignedIn()
+        && isValidId(giftId)
+        && isValidProGift(incoming())
+        && incoming().senderUid == request.auth.uid
+        && incoming().recipientUid != request.auth.uid
+        && incoming().status == 'sent'
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn()
+        && isValidId(giftId)
+        && isValidProGift(incoming())
+        && existing().recipientUid == request.auth.uid
+        && incoming().senderUid == existing().senderUid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().planType == existing().planType
+        && incoming().giftName == existing().giftName
+        && incoming().giftImageUrl == existing().giftImageUrl
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'openedAtMs', 'redeemedAtMs', 'updatedAt'])
+        && (
+          (existing().status == 'sent' && incoming().status in ['opened', 'redeemed'])
+          || (existing().status == 'opened' && incoming().status in ['opened', 'redeemed'])
+        );
+      allow delete: if isAdmin() || (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid));
+    }
   }
 }

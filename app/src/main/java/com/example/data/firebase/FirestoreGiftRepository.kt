@@ -1,0 +1,207 @@
+package com.example.data.firebase
+
+import android.content.Context
+import androidx.annotation.Keep
+import com.example.R
+import com.example.data.PRO_GIFT_CARD_IMAGE_URL
+import com.example.data.ProGift
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+@Keep
+@IgnoreExtraProperties
+data class ProGiftDoc(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderHandle: String = "",
+    val senderAvatarBase64: String? = null,
+    val recipientUid: String = "",
+    val recipientName: String = "",
+    val recipientHandle: String = "",
+    val planType: String = "monthly",
+    val giftName: String = "Pro Subscription",
+    val giftImageUrl: String = PRO_GIFT_CARD_IMAGE_URL,
+    val message: String = "",
+    val status: String = "sent",
+    val openedAtMs: Long = 0L,
+    val redeemedAtMs: Long = 0L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+) {
+    fun toDomain(snapshot: DocumentSnapshot? = null): ProGift {
+        val created = snapshot?.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: createdAt
+        val updated = snapshot?.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: updatedAt
+        return ProGift(
+            id = id,
+            senderUid = senderUid,
+            senderName = senderName.ifBlank { "Smilesleep Friend" },
+            senderHandle = senderHandle,
+            senderAvatarBase64 = senderAvatarBase64?.takeIf { it.isNotBlank() },
+            recipientUid = recipientUid,
+            recipientName = recipientName.ifBlank { "Friend" },
+            recipientHandle = recipientHandle,
+            planType = if (planType == "lifetime") "lifetime" else "monthly",
+            giftName = giftName.ifBlank { "Pro Subscription" },
+            giftImageUrl = giftImageUrl.takeIf { it.startsWith("https://") } ?: PRO_GIFT_CARD_IMAGE_URL,
+            message = message,
+            status = when (status) {
+                "opened", "redeemed" -> status
+                else -> "sent"
+            },
+            openedAtMs = openedAtMs.coerceAtLeast(0L),
+            redeemedAtMs = redeemedAtMs.coerceAtLeast(0L),
+            createdAt = created?.toDate()?.time ?: System.currentTimeMillis(),
+            updatedAt = updated?.toDate()?.time ?: System.currentTimeMillis(),
+        )
+    }
+}
+
+class FirestoreGiftRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val databaseId: String = appContext.getString(R.string.firestore_database_id)
+    private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance(databaseId) }
+
+    companion object {
+        const val COLLECTION_PRO_GIFTS = "pro_gifts"
+    }
+
+    private fun requireUid(): String =
+        Firebase.auth.currentUser?.uid
+            ?: throw IllegalStateException("Please sign in to send or receive gifts.")
+
+    fun observeReceivedGifts(recipientUid: String): Flow<Result<List<ProGift>>> =
+        db.collection(COLLECTION_PRO_GIFTS)
+            .whereEqualTo("recipientUid", recipientUid)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGiftDoc::class.java)?.copy(id = doc.id)?.toDomain(doc)
+                }.sortedByDescending { it.createdAt }
+                Result.success(list)
+            }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(Result.failure(e))
+            }
+
+    fun observeSentGifts(senderUid: String): Flow<Result<List<ProGift>>> =
+        db.collection(COLLECTION_PRO_GIFTS)
+            .whereEqualTo("senderUid", senderUid)
+            .snapshots()
+            .map { snap ->
+                val list = snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGiftDoc::class.java)?.copy(id = doc.id)?.toDomain(doc)
+                }.sortedByDescending { it.createdAt }
+                Result.success(list)
+            }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(Result.failure(e))
+            }
+
+    suspend fun sendProGift(
+        senderName: String,
+        senderHandle: String,
+        senderAvatarBase64: String?,
+        recipientUid: String,
+        recipientName: String,
+        recipientHandle: String,
+        planType: String,
+        message: String,
+    ): Result<ProGift> = try {
+        val uid = requireUid()
+        require(recipientUid.isNotBlank()) { "Choose a friend to receive this gift." }
+        require(recipientUid != uid) { "You cannot send a gift to yourself." }
+        val normalizedPlan = if (planType == "lifetime") "lifetime" else "monthly"
+        val cleanMsg = message.trim().take(500)
+        val giftId = "gift_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val payload = hashMapOf<String, Any>(
+            "senderUid" to uid,
+            "senderName" to senderName.trim().ifBlank { "Smilesleep Friend" }.take(100),
+            "senderHandle" to senderHandle.trim().take(40),
+            "recipientUid" to recipientUid.trim().take(128),
+            "recipientName" to recipientName.trim().ifBlank { "Friend" }.take(100),
+            "recipientHandle" to recipientHandle.trim().take(40),
+            "planType" to normalizedPlan,
+            "giftName" to "Pro Subscription",
+            "giftImageUrl" to PRO_GIFT_CARD_IMAGE_URL,
+            "message" to cleanMsg,
+            "status" to "sent",
+            "openedAtMs" to 0L,
+            "redeemedAtMs" to 0L,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (!senderAvatarBase64.isNullOrBlank() && senderAvatarBase64.length <= 240_000) {
+            payload["senderAvatarBase64"] = senderAvatarBase64
+        }
+        db.collection(COLLECTION_PRO_GIFTS).document(giftId).set(payload).await()
+        Result.success(
+            ProGift(
+                id = giftId,
+                senderUid = uid,
+                senderName = payload["senderName"] as String,
+                senderHandle = payload["senderHandle"] as String,
+                senderAvatarBase64 = senderAvatarBase64?.takeIf { it.length <= 240_000 },
+                recipientUid = payload["recipientUid"] as String,
+                recipientName = payload["recipientName"] as String,
+                recipientHandle = payload["recipientHandle"] as String,
+                planType = normalizedPlan,
+                giftName = "Pro Subscription",
+                giftImageUrl = PRO_GIFT_CARD_IMAGE_URL,
+                message = cleanMsg,
+                status = "sent",
+            ),
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun markGiftOpened(giftId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_PRO_GIFTS).document(giftId).update(
+            mapOf(
+                "status" to "opened",
+                "openedAtMs" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun markGiftRedeemed(giftId: String): Result<Unit> = try {
+        requireUid()
+        db.collection(COLLECTION_PRO_GIFTS).document(giftId).update(
+            mapOf(
+                "status" to "redeemed",
+                "redeemedAtMs" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}

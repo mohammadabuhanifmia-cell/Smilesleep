@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -394,6 +395,7 @@ private fun NotificationCard(
         "AI_TASK" -> Triple(Icons.Rounded.AutoAwesome, smile.blueSoft, primary)
         "BUG_APPROVED" -> Triple(Icons.Rounded.BugReport, smile.coralSoft, smile.coralIcon)
         "PRO_UNLOCKED" -> Triple(Icons.Rounded.WorkspacePremium, smile.amberSoft, smile.amberIcon)
+        "PRO_GIFT" -> Triple(Icons.Rounded.CardGiftcard, smile.mutedPill, MaterialTheme.colorScheme.onSurface)
         "CHAT_ARENA" -> Triple(Icons.Rounded.ChatBubbleOutline, smile.successSoft, smile.successIcon)
         "UPDATE" -> Triple(Icons.Rounded.SystemUpdate, smile.blueSoft, primary)
         else -> Triple(Icons.Rounded.NotificationsNone, smile.mutedPill, MaterialTheme.colorScheme.onSurfaceVariant)

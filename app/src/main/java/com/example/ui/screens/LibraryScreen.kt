@@ -79,6 +79,7 @@ import com.example.data.DownloadState
 import com.example.data.TrackEntity
 import com.example.data.TrackSourceType
 import com.example.ui.components.PillSearchBar
+import com.example.ui.components.rememberMonoPalette
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 
@@ -111,6 +112,7 @@ fun LibraryScreen(
     onClearDownloadError: () -> Unit,
 ) {
     val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
 
     val visibleTracks = remember(tracks, selectedFilter, searchQuery) {
@@ -134,7 +136,7 @@ fun LibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(mono.bg),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
@@ -160,20 +162,21 @@ fun LibraryScreen(
                 val favCount = remember(tracks) { tracks.count { it.isFavorite } }
 
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color(0xFF1A2340),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    shadowElevation = 4.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    color = mono.accentBg,
+                    border = BorderStroke(1.dp, mono.divider),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .height(176.dp),
+                        .height(172.dp),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Image(
                             painter = painterResource(id = R.drawable.img_library_hero),
                             contentDescription = "Your sleep audio library",
                             contentScale = ContentScale.Crop,
+                            alpha = 0.32f,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Box(
@@ -182,9 +185,9 @@ fun LibraryScreen(
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
-                                            Color(0xFF121A35).copy(alpha = 0.88f),
-                                            Color(0xFF1E2B54).copy(alpha = 0.58f),
-                                            Color(0xFF121A35).copy(alpha = 0.18f),
+                                            Color(0xFF0B0B0D).copy(alpha = 0.92f),
+                                            Color(0xFF151518).copy(alpha = 0.72f),
+                                            Color(0xFF0B0B0D).copy(alpha = 0.38f),
                                         ),
                                     ),
                                 ),
@@ -281,7 +284,7 @@ fun LibraryScreen(
                                             Text(
                                                 text = "$count",
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = Color(0xFFFDE68A),
+                                                color = Color.White,
                                             )
                                             Spacer(Modifier.width(4.dp))
                                             Text(
@@ -317,8 +320,8 @@ fun LibraryScreen(
                     ).forEach { (label, icon, action) ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = smile.cardSurface,
-                            border = BorderStroke(1.dp, smile.divider),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -333,14 +336,14 @@ fun LibraryScreen(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = mono.ink,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = mono.ink,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -478,18 +481,19 @@ fun LibraryScreen(
                         FilterChip(
                             selected = selected,
                             onClick = { selectedFilter = filter },
-                            label = { Text(filter.label) },
+                            label = { Text(filter.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                             shape = RoundedCornerShape(50),
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.White,
-                                containerColor = smile.cardSurface,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = mono.accentBg,
+                                selectedLabelColor = mono.accentFg,
+                                containerColor = mono.pill,
+                                labelColor = mono.muted,
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selected,
-                                borderColor = smile.divider,
+                                borderColor = Color.Transparent,
+                                selectedBorderColor = Color.Transparent,
                             ),
                         )
                     }
@@ -574,8 +578,8 @@ fun LibraryScreen(
 
         FloatingActionButton(
             onClick = onOpenAddSheet,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White,
+            containerColor = mono.accentBg,
+            contentColor = mono.accentFg,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -599,6 +603,7 @@ private fun TrackRowCard(
     modifier: Modifier = Modifier,
 ) {
     val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     val sourceLabel = when (track.parsedSource) {
         TrackSourceType.LOCAL_MEDIASTORE -> "Device"
         TrackSourceType.IMPORTED_SAF -> "Imported"
@@ -613,10 +618,10 @@ private fun TrackRowCard(
             .clip(RoundedCornerShape(18.dp))
             .clickable { onPlay() },
         shape = RoundedCornerShape(18.dp),
-        color = smile.cardSurface,
+        color = if (isCurrent) mono.pill else mono.card,
         border = BorderStroke(
-            width = if (isCurrent) 2.dp else 1.dp,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else smile.divider,
+            width = if (isCurrent) 1.5.dp else 1.dp,
+            color = if (isCurrent) mono.ink else mono.divider,
         ),
     ) {
         Row(
@@ -640,7 +645,7 @@ private fun TrackRowCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(13.dp))
-                            .background(Color.Black.copy(alpha = 0.38f)),
+                            .background(Color.Black.copy(alpha = 0.42f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -658,8 +663,8 @@ private fun TrackRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = mono.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -670,12 +675,12 @@ private fun TrackRowCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (track.parsedSource == TrackSourceType.YOUTUBE_LINK) smile.coralSoft else smile.blueSoft,
+                        color = mono.pill,
                     ) {
                         Text(
                             text = sourceLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (track.parsedSource == TrackSourceType.YOUTUBE_LINK) smile.coralIcon else MaterialTheme.colorScheme.primary,
+                            color = mono.ink,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
@@ -685,7 +690,7 @@ private fun TrackRowCard(
                             if (track.durationMs > 0L) append(" • ${FormatUtils.formatDurationMs(track.durationMs)}")
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -697,7 +702,7 @@ private fun TrackRowCard(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = "Open on YouTube",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = mono.ink,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -707,7 +712,7 @@ private fun TrackRowCard(
                 Icon(
                     imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Toggle favorite",
-                    tint = if (track.isFavorite) smile.coralIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (track.isFavorite) smile.coralIcon else mono.muted,
                     modifier = Modifier.size(20.dp),
                 )
             }

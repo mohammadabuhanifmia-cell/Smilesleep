@@ -145,6 +145,7 @@ import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.SmilesleepTopBar
 import com.example.ui.components.WeatherAtmosphereOverlay
 import com.example.ui.components.ambientIconFor
+import com.example.ui.components.rememberMonoPalette
 import com.example.util.SubscriptionPricingHelper
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
@@ -385,10 +386,11 @@ fun HomeScreen(
         }
     }
 
+    val mono = rememberMonoPalette()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(mono.bg),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
@@ -457,9 +459,9 @@ fun HomeScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
-                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -468,7 +470,7 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -480,15 +482,15 @@ fun HomeScreen(
                                 text = greetingTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp,
+                                    fontSize = 19.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = mono.ink,
                                 maxLines = 2,
                             )
                             Text(
                                 text = greetingSub,
                                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -716,7 +718,7 @@ fun HomeScreen(
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = FontWeight.ExtraBold,
                                                 ),
-                                                color = Color(0xFF0E4A8A),
+                                                color = Color(0xFF0F0F12),
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
@@ -756,21 +758,21 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.2.dp, primaryColor.copy(alpha = 0.25f)),
-                    shadowElevation = if (smile.isNight) 0.dp else 2.dp,
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenExploreHub() }
                         .testTag("home_explore_hub_shortcut"),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -790,12 +792,12 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = "Explore Hub",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = mono.ink,
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = smile.blueSoft,
+                                    color = mono.pill,
                                 ) {
                                     Text(
                                         text = "AI & Tools",
@@ -803,15 +805,15 @@ fun HomeScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
                                         ),
-                                        color = primaryColor,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        color = mono.ink,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
                                 }
                             }
                             Text(
                                 text = "Offline Assistant, WisdomHub & Smart Controls",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -819,7 +821,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = "Open Explore Hub",
-                            tint = primaryColor,
+                            tint = mono.muted,
                         )
                     }
                 }
@@ -829,9 +831,9 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -848,13 +850,13 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(smile.blueSoft),
+                                        .background(mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Explore,
                                         contentDescription = null,
-                                        tint = primaryColor,
+                                        tint = mono.ink,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -862,20 +864,20 @@ fun HomeScreen(
                                 Column {
                                     Text(
                                         text = "Explore • Latest Uploads",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = mono.ink,
                                     )
                                     Text(
                                         text = if (exploreTracks.isNotEmpty()) "${exploreTracks.size} relaxing tracks ready" else "Fresh cloud audio for sleep",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                     )
                                 }
                             }
                             Text(
                                 text = "See all",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = primaryColor,
+                                color = mono.ink,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onOpenExploreTab() }
@@ -886,7 +888,7 @@ fun HomeScreen(
                         if (!isSignedIn && exploreTracks.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = smile.blueSoft.copy(alpha = 0.7f),
+                                color = mono.pill,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
@@ -900,17 +902,17 @@ fun HomeScreen(
                                     Text(
                                         text = "Sign in with Google to stream latest Explore uploads",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = mono.ink,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor)
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = mono.ink)
                                 }
                             }
                         } else if (exploreTracks.isEmpty()) {
                             Text(
                                 text = "Open Explore to browse songs & community recommendations.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                             )
                         } else {
                             exploreTracks.take(3).forEachIndexed { idx, cloudTrack ->
@@ -933,14 +935,14 @@ fun HomeScreen(
                                         Text(
                                             text = cloudTrack.title,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = "${cloudTrack.artist} • ${cloudTrack.category}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -949,19 +951,19 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .size(36.dp)
                                             .clip(CircleShape)
-                                            .background(smile.blueSoft),
+                                            .background(mono.accentBg),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = "Play ${cloudTrack.title}",
-                                            tint = primaryColor,
+                                            tint = mono.accentFg,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
                                 }
                                 if (idx < exploreTracks.take(3).lastIndex) {
-                                    HorizontalDivider(color = smile.divider)
+                                    HorizontalDivider(color = mono.divider)
                                 }
                             }
                         }
@@ -981,14 +983,14 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
-                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenSkyLanterns() }
                         .testTag("home_sky_lanterns_card"),
                 ) {
@@ -999,16 +1001,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // Compact twilight preview hosting the user's real animated lantern GIF
                         Box(
                             modifier = Modifier
                                 .size(72.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0xFF0E172F), Color(0xFF1E2E5A)),
-                                    ),
-                                ),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF0F0F12)),
                             contentAlignment = Alignment.Center,
                         ) {
                             AnimatedBundledOrRemoteGif(
@@ -1026,7 +1023,7 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = smile.amberSoft,
+                                color = mono.pill,
                             ) {
                                 Text(
                                     text = "NIGHT RITUAL",
@@ -1035,7 +1032,7 @@ fun HomeScreen(
                                         fontSize = 10.sp,
                                         letterSpacing = 0.6.sp,
                                     ),
-                                    color = smile.amberIcon,
+                                    color = mono.ink,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
@@ -1043,14 +1040,14 @@ fun HomeScreen(
                             Text(
                                 text = "Sky Lanterns",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = mono.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "Release worries or save quiet gratitudes in your private night sky.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1058,8 +1055,7 @@ fun HomeScreen(
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.amberSoft,
-                            border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.28f)),
+                            color = mono.accentBg,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1069,14 +1065,14 @@ fun HomeScreen(
                                 Text(
                                     text = "Open",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = smile.amberIcon,
+                                    color = mono.accentFg,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = "Open Sky Lanterns",
-                                    tint = smile.amberIcon,
+                                    tint = mono.accentFg,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
@@ -1090,13 +1086,13 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 val regularCount = remember(alarms) { alarms.count { !it.isOneShotSleepWake } }
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onGoToAlarms() }
                         .testTag("home_alarms_card"),
                 ) {
@@ -1111,13 +1107,13 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(smile.coralSoft),
+                                        .background(mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Alarm,
                                         contentDescription = null,
-                                        tint = smile.coralIcon,
+                                        tint = mono.ink,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -1125,8 +1121,8 @@ fun HomeScreen(
                                 Column {
                                     Text(
                                         text = "Wake-Up Alarms",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = mono.ink,
                                     )
                                     Text(
                                         text = if (nextAlarm != null) {
@@ -1136,7 +1132,7 @@ fun HomeScreen(
                                             "No active wake-up alarm set"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1144,7 +1140,7 @@ fun HomeScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (isProActive) smile.blueSoft else smile.amberSoft,
+                                color = if (isProActive) mono.accentBg else mono.pill,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { onOpenSubscription() },
@@ -1152,7 +1148,7 @@ fun HomeScreen(
                                 Text(
                                     text = if (isProActive) "Pro" else "$regularCount/$FREE_MAX_ALARMS Free",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isProActive) primaryColor else smile.amberIcon,
+                                    color = if (isProActive) mono.accentFg else mono.ink,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1166,9 +1162,10 @@ fun HomeScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = smile.infoBg,
+                                color = mono.pill,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onGoToAlarms() },
                             ) {
@@ -1180,16 +1177,17 @@ fun HomeScreen(
                                     Text(
                                         text = "Manage Alarms",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = smile.infoText,
+                                        color = mono.ink,
                                     )
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = mono.ink, modifier = Modifier.size(18.dp))
                                 }
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = smile.successSoft,
+                                color = mono.pill,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onOpenPrayerAdhan() },
                             ) {
@@ -1199,17 +1197,17 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Mosque, contentDescription = null, tint = smile.successIcon, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Mosque, contentDescription = null, tint = mono.ink, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = "Prayer Adhan",
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = smile.successIcon,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
                                     }
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = smile.successIcon, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = mono.ink, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -1221,9 +1219,9 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.dp, smile.divider),
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -1240,13 +1238,13 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(smile.amberSoft),
+                                        .background(mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.AutoStories,
                                         contentDescription = null,
-                                        tint = smile.amberIcon,
+                                        tint = mono.ink,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -1254,20 +1252,20 @@ fun HomeScreen(
                                 Column {
                                     Text(
                                         text = "Nightly Reads",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = mono.ink,
                                     )
                                     Text(
                                         text = if (stories.isNotEmpty()) "${stories.size} calm bedtime guides" else "Calm articles & bedtime rituals",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                     )
                                 }
                             }
                             Text(
                                 text = "Read all",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = primaryColor,
+                                color = mono.ink,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onOpenNightlyReads() }
@@ -1278,7 +1276,7 @@ fun HomeScreen(
                         if (stories.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = smile.mutedPill.copy(alpha = 0.7f),
+                                color = mono.pill,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
@@ -1292,10 +1290,10 @@ fun HomeScreen(
                                     Text(
                                         text = "Explore soothing evening articles & sleep science",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = primaryColor)
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = mono.ink)
                                 }
                             }
                         } else {
@@ -1312,12 +1310,12 @@ fun HomeScreen(
                                         Text(
                                             text = "${story.category} • ${story.readMinutes} min read",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = primaryColor,
+                                            color = mono.muted,
                                         )
                                         Text(
                                             text = story.title,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1325,7 +1323,7 @@ fun HomeScreen(
                                             Text(
                                                 text = story.subtitle,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = mono.muted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1335,11 +1333,11 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = "Read ${story.title}",
-                                        tint = primaryColor,
+                                        tint = mono.muted,
                                     )
                                 }
                                 if (idx < stories.take(3).lastIndex) {
-                                    HorizontalDivider(color = smile.divider)
+                                    HorizontalDivider(color = mono.divider)
                                 }
                             }
                         }
@@ -1835,41 +1833,34 @@ private fun SleepGratitudeQuotesBannerCard(
     val context = LocalContext.current
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
+    val mono = rememberMonoPalette()
     val dayIndex = remember {
         ((System.currentTimeMillis() / 86_400_000L) % SLEEP_GRATITUDE_QUOTES.size).toInt().coerceAtLeast(0)
     }
     var quoteIndex by remember { mutableIntStateOf(dayIndex) }
     val current = SLEEP_GRATITUDE_QUOTES[quoteIndex % SLEEP_GRATITUDE_QUOTES.size]
 
-    val bgGradient = if (smile.isNight) {
-        listOf(
-            Color(0xFF1A2540),
-            Color(0xFF1F2B4A),
-            Color(0xFF162038),
-        )
+    val bgGradient = if (mono.isNight) {
+        listOf(Color(0xFF151518), Color(0xFF1B1B20), Color(0xFF121215))
     } else {
-        listOf(
-            Color(0xFFF0F6FF),
-            Color(0xFFF5F1FF),
-            Color(0xFFFFF8F0),
-        )
+        listOf(Color(0xFFF6F6F8), Color(0xFFF1F1F4), Color(0xFFFAFAFC))
     }
-    val borderColor = if (smile.isNight) smile.divider else primary.copy(alpha = 0.16f)
-    val quoteTextColor = MaterialTheme.colorScheme.onSurface
-    val authorTextColor = primary
-    val chipBg = if (smile.isNight) primary.copy(alpha = 0.22f) else primary.copy(alpha = 0.11f)
-    val chipText = primary
-    val controlBg = if (smile.isNight) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.85f)
-    val controlBorder = if (smile.isNight) smile.divider else primary.copy(alpha = 0.14f)
-    val moonColor = if (smile.isNight) Color(0xFFFDE68A).copy(alpha = 0.28f) else primary.copy(alpha = 0.14f)
-    val cloudColor = if (smile.isNight) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.72f)
-    val starColor = if (smile.isNight) Color(0xFFFDE68A).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.28f)
+    val borderColor = mono.divider
+    val quoteTextColor = mono.ink
+    val authorTextColor = mono.muted
+    val chipBg = if (mono.isNight) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    val chipText = mono.ink
+    val controlBg = mono.card
+    val controlBorder = mono.divider
+    val moonColor = mono.ink.copy(alpha = 0.10f)
+    val cloudColor = mono.ink.copy(alpha = 0.04f)
+    val starColor = mono.ink.copy(alpha = 0.18f)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = Color.Transparent,
         border = BorderStroke(1.dp, borderColor),
-        shadowElevation = if (smile.isNight) 2.dp else 1.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_quotes_card"),
@@ -2067,8 +2058,7 @@ private fun SleepGratitudeQuotesBannerCard(
                             }
                         },
                         shape = RoundedCornerShape(50),
-                        color = primary.copy(alpha = if (smile.isNight) 0.24f else 0.12f),
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.24f)),
+                        color = mono.accentBg,
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("quotes_share_button"),
@@ -2081,13 +2071,13 @@ private fun SleepGratitudeQuotesBannerCard(
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = "Share quote",
-                                tint = primary,
+                                tint = mono.accentFg,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = "Share",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = primary,
+                                color = mono.accentFg,
                             )
                         }
                     }

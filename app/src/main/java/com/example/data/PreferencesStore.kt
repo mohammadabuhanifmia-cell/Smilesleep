@@ -75,6 +75,7 @@ data class UserPreferences(
     val paymentMethodLabel: String = "",
     val proPaletteId: String = AppColorPalette.OCEAN_BLUE.id,
     val notifiedApprovedCreditOrderIds: Set<String> = emptySet(),
+    val notifiedProGiftIds: Set<String> = emptySet(),
     val arenaWallpaperId: String = ArenaWallpaperStyle.CALM_SKY.id,
     val customArenaWallpaperPath: String = "",
     val notifiedArenaMsgIds: Set<String> = emptySet(),
@@ -217,6 +218,7 @@ class PreferencesStore(private val context: Context) {
         val PAYMENT_METHOD_LABEL = stringPreferencesKey("sub_payment_method")
         val PRO_PALETTE_ID = stringPreferencesKey("pro_palette_id")
         val NOTIFIED_CREDIT_ORDER_IDS = stringPreferencesKey("notified_credit_order_ids")
+        val NOTIFIED_PRO_GIFT_IDS = stringPreferencesKey("notified_pro_gift_ids")
         val ARENA_WALLPAPER_ID = stringPreferencesKey("arena_wallpaper_id")
         val CUSTOM_ARENA_WALLPAPER_PATH = stringPreferencesKey("custom_arena_wallpaper_path")
         val NOTIFIED_ARENA_MSG_IDS = stringPreferencesKey("notified_arena_msg_ids")
@@ -386,6 +388,11 @@ class PreferencesStore(private val context: Context) {
             paymentMethodLabel = prefs[Keys.PAYMENT_METHOD_LABEL] ?: "",
             proPaletteId = prefs[Keys.PRO_PALETTE_ID] ?: AppColorPalette.OCEAN_BLUE.id,
             notifiedApprovedCreditOrderIds = prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: emptySet(),
+            notifiedProGiftIds = prefs[Keys.NOTIFIED_PRO_GIFT_IDS]
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
@@ -892,6 +899,18 @@ class PreferencesStore(private val context: Context) {
                 ?: mutableSetOf()
             current.add(id)
             prefs[Keys.NOTIFIED_CREDIT_ORDER_IDS] = current.toList().takeLast(100).joinToString(",")
+        }
+    }
+
+    suspend fun markProGiftNotified(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_PRO_GIFT_IDS]
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.NOTIFIED_PRO_GIFT_IDS] = current.toList().takeLast(120).joinToString(",")
         }
     }
 

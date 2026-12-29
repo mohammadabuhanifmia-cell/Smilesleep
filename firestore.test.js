@@ -1449,4 +1449,120 @@ test("arena_profiles sleep history sync and arena_chats delivery/read state", as
   );
 });
 
+test("pro_gifts: sender creates, outsider denied, recipient opens and redeems", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const eve = testEnv
+    .authenticatedContext("eve-1", { email: "eve@example.com", email_verified: true })
+    .firestore();
 
+  const past = new Date(Date.now() - 3000);
+  const giftId = "gift_alice_to_bob_1";
+  const validGift = {
+    senderUid: "alice-1",
+    senderName: "Alice",
+    senderHandle: "alice",
+    recipientUid: "bob-1",
+    recipientName: "Bob",
+    recipientHandle: "bob",
+    planType: "monthly",
+    giftName: "Pro Subscription",
+    giftImageUrl: "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq6LZvG9M0ctDLClpg57WVnIzUFZSmRX9Oajwf",
+    message: "Sleep peacefully tonight!",
+    status: "sent",
+    openedAtMs: 0,
+    redeemedAtMs: 0,
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  // Unauth cannot read or create
+  await assertFails(unauth.collection("pro_gifts").doc(giftId).get());
+  await assertFails(unauth.collection("pro_gifts").doc(giftId).set(validGift));
+
+  // Self-gift denied
+  await assertFails(
+    alice.collection("pro_gifts").doc("self_gift_1").set({
+      ...validGift,
+      recipientUid: "alice-1",
+    })
+  );
+
+  // Invalid plan denied
+  await assertFails(
+    alice.collection("pro_gifts").doc("bad_plan_1").set({
+      ...validGift,
+      planType: "yearly_free",
+    })
+  );
+
+  // Valid gift created by sender
+  await assertSucceeds(alice.collection("pro_gifts").doc(giftId).set(validGift));
+
+  // Outsider denied read/list/update
+  await assertFails(eve.collection("pro_gifts").doc(giftId).get());
+  await assertFails(
+    eve.collection("pro_gifts").where("recipientUid", "==", "bob-1").get()
+  );
+  await assertFails(
+    eve.collection("pro_gifts").doc(giftId).update({
+      status: "redeemed",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Recipient can query their own gifts and sender can query sent gifts
+  await assertSucceeds(
+    bob.collection("pro_gifts").where("recipientUid", "==", "bob-1").get()
+  );
+  await assertSucceeds(
+    alice.collection("pro_gifts").where("senderUid", "==", "alice-1").get()
+  );
+
+  // Sender cannot redeem own sent gift
+  await assertFails(
+    alice.collection("pro_gifts").doc(giftId).update({
+      status: "redeemed",
+      redeemedAtMs: Date.now() - 500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Recipient cannot mutate immutable planType
+  await assertFails(
+    bob.collection("pro_gifts").doc(giftId).update({
+      planType: "lifetime",
+      status: "opened",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Recipient opens then redeems gift
+  await assertSucceeds(
+    bob.collection("pro_gifts").doc(giftId).update({
+      status: "opened",
+      openedAtMs: Date.now() - 1000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bob.collection("pro_gifts").doc(giftId).update({
+      status: "redeemed",
+      redeemedAtMs: Date.now() - 500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cannot re-open an already redeemed gift
+  await assertFails(
+    bob.collection("pro_gifts").doc(giftId).update({
+      status: "opened",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});

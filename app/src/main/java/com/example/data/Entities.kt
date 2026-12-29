@@ -105,7 +105,37 @@ enum class NotificationTarget(val label: String) {
     SLEEP_ANALYTICS("Sleep Analytics"),
     SMART_CONTROLS("Smart Controls"),
     SLEEP_MODE("Sleep Mode"),
+    PRO_GIFT("Open Gift"),
     HOME("Go Home"),
+}
+
+const val PRO_GIFT_CARD_IMAGE_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq6LZvG9M0ctDLClpg57WVnIzUFZSmRX9Oajwf"
+const val PRO_GIFT_SENT_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqLzxOvpogT7Me34H1vPOVAjoqmRfywcDtCdNI"
+const val PRO_GIFT_RECEIVE_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4n04MJeEucslIMYBngkedJvZUCrDw8t3hjWf"
+
+data class ProGift(
+    val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderHandle: String = "",
+    val senderAvatarBase64: String? = null,
+    val recipientUid: String = "",
+    val recipientName: String = "",
+    val recipientHandle: String = "",
+    val planType: String = "monthly", // "monthly" or "lifetime"
+    val giftName: String = "Pro Subscription",
+    val giftImageUrl: String = PRO_GIFT_CARD_IMAGE_URL,
+    val message: String = "",
+    val status: String = "sent", // "sent", "opened", "redeemed"
+    val openedAtMs: Long = 0L,
+    val redeemedAtMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val isRedeemed: Boolean get() = status == "redeemed"
+    val isOpened: Boolean get() = status == "opened" || status == "redeemed"
+    val planLabel: String
+        get() = if (planType == "lifetime") "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
 }
 
 @Entity(tableName = "notifications")

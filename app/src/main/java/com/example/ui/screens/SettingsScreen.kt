@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.UserPreferences
+import com.example.ui.components.rememberMonoPalette
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
@@ -247,9 +248,10 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(rememberMonoPalette().bg),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val mono = rememberMonoPalette()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -268,13 +270,13 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Settings",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
                         )
                         Text(
                             text = "Appearance, sleep timer defaults & permissions",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mono.muted,
                         )
                     }
                     if (onOpenNavDrawer != null) {
@@ -2398,19 +2400,19 @@ private fun SettingsAccordionHeader(
     onToggle: () -> Unit,
     testTag: String,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     val rotation by animateFloatAsState(targetValue = if (expanded) 180f else 0f, label = "accordion_arrow")
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (expanded) smile.blueSoft.copy(alpha = 0.72f) else smile.cardSurface,
+        shape = RoundedCornerShape(18.dp),
+        color = if (expanded) mono.pill else mono.card,
         border = BorderStroke(
             width = if (expanded) 1.4.dp else 1.dp,
-            color = if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f) else smile.divider,
+            color = if (expanded) mono.ink else mono.divider,
         ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onToggle)
             .testTag(testTag),
     ) {
@@ -2425,13 +2427,13 @@ private fun SettingsAccordionHeader(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(iconBg),
+                    .background(if (expanded) mono.accentBg else mono.pill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = iconTint,
+                    tint = if (expanded) mono.accentFg else mono.ink,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -2439,14 +2441,14 @@ private fun SettingsAccordionHeader(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = mono.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -2454,7 +2456,7 @@ private fun SettingsAccordionHeader(
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (expanded) mono.ink else mono.muted,
                 modifier = Modifier
                     .size(24.dp)
                     .rotate(rotation),
@@ -2468,18 +2470,18 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = mono.muted,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = smile.cardSurface,
-            border = BorderStroke(1.dp, smile.divider),
+            shape = RoundedCornerShape(18.dp),
+            color = mono.card,
+            border = BorderStroke(1.dp, mono.divider),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -2497,17 +2499,17 @@ private fun ThemeOptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Surface(
         modifier = modifier
             .height(64.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) smile.blueSoft else smile.mutedPill,
+        color = if (selected) mono.accentBg else mono.pill,
         border = BorderStroke(
-            width = if (selected) 2.dp else 0.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            width = if (selected) 0.dp else 1.dp,
+            color = if (selected) Color.Transparent else mono.divider,
         ),
     ) {
         Column(
@@ -2518,7 +2520,7 @@ private fun ThemeOptionChip(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) mono.accentFg else mono.muted,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.height(4.dp))
@@ -2527,7 +2529,7 @@ private fun ThemeOptionChip(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) mono.accentFg else mono.muted,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -2597,7 +2599,7 @@ private fun WidgetPinRow(
     onAction: () -> Unit,
     testTag: String,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -2606,13 +2608,13 @@ private fun WidgetPinRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(iconBg),
+                .background(mono.pill),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = mono.ink,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -2621,18 +2623,18 @@ private fun WidgetPinRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = mono.ink,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = mono.muted,
             )
         }
         Spacer(Modifier.width(8.dp))
         Surface(
             shape = RoundedCornerShape(50),
-            color = if (isPro) smile.blueSoft else smile.amberSoft,
+            color = if (isPro) mono.accentBg else mono.pill,
             modifier = Modifier
                 .height(48.dp)
                 .clip(RoundedCornerShape(50))
@@ -2648,14 +2650,14 @@ private fun WidgetPinRow(
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = smile.amberIcon,
+                        tint = mono.ink,
                         modifier = Modifier.size(14.dp),
                     )
                 }
                 Text(
                     text = if (isPro) "Add Widget" else "Pro",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isPro) MaterialTheme.colorScheme.primary else smile.amberIcon,
+                    color = if (isPro) mono.accentFg else mono.ink,
                     maxLines = 1,
                     softWrap = false,
                 )

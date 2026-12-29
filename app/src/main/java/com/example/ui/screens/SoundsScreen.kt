@@ -76,6 +76,7 @@ import com.example.audio.PlaybackSnapshot
 import com.example.data.AmbientTemplates
 import com.example.data.MixPresetEntity
 import com.example.ui.components.ambientIconFor
+import com.example.ui.components.rememberMonoPalette
 import com.example.ui.theme.SmileTheme
 import kotlin.math.abs
 import kotlin.math.sin
@@ -93,7 +94,8 @@ fun SoundsScreen(
     onClearAllAmbient: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val mono = rememberMonoPalette()
+    val primary = mono.ink
     var showSaveDialog by remember { mutableStateOf(false) }
     var presetName by remember { mutableStateOf("") }
     val activeCount = playback.activeAmbientLevels.count { it.value > 0.01f }
@@ -112,7 +114,7 @@ fun SoundsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(mono.bg),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyVerticalGrid(
@@ -127,10 +129,10 @@ fun SoundsScreen(
             // Calm Figma-style Atmospheric Header Banner
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color(0xFF0C1829),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                    shadowElevation = 3.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF0B0B0D),
+                    border = BorderStroke(1.dp, mono.divider),
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -138,6 +140,7 @@ fun SoundsScreen(
                             painter = painterResource(id = R.drawable.img_sounds_hero),
                             contentDescription = "Sleep soundscapes",
                             contentScale = ContentScale.Crop,
+                            alpha = 0.34f,
                             modifier = Modifier
                                 .matchParentSize(),
                         )
@@ -147,8 +150,8 @@ fun SoundsScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color(0xFF07101E).copy(alpha = 0.72f),
-                                            Color(0xFF091426).copy(alpha = 0.88f),
+                                            Color(0xFF0B0B0D).copy(alpha = 0.76f),
+                                            Color(0xFF0B0B0D).copy(alpha = 0.92f),
                                         ),
                                     ),
                                 ),
@@ -166,7 +169,7 @@ fun SoundsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = if (activeCount > 0) Color(0xFF14B8A6).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f),
+                                    color = if (activeCount > 0) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.12f),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
                                 ) {
                                     Row(
@@ -182,7 +185,7 @@ fun SoundsScreen(
                                                         .width(2.5.dp)
                                                         .height(h)
                                                         .clip(RoundedCornerShape(50))
-                                                        .background(Color(0xFF5EEAD4)),
+                                                        .background(Color.White),
                                                 )
                                             }
                                         } else {
@@ -317,9 +320,9 @@ fun SoundsScreen(
             if (playback.activeTrack != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = smile.cardSurface,
-                        border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+                        shape = RoundedCornerShape(20.dp),
+                        color = mono.card,
+                        border = BorderStroke(1.dp, mono.divider),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -335,13 +338,13 @@ fun SoundsScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(smile.blueSoft),
+                                        .background(mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MusicNote,
                                         contentDescription = null,
-                                        tint = primary,
+                                        tint = mono.ink,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -349,24 +352,24 @@ fun SoundsScreen(
                                     Text(
                                         text = "Music Volume",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                     )
                                     Text(
                                         text = playback.activeTrack.title,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = mono.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = smile.blueSoft,
+                                    color = mono.pill,
                                 ) {
                                     Text(
                                         text = "${(playback.musicVolume * 100).toInt()}%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = primary,
+                                        color = mono.ink,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     )
                                 }
@@ -375,9 +378,9 @@ fun SoundsScreen(
                                 value = playback.musicVolume,
                                 onValueChange = onSetMusicVolume,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = primary,
-                                    activeTrackColor = primary,
-                                    inactiveTrackColor = smile.blueSoft,
+                                    thumbColor = mono.ink,
+                                    activeTrackColor = mono.ink,
+                                    inactiveTrackColor = mono.pill,
                                 ),
                             )
                         }
@@ -413,14 +416,14 @@ fun SoundsScreen(
                             }
                             val isOn = (playback.activeAmbientLevels[id] ?: 0f) > 0.01f
                             val bgColor by animateColorAsState(
-                                targetValue = if (isOn) accent else smile.cardSurface,
+                                targetValue = if (isOn) mono.accentBg else mono.pill,
                                 animationSpec = tween(220),
                                 label = "mood_bg",
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = bgColor,
-                                border = BorderStroke(1.dp, if (isOn) accent else smile.divider),
+                                border = BorderStroke(1.dp, if (isOn) mono.accentBg else mono.divider),
                                 modifier = Modifier
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(50))
@@ -434,13 +437,13 @@ fun SoundsScreen(
                                     Icon(
                                         imageVector = ambientIconFor(id),
                                         contentDescription = null,
-                                        tint = if (isOn) Color.White else accent,
+                                        tint = if (isOn) mono.accentFg else mono.ink,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (isOn) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        color = if (isOn) mono.accentFg else mono.ink,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -480,13 +483,13 @@ fun SoundsScreen(
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .clip(CircleShape)
-                                                .background(smile.blueSoft),
+                                                .background(mono.pill),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.PlayArrow,
                                                 contentDescription = null,
-                                                tint = primary,
+                                                tint = mono.ink,
                                                 modifier = Modifier.size(20.dp),
                                             )
                                         }
@@ -549,12 +552,12 @@ fun SoundsScreen(
                     }
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (activeCount > 0) smile.blueSoft else smile.mutedPill,
+                        color = if (activeCount > 0) mono.accentBg else mono.pill,
                     ) {
                         Text(
                             text = if (activeCount > 0) "$activeCount active" else "Tap to blend",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (activeCount > 0) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (activeCount > 0) mono.accentFg else mono.muted,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             maxLines = 1,
                             softWrap = false,
@@ -576,32 +579,20 @@ fun SoundsScreen(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = smile.cardSurface,
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (isActive) mono.pill else mono.card,
                     border = BorderStroke(
-                        width = if (isActive) 1.75.dp else 1.dp,
-                        color = borderColor,
+                        width = if (isActive) 1.5.dp else 1.dp,
+                        color = if (isActive) mono.ink else mono.divider,
                     ),
-                    shadowElevation = if (isActive) 2.dp else 0.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable { onToggleSound(tpl.id, tpl.defaultLevel) }
                         .testTag("ambient_card_${tpl.id}"),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (isActive) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(softBg.copy(alpha = 0.55f), smile.cardSurface),
-                                    )
-                                } else {
-                                    Brush.verticalGradient(listOf(smile.cardSurface, smile.cardSurface))
-                                },
-                            ),
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -615,20 +606,20 @@ fun SoundsScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(if (isActive) accent else softBg),
+                                        .background(if (isActive) mono.accentBg else mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = ambientIconFor(tpl.id),
                                         contentDescription = tpl.title,
-                                        tint = if (isActive) Color.White else accent,
+                                        tint = if (isActive) mono.accentFg else mono.ink,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 if (isActive) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = accent.copy(alpha = 0.14f),
+                                        color = mono.accentBg,
                                     ) {
                                         Text(
                                             text = "${(level * 100).toInt()}%",
@@ -636,7 +627,7 @@ fun SoundsScreen(
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontFeatureSettings = "tnum",
                                             ),
-                                            color = accent,
+                                            color = mono.accentFg,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
@@ -647,14 +638,14 @@ fun SoundsScreen(
                                 Text(
                                     text = tpl.title,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = mono.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = tpl.subtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mono.muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -667,9 +658,9 @@ fun SoundsScreen(
                                     .fillMaxWidth()
                                     .height(28.dp),
                                 colors = SliderDefaults.colors(
-                                    thumbColor = if (isActive) accent else MaterialTheme.colorScheme.outline,
-                                    activeTrackColor = accent,
-                                    inactiveTrackColor = softBg.copy(alpha = 0.9f),
+                                    thumbColor = if (isActive) mono.ink else mono.muted,
+                                    activeTrackColor = mono.ink,
+                                    inactiveTrackColor = mono.divider,
                                 ),
                             )
                         }

@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -75,11 +78,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.ads.RewardedAdManager
 import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
+import com.example.data.PRO_GIFT_CARD_IMAGE_URL
 import com.example.data.PRO_MONTHLY_AI_CREDITS
+import com.example.data.ProGift
 import com.example.data.UserEntitlement
 import com.example.ui.theme.SmileTheme
 import com.example.util.CountryPricing
@@ -93,11 +101,15 @@ fun SubscriptionSheet(
     isSignedIn: Boolean,
     isSigningIn: Boolean = false,
     myCreditOrders: List<CreditTopUpOrder> = emptyList(),
+    receivedGifts: List<ProGift> = emptyList(),
+    initialFocusCards: Boolean = false,
     promptReason: String?,
     onSelectCountry: (String) -> Unit,
     onBeforeShowAd: () -> Unit = {},
     onWatchRewardedAdSuccess: () -> Unit,
     onSubmitCreditTopUp: (paymentMethod: String, amountLabel: String, countryCode: String, transactionRef: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onRedeemGiftCard: (gift: ProGift, onDone: (Boolean, String) -> Unit) -> Unit = { _, done -> done(false, "Unavailable") },
+    onOpenSendGiftFlow: () -> Unit = {},
     onDowngradeToFree: () -> Unit,
     onOpenIssueReport: () -> Unit,
     onSignInClick: () -> Unit,
@@ -107,11 +119,14 @@ fun SubscriptionSheet(
     val context = LocalContext.current
     val activity = context as? Activity
     val smile = SmileTheme.colors
-    val primaryBlue = Color(0xFF1877F2)
+    val mono = rememberMonoPalette()
+    val primaryInk = mono.accentBg
+    val onPrimaryInk = mono.accentFg
     val coralRibbon = Color(0xFFE85D75)
-    val surfaceBg = if (smile.isNight) smile.cardSurface else Color(0xFFF6F9FE)
-    val highlightBoxBg = if (smile.isNight) Color(0xFF1B2738) else Color(0xFFEEF3FA)
+    val surfaceBg = mono.bg
+    val highlightBoxBg = mono.pill
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
 
     val detectedCountry = remember(entitlement.countryCode) {
         entitlement.countryCode.takeIf { it.isNotBlank() }
@@ -127,6 +142,10 @@ fun SubscriptionSheet(
     var selectedPaymentMethod by remember(pricing.countryCode) {
         mutableStateOf(pricing.checkoutMethods.firstOrNull() ?: "Credit / Debit Card")
     }
+    val redeemableGifts = remember(receivedGifts) { receivedGifts.filter { !it.isRedeemed } }
+    var selectedGiftId by remember(redeemableGifts) { mutableStateOf(redeemableGifts.firstOrNull()?.id) }
+    var isRedeemingGift by remember { mutableStateOf(false) }
+    var cardsExpanded by remember(initialFocusCards) { mutableStateOf(initialFocusCards || redeemableGifts.isNotEmpty()) }
     var isLoadingAd by remember { mutableStateOf(false) }
     var adStatusMessage by remember { mutableStateOf<String?>(null) }
     var showDowngradeWarning by remember { mutableStateOf(false) }
@@ -144,7 +163,7 @@ fun SubscriptionSheet(
     // Loading skeleton shimmer on open or country change
     LaunchedEffect(countryCode) {
         isPriceLoading = true
-        delay(500L)
+        delay(450L)
         isPriceLoading = false
     }
 
@@ -158,7 +177,7 @@ fun SubscriptionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -284,8 +303,8 @@ fun SubscriptionSheet(
             if (!isSignedIn) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = smile.blueSoft,
-                    border = BorderStroke(1.2.dp, primaryBlue.copy(alpha = 0.35f)),
+                    color = mono.pill,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -295,18 +314,21 @@ fun SubscriptionSheet(
                         Text(
                             text = "Sign in to link your Pro plan",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = mono.ink,
                         )
                         Text(
-                            text = "Your Smilesleep Pro subscription, AI credits, and profile collectibles stay securely tied to your Google account. Local sleep sounds still work in Guest mode.",
+                            text = "Your Smilesleep Pro subscription, AI credits, and gift cards stay securely tied to your Google account. Local sleep sounds still work in Guest mode.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mono.muted,
                         )
                         Button(
                             onClick = onSignInClick,
                             enabled = !isSigningIn,
                             shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = primaryInk,
+                                contentColor = onPrimaryInk,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -316,12 +338,12 @@ fun SubscriptionSheet(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White,
+                                    color = onPrimaryInk,
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("Signing in…", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text("Signing in…", color = onPrimaryInk, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             } else {
-                                Text("Sign In with Google", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text("Sign In with Google", color = onPrimaryInk, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -366,7 +388,12 @@ fun SubscriptionSheet(
                     entitlement = entitlement,
                     pricing = pricing,
                     myCreditOrders = myCreditOrders,
-                    primaryBlue = primaryBlue,
+                    redeemableGifts = redeemableGifts,
+                    onRedeemGiftCard = onRedeemGiftCard,
+                    onOpenSendGiftFlow = {
+                        onDismiss()
+                        onOpenSendGiftFlow()
+                    },
                     onOpenBuyCredits = { buyCreditsStep = true },
                     onOpenIssueReport = {
                         onDismiss()
@@ -375,7 +402,7 @@ fun SubscriptionSheet(
                     onRequestDowngrade = { showDowngradeWarning = true },
                 )
             } else {
-                // Free User View: Regional Pricing Showcase + Closed Direct Paid Checkout + Active Watch 5 Ads
+                // Free User View: Regional Pricing Showcase + Cards Gift Redemption + Watch 5 Ads
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -384,25 +411,21 @@ fun SubscriptionSheet(
                         icon = Icons.Rounded.AutoAwesome,
                         label = "$PRO_MONTHLY_AI_CREDITS AI/mo",
                         selected = true,
-                        primaryBlue = primaryBlue,
                     )
                     ProFeatureBadge(
                         icon = Icons.Rounded.Alarm,
                         label = "More Alarms",
                         selected = false,
-                        primaryBlue = primaryBlue,
                     )
                     ProFeatureBadge(
                         icon = Icons.Rounded.Palette,
                         label = "Themes",
                         selected = false,
-                        primaryBlue = primaryBlue,
                     )
                     ProFeatureBadge(
                         icon = Icons.Rounded.Widgets,
                         label = "Widgets",
                         selected = false,
-                        primaryBlue = primaryBlue,
                     )
                 }
 
@@ -421,7 +444,7 @@ fun SubscriptionSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (selectedPlanIdx == 0) primaryBlue else smile.cardSurface,
+                                color = if (selectedPlanIdx == 0) primaryInk else mono.card,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { selectedPlanIdx = 0 },
@@ -429,7 +452,7 @@ fun SubscriptionSheet(
                                 Text(
                                     text = "${pricing.monthlyShort} / mo",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (selectedPlanIdx == 0) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    color = if (selectedPlanIdx == 0) onPrimaryInk else mono.ink,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -437,7 +460,7 @@ fun SubscriptionSheet(
                             }
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (selectedPlanIdx == 1) primaryBlue else smile.cardSurface,
+                                color = if (selectedPlanIdx == 1) primaryInk else mono.card,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { selectedPlanIdx = 1 },
@@ -449,7 +472,7 @@ fun SubscriptionSheet(
                                     Text(
                                         text = "${pricing.lifetimeShort} Once",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (selectedPlanIdx == 1) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        color = if (selectedPlanIdx == 1) onPrimaryInk else mono.ink,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -457,7 +480,7 @@ fun SubscriptionSheet(
                                     Text(
                                         text = "★",
                                         fontSize = 11.sp,
-                                        color = if (selectedPlanIdx == 1) Color.White else coralRibbon,
+                                        color = if (selectedPlanIdx == 1) onPrimaryInk else coralRibbon,
                                     )
                                 }
                             }
@@ -476,14 +499,14 @@ fun SubscriptionSheet(
                                     fontSize = 32.sp,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = primaryBlue,
+                                color = mono.ink,
                                 maxLines = 1,
                                 softWrap = false,
                             )
                             Text(
                                 text = "${pricing.countryName} pricing",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                             )
                         }
                     }
@@ -495,7 +518,6 @@ fun SubscriptionSheet(
                     priceText = pricing.monthlyShort,
                     ribbonText = pricing.monthlyPromoTag,
                     selected = selectedPlanIdx == 0,
-                    primaryBlue = primaryBlue,
                     ribbonColor = coralRibbon,
                     onClick = { selectedPlanIdx = 0 },
                     modifier = Modifier.testTag("sub_plan_monthly"),
@@ -507,36 +529,85 @@ fun SubscriptionSheet(
                     priceText = pricing.lifetimeShort,
                     ribbonText = pricing.lifetimePromoTag,
                     selected = selectedPlanIdx == 1,
-                    primaryBlue = primaryBlue,
                     ribbonColor = coralRibbon,
                     onClick = { selectedPlanIdx = 1 },
                     modifier = Modifier.testTag("sub_plan_lifetime"),
                 )
 
-                // Paid checkout is closed so users cannot activate Pro without paying; Ad-watch below stays active!
+                // Gift Cards Payment Method ("Cards")
+                GiftCardsPaymentSection(
+                    redeemableGifts = redeemableGifts,
+                    expanded = cardsExpanded,
+                    onToggleExpanded = { cardsExpanded = !cardsExpanded },
+                    selectedGiftId = selectedGiftId,
+                    onSelectGift = { selectedGiftId = it },
+                    isRedeeming = isRedeemingGift,
+                    isSignedIn = isSignedIn,
+                    onRedeemClick = { gift ->
+                        isRedeemingGift = true
+                        onRedeemGiftCard(gift) { ok, msg ->
+                            isRedeemingGift = false
+                            if (!ok) {
+                                onStatusMessage(msg)
+                            }
+                        }
+                    },
+                )
+
+                // Send Pro to a Friend Entry Point
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenSendGiftFlow()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, mono.divider),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sub_send_pro_gift_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CardGiftcard,
+                        contentDescription = null,
+                        tint = mono.ink,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Send Pro to a Friend",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = mono.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                // Paid checkout is closed so users cannot activate Pro without paying; Cards & Ad-watch stay active!
                 Button(
                     onClick = {
-                        onStatusMessage("Direct paid checkout is currently closed. Watch 5 short ads below to unlock 1 Month Pro free!")
+                        onStatusMessage("Direct paid checkout is currently closed. Redeem a Gift Card above or watch 5 short ads below!")
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = smile.mutedPill,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = mono.pill,
+                        contentColor = mono.muted,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(48.dp)
                         .testTag("sub_paid_closed_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Direct Checkout Closed • Use Watch Ads",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        text = "Direct Checkout Closed • Use Cards or Ads",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -552,7 +623,7 @@ fun SubscriptionSheet(
                     Text(
                         text = "Supported Payment Logos (${pricing.countryName})",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -565,13 +636,13 @@ fun SubscriptionSheet(
                     }
                 }
 
-                HorizontalDivider(color = smile.divider)
+                HorizontalDivider(color = mono.divider)
 
                 // Active Working Method: Watch 5 Rewarded Ads -> Unlock 1 Month Pro (30 Days)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = smile.cardSurface,
-                    border = BorderStroke(1.5.dp, primaryBlue.copy(alpha = 0.4f)),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -583,14 +654,14 @@ fun SubscriptionSheet(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(smile.amberSoft),
+                                    .background(mono.pill),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.OndemandVideo,
                                     contentDescription = null,
-                                    tint = smile.amberIcon,
-                                    modifier = Modifier.size(21.dp),
+                                    tint = mono.ink,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
@@ -598,11 +669,12 @@ fun SubscriptionSheet(
                                 Text(
                                     text = "Subscribe Free via 5 Ads (1 Month Pro)",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.ink,
                                 )
                                 Text(
                                     text = "Valid for 30 days • Includes Pro themes, Home widgets, 100 AI credits & multi-alarms",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mono.muted,
                                 )
                             }
                         }
@@ -614,8 +686,8 @@ fun SubscriptionSheet(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(50)),
-                            color = primaryBlue,
-                            trackColor = smile.mutedPill,
+                            color = primaryInk,
+                            trackColor = mono.pill,
                         )
 
                         val cooldownLeft = rewardedAdState.cooldownSecondsRemaining
@@ -631,7 +703,7 @@ fun SubscriptionSheet(
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = if (noteIsError) smile.coralIcon else primaryBlue,
+                                color = if (noteIsError) smile.coralIcon else mono.ink,
                             )
                         }
 
@@ -645,7 +717,7 @@ fun SubscriptionSheet(
                             Text(
                                 text = "${entitlement.adsWatched} / $ADS_REQUIRED_FOR_PRO_MONTH ads watched",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = primaryBlue,
+                                color = mono.ink,
                             )
                             Button(
                                 onClick = {
@@ -674,9 +746,10 @@ fun SubscriptionSheet(
                                 enabled = !buttonBusy && cooldownLeft <= 0 && isSignedIn,
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = primaryBlue,
-                                    disabledContainerColor = smile.mutedPill,
-                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    containerColor = primaryInk,
+                                    contentColor = onPrimaryInk,
+                                    disabledContainerColor = mono.pill,
+                                    disabledContentColor = mono.muted,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                 modifier = Modifier
@@ -690,13 +763,13 @@ fun SubscriptionSheet(
                                                 1f - (cooldownLeft.toFloat() / RewardedAdManager.POST_AD_COOLDOWN_SECONDS.toFloat())
                                             },
                                             strokeWidth = 2.dp,
-                                            color = primaryBlue,
+                                            color = mono.ink,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(Modifier.width(7.dp))
                                         Text(
                                             text = "Wait ${cooldownLeft}s",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             softWrap = false,
@@ -705,16 +778,16 @@ fun SubscriptionSheet(
                                     buttonBusy -> {
                                         CircularProgressIndicator(
                                             strokeWidth = 2.dp,
-                                            color = Color.White,
+                                            color = onPrimaryInk,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Loading...", color = Color.White, maxLines = 1, softWrap = false)
+                                        Text("Loading...", color = onPrimaryInk, maxLines = 1, softWrap = false)
                                     }
                                     else -> {
                                         Text(
                                             text = "Watch Ad (${entitlement.adsWatched}/$ADS_REQUIRED_FOR_PRO_MONTH)",
-                                            color = Color.White,
+                                            color = onPrimaryInk,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             softWrap = false,
@@ -784,18 +857,24 @@ private fun SubscribedActiveView(
     entitlement: UserEntitlement,
     pricing: CountryPricing,
     myCreditOrders: List<CreditTopUpOrder>,
-    primaryBlue: Color,
+    redeemableGifts: List<ProGift>,
+    onRedeemGiftCard: (gift: ProGift, onDone: (Boolean, String) -> Unit) -> Unit,
+    onOpenSendGiftFlow: () -> Unit,
     onOpenBuyCredits: () -> Unit,
     onOpenIssueReport: () -> Unit,
     onRequestDowngrade: () -> Unit,
 ) {
     val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
+    var giftsExpanded by remember { mutableStateOf(redeemableGifts.isNotEmpty()) }
+    var selectedGiftId by remember(redeemableGifts) { mutableStateOf(redeemableGifts.firstOrNull()?.id) }
+    var redeeming by remember { mutableStateOf(false) }
 
     // Active Subscription Badge Card
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = smile.blueSoft,
-        border = BorderStroke(1.5.dp, primaryBlue.copy(alpha = 0.4f)),
+        color = mono.pill,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -807,13 +886,13 @@ private fun SubscribedActiveView(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(primaryBlue),
+                        .background(mono.accentBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WorkspacePremium,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = mono.accentFg,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -822,17 +901,17 @@ private fun SubscribedActiveView(
                     Text(
                         text = "You're Subscribed to Pro",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                     )
                     Text(
                         text = entitlement.planDisplayLabel(),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = primaryBlue,
+                        color = mono.muted,
                     )
                 }
             }
 
-            HorizontalDivider(color = primaryBlue.copy(alpha = 0.15f))
+            HorizontalDivider(color = mono.divider)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -843,22 +922,23 @@ private fun SubscribedActiveView(
                     Text(
                         text = "AI Credits Balance",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                     )
                     Text(
                         text = "${entitlement.aiCredits} Credits",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = primaryBlue,
+                        color = mono.ink,
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = smile.cardSurface,
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                 ) {
                     Text(
                         text = "Themes • Widgets • Multi-Alarm",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -866,11 +946,49 @@ private fun SubscribedActiveView(
         }
     }
 
+    // Gift Cards section for Pro users too (extend plan or open received gift cards)
+    if (redeemableGifts.isNotEmpty()) {
+        GiftCardsPaymentSection(
+            redeemableGifts = redeemableGifts,
+            expanded = giftsExpanded,
+            onToggleExpanded = { giftsExpanded = !giftsExpanded },
+            selectedGiftId = selectedGiftId,
+            onSelectGift = { selectedGiftId = it },
+            isRedeeming = redeeming,
+            isSignedIn = true,
+            onRedeemClick = { gift ->
+                redeeming = true
+                onRedeemGiftCard(gift) { _, _ -> redeeming = false }
+            },
+        )
+    }
+
+    // Send Pro to a Friend button
+    OutlinedButton(
+        onClick = onOpenSendGiftFlow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, mono.divider),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("sub_send_pro_gift_button"),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CardGiftcard,
+            contentDescription = null,
+            tint = mono.ink,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("Send Pro to a Friend", fontWeight = FontWeight.Bold, color = mono.ink)
+    }
+
     // Buy Extra AI Credits (+100 Credits for ৳50 / local currency)
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -882,13 +1000,13 @@ private fun SubscribedActiveView(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(smile.amberSoft),
+                        .background(mono.pill),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = smile.amberIcon,
+                        tint = mono.ink,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -897,21 +1015,22 @@ private fun SubscribedActiveView(
                     Text(
                         text = "Need More AI Credits?",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = mono.ink,
                     )
                     Text(
                         text = "Get +$CREDIT_PACK_AMOUNT AI Credits for ${pricing.creditPackShort} (${pricing.countryName})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = smile.blueSoft,
+                    color = mono.pill,
                 ) {
                     Text(
                         text = pricing.creditPackShort,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = primaryBlue,
+                        color = mono.ink,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -931,7 +1050,10 @@ private fun SubscribedActiveView(
             Button(
                 onClick = onOpenBuyCredits,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = mono.accentBg,
+                    contentColor = mono.accentFg,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -939,7 +1061,7 @@ private fun SubscribedActiveView(
             ) {
                 Text(
                     text = "Buy +$CREDIT_PACK_AMOUNT Credits (${pricing.creditPackShort})",
-                    color = Color.White,
+                    color = mono.accentFg,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -1072,14 +1194,14 @@ private fun CreditTopUpFormContent(
     onBack: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primaryBlue = Color(0xFF1877F2)
+    val mono = rememberMonoPalette()
     var trxInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = smile.blueSoft,
+        color = mono.pill,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1091,17 +1213,18 @@ private fun CreditTopUpFormContent(
                 Text(
                     text = "+$CREDIT_PACK_AMOUNT AI Credits Pack",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = mono.ink,
                 )
                 Text(
                     text = "${pricing.countryName} verified top-up",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                 )
             }
             Text(
                 text = pricing.creditPackShort,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = primaryBlue,
+                color = mono.ink,
             )
         }
     }
@@ -1165,8 +1288,8 @@ private fun CreditTopUpFormContent(
             val selected = selectedMethod == method
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (selected) smile.blueSoft else smile.cardSurface,
-                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) primaryBlue else smile.divider),
+                color = if (selected) mono.pill else mono.card,
+                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) mono.ink else mono.divider),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
@@ -1181,13 +1304,14 @@ private fun CreditTopUpFormContent(
                     Text(
                         text = method,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = mono.ink,
                         modifier = Modifier.weight(1f),
                     )
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = primaryBlue,
+                            tint = mono.ink,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -1238,18 +1362,21 @@ private fun CreditTopUpFormContent(
         },
         enabled = !busy,
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = primaryBlue),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = mono.accentBg,
+            contentColor = mono.accentFg,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
             .testTag("submit_credit_order_button"),
     ) {
         if (busy) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(18.dp))
+            CircularProgressIndicator(strokeWidth = 2.dp, color = mono.accentFg, modifier = Modifier.size(18.dp))
         } else {
             Text(
                 text = "Submit ${pricing.creditPackShort} Order for Verification",
-                color = Color.White,
+                color = mono.accentFg,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -1267,9 +1394,8 @@ private fun ProFeatureBadge(
     icon: ImageVector,
     label: String,
     selected: Boolean,
-    primaryBlue: Color,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(74.dp),
@@ -1278,13 +1404,13 @@ private fun ProFeatureBadge(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(if (selected) primaryBlue else smile.mutedPill),
+                .background(if (selected) mono.accentBg else mono.pill),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) mono.accentFg else mono.muted,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -1294,7 +1420,7 @@ private fun ProFeatureBadge(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             ),
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) mono.ink else mono.muted,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1309,19 +1435,18 @@ private fun SubscriptionPlanCard(
     priceText: String,
     ribbonText: String,
     selected: Boolean,
-    primaryBlue: Color,
     ribbonColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = smile.cardSurface,
+            color = mono.card,
             border = BorderStroke(
                 width = if (selected) 2.dp else 1.dp,
-                color = if (selected) primaryBlue else smile.divider,
+                color = if (selected) mono.ink else mono.divider,
             ),
             shadowElevation = if (selected) 2.dp else 0.dp,
             modifier = Modifier
@@ -1341,7 +1466,7 @@ private fun SubscriptionPlanCard(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = "Selected plan",
-                                tint = primaryBlue,
+                                tint = mono.ink,
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(Modifier.width(6.dp))
@@ -1349,7 +1474,7 @@ private fun SubscriptionPlanCard(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = mono.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1358,7 +1483,7 @@ private fun SubscriptionPlanCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1368,7 +1493,7 @@ private fun SubscriptionPlanCard(
                         fontWeight = FontWeight.ExtraBold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = primaryBlue,
+                    color = mono.ink,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1394,6 +1519,208 @@ private fun SubscriptionPlanCard(
                 softWrap = false,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun GiftCardsPaymentSection(
+    redeemableGifts: List<ProGift>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    selectedGiftId: String?,
+    onSelectGift: (String) -> Unit,
+    isRedeeming: Boolean,
+    isSignedIn: Boolean,
+    onRedeemClick: (ProGift) -> Unit,
+) {
+    val mono = rememberMonoPalette()
+    val context = LocalContext.current
+    val selectedGift = redeemableGifts.firstOrNull { it.id == selectedGiftId } ?: redeemableGifts.firstOrNull()
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = mono.card,
+        border = BorderStroke(
+            width = if (redeemableGifts.isNotEmpty()) 1.5.dp else 1.dp,
+            color = if (redeemableGifts.isNotEmpty()) mono.ink else mono.divider,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sub_cards_payment_section"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (redeemableGifts.isNotEmpty()) mono.accentBg else mono.pill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CreditCard,
+                        contentDescription = null,
+                        tint = if (redeemableGifts.isNotEmpty()) mono.accentFg else mono.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Payment Method • Cards",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = mono.ink,
+                    )
+                    Text(
+                        text = if (redeemableGifts.isEmpty()) {
+                            "Gift cards from friends will appear here"
+                        } else {
+                            "${redeemableGifts.size} gift card${if (redeemableGifts.size == 1) "" else "s"} ready to redeem"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mono.muted,
+                    )
+                }
+                if (redeemableGifts.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF16A34A),
+                    ) {
+                        Text(
+                            text = "${redeemableGifts.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            if (expanded) {
+                if (redeemableGifts.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = mono.pill,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "No gift cards yet. Gifts from friends appear here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    redeemableGifts.forEach { gift ->
+                        val isSelected = selectedGift?.id == gift.id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) mono.pill else mono.card,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) mono.ink else mono.divider,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectGift(gift.id) }
+                                .testTag("sub_gift_card_item_${gift.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(gift.giftImageUrl.ifBlank { PRO_GIFT_CARD_IMAGE_URL })
+                                        .crossfade(true)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .build(),
+                                    contentDescription = "${gift.planLabel} gift card",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(width = 62.dp, height = 44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = gift.planLabel,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = mono.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "From ${gift.senderName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mono.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Selected gift card",
+                                        tint = Color(0xFF16A34A),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedGift != null) {
+                        Button(
+                            onClick = { onRedeemClick(selectedGift) },
+                            enabled = !isRedeeming && isSignedIn,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF16A34A),
+                                contentColor = Color.White,
+                                disabledContainerColor = mono.pill,
+                                disabledContentColor = mono.muted,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sub_redeem_gift_card_button"),
+                        ) {
+                            if (isRedeeming) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Activating Pro…", fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(
+                                    text = "Redeem & Subscribe",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

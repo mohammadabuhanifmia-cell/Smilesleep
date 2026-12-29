@@ -98,6 +98,7 @@ import com.example.data.normalizeLoungeCountryCode
 import com.example.data.parseArenaLastReadMap
 import com.example.data.sleepLevelForXp
 import com.example.data.todaySleepMinutesFromJson
+import com.example.data.ProGift
 import com.example.util.SleepActivityMonitor
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -106,6 +107,7 @@ import com.example.data.ai.GroqAiAgentService
 import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.FirestoreAppUpdateRepository
+import com.example.data.firebase.FirestoreGiftRepository
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.update.AppUpdateAiDrafter
 import com.example.update.AppUpdateDownloadService
@@ -359,11 +361,39 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private val _showSubscriptionSheet = MutableStateFlow(false)
     val showSubscriptionSheet: StateFlow<Boolean> = _showSubscriptionSheet.asStateFlow()
 
+    private val _openSubscriptionFocusCards = MutableStateFlow(false)
+    val openSubscriptionFocusCards: StateFlow<Boolean> = _openSubscriptionFocusCards.asStateFlow()
+
     private val _subscriptionPromptReason = MutableStateFlow<String?>(null)
     val subscriptionPromptReason: StateFlow<String?> = _subscriptionPromptReason.asStateFlow()
 
     private val _celebrationEvent = MutableStateFlow<CelebrationEvent?>(null)
     val celebrationEvent: StateFlow<CelebrationEvent?> = _celebrationEvent.asStateFlow()
+
+    private val giftRepo = FirestoreGiftRepository(app)
+    private val _receivedProGifts = MutableStateFlow<List<ProGift>>(emptyList())
+    val receivedProGifts: StateFlow<List<ProGift>> = _receivedProGifts.asStateFlow()
+
+    private val _sentProGifts = MutableStateFlow<List<ProGift>>(emptyList())
+    val sentProGifts: StateFlow<List<ProGift>> = _sentProGifts.asStateFlow()
+
+    private val _giftSending = MutableStateFlow(false)
+    val giftSending: StateFlow<Boolean> = _giftSending.asStateFlow()
+
+    private val _showGiftFlow = MutableStateFlow(false)
+    val showGiftFlow: StateFlow<Boolean> = _showGiftFlow.asStateFlow()
+
+    private val _activeGiftFlowRecipient = MutableStateFlow<ArenaUserProfile?>(null)
+    val activeGiftFlowRecipient: StateFlow<ArenaUserProfile?> = _activeGiftFlowRecipient.asStateFlow()
+
+    private val _activeRevealGift = MutableStateFlow<ProGift?>(null)
+    val activeRevealGift: StateFlow<ProGift?> = _activeRevealGift.asStateFlow()
+
+    private val _paymentSuccessState = MutableStateFlow<Pair<String, String>?>(null)
+    val paymentSuccessState: StateFlow<Pair<String, String>?> = _paymentSuccessState.asStateFlow()
+
+    private var receivedGiftsListenerJob: Job? = null
+    private var sentGiftsListenerJob: Job? = null
 
     val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -2093,6 +2123,43 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        receivedGiftsListenerJob = viewModelScope.launch {
+            giftRepo.observeReceivedGifts(user.uid).collect { res ->
+                res.onSuccess { gifts ->
+                    _receivedProGifts.value = gifts
+                    val notifiedIds = runCatching { repo.preferencesFlow.first().notifiedProGiftIds }.getOrDefault(emptySet())
+                    gifts.filter { it.status == "sent" && it.id !in notifiedIds }.forEach { gift ->
+                        repo.preferencesStore.markProGiftNotified(gift.id)
+                        val title = "A gift from ${gift.senderName}"
+                        val body = gift.message.ifBlank { "Tap to open your ${gift.planLabel} gift card!" }
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = title,
+                                body = body,
+                                type = "PRO_GIFT",
+                                targetScreen = NotificationTarget.PRO_GIFT.name,
+                            ),
+                        )
+                        ReminderScheduler.postSystemNotification(
+                            context = app,
+                            notificationId = 8890 + (gift.id.hashCode() and 0xFF),
+                            title = title,
+                            body = body,
+                            target = NotificationTarget.PRO_GIFT,
+                        )
+                    }
+                }
+            }
+        }
+
+        sentGiftsListenerJob = viewModelScope.launch {
+            giftRepo.observeSentGifts(user.uid).collect { res ->
+                res.onSuccess { gifts ->
+                    _sentProGifts.value = gifts
+                }
+            }
+        }
+
         myBugsListenerJob = viewModelScope.launch {
             repo.observeMyBugReports(user.uid).collect { res ->
                 res.onSuccess { list ->
@@ -2539,6 +2606,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         roomUnreadListenerJobs.clear()
         friendDuelsListenerJob?.cancel()
         userAlarmsListenerJob?.cancel()
+        receivedGiftsListenerJob?.cancel()
+        sentGiftsListenerJob?.cancel()
         activePeerProfileJob = null
         followingListenerJob = null
         activeEventRoomJob = null
@@ -2546,6 +2615,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         presenceHeartbeatJob = null
         friendDuelsListenerJob = null
         userAlarmsListenerJob = null
+        receivedGiftsListenerJob = null
+        sentGiftsListenerJob = null
         initialCloudAlarmsPushed = false
         notifSyncReady = false
         _followingUids.value = emptySet()
@@ -2556,6 +2627,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _loadedChatIds.value = emptySet()
         _friendDuels.value = emptyList()
         _activeFriendDuelId.value = null
+        _receivedProGifts.value = emptyList()
+        _sentProGifts.value = emptyList()
+        _activeRevealGift.value = null
+        _showGiftFlow.value = false
+        _activeGiftFlowRecipient.value = null
+        _openSubscriptionFocusCards.value = false
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -4076,17 +4153,146 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     // --- Subscription, Monthly AI Credits & Rewarded Ad Unlock ---
     fun triggerSubscriptionPrompt(reason: String? = null) {
+        _openSubscriptionFocusCards.value = false
         _subscriptionPromptReason.value = reason
         _showSubscriptionSheet.value = true
     }
 
     fun dismissSubscriptionSheet() {
         _showSubscriptionSheet.value = false
+        _openSubscriptionFocusCards.value = false
         _subscriptionPromptReason.value = null
     }
 
     fun dismissCelebration() {
         _celebrationEvent.value = null
+    }
+
+    // --- Pro Gift Flow ---
+    fun openGiftFlow(recipient: ArenaUserProfile? = null) {
+        if (Firebase.auth.currentUser == null) {
+            showMessage("Please sign in with Google to send a Pro gift.")
+            return
+        }
+        _activeGiftFlowRecipient.value = recipient
+        _showGiftFlow.value = true
+    }
+
+    fun dismissGiftFlow() {
+        _showGiftFlow.value = false
+        _activeGiftFlowRecipient.value = null
+    }
+
+    fun sendProGift(
+        recipient: ArenaUserProfile,
+        planType: String,
+        message: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        val myProf = _arenaProfile.value
+        val senderName = myProf?.displayName?.ifBlank { user.displayName.orEmpty() }
+            ?.ifBlank { "Smilesleep Friend" } ?: (user.displayName ?: "Smilesleep Friend")
+        val senderHandle = myProf?.handle.orEmpty()
+        val senderAvatar = myProf?.avatarBase64
+        _giftSending.value = true
+        viewModelScope.launch {
+            val result = giftRepo.sendProGift(
+                senderName = senderName,
+                senderHandle = senderHandle,
+                senderAvatarBase64 = senderAvatar,
+                recipientUid = recipient.userId,
+                recipientName = recipient.displayName.ifBlank { "Friend" },
+                recipientHandle = recipient.handle,
+                planType = planType,
+                message = message,
+            )
+            _giftSending.value = false
+            result.onSuccess {
+                onDone(true, "Gift sent!")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not send gift. Please try again.")
+            }
+        }
+    }
+
+    fun openGiftRevealForLatestOrByNotification(notif: AppNotificationEntity? = null) {
+        val gifts = _receivedProGifts.value
+        val targetGift = if (notif != null) {
+            val senderHint = notif.title.removePrefix("A gift from ").trim()
+            gifts.firstOrNull { !it.isRedeemed && it.senderName.equals(senderHint, ignoreCase = true) }
+                ?: gifts.firstOrNull { it.senderName.equals(senderHint, ignoreCase = true) }
+                ?: gifts.firstOrNull { !it.isRedeemed }
+                ?: gifts.firstOrNull()
+        } else {
+            gifts.firstOrNull { !it.isRedeemed } ?: gifts.firstOrNull()
+        }
+        if (targetGift == null) {
+            _openSubscriptionFocusCards.value = true
+            _subscriptionPromptReason.value = null
+            _showSubscriptionSheet.value = true
+            return
+        }
+        _activeRevealGift.value = targetGift
+        if (targetGift.status == "sent") {
+            viewModelScope.launch {
+                giftRepo.markGiftOpened(targetGift.id)
+            }
+        }
+    }
+
+    fun dismissGiftReveal() {
+        _activeRevealGift.value = null
+    }
+
+    fun openCardsFromGiftReveal() {
+        _activeRevealGift.value = null
+        _openSubscriptionFocusCards.value = true
+        _subscriptionPromptReason.value = null
+        _showSubscriptionSheet.value = true
+    }
+
+    fun redeemProGift(
+        gift: ProGift,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google to redeem this gift card.")
+            return
+        }
+        viewModelScope.launch {
+            val res = giftRepo.markGiftRedeemed(gift.id)
+            res.onFailure { err ->
+                onDone(false, err.message ?: "Could not redeem gift card.")
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+            val isLifetime = gift.planType == "lifetime"
+            val upgraded = cur.copy(
+                planType = if (isLifetime) "lifetime" else "monthly",
+                aiCredits = maxOf(cur.aiCredits, PRO_MONTHLY_AI_CREDITS),
+                proExpiresAtMs = if (isLifetime) 0L else maxOf(cur.proExpiresAtMs, now) + MONTH_MILLIS,
+                creditsResetAtMs = now + MONTH_MILLIS,
+                paymentMethod = "Gift Card from ${gift.senderName}",
+            )
+            repo.saveLocalEntitlement(upgraded)
+            repo.syncEntitlementToCloud(upgraded)
+            _showSubscriptionSheet.value = false
+            _openSubscriptionFocusCards.value = false
+            _subscriptionPromptReason.value = null
+            _paymentSuccessState.value = "Payment successful" to "Your ${gift.planLabel} from ${gift.senderName} is now active!"
+            onDone(true, "Pro activated!")
+        }
+    }
+
+    fun dismissPaymentSuccess() {
+        _paymentSuccessState.value = null
     }
 
     fun setPreferredCountry(countryCode: String) {

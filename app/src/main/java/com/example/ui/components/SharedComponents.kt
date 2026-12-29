@@ -112,6 +112,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -724,69 +725,83 @@ fun SmilesleepTopBar(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (onServerHomeClick != null) {
+                    val mono = rememberMonoPalette()
                     val resolvedCode = homeServerCode.ifBlank { "BD" }.uppercase()
                     val context = LocalContext.current
                     val serverName = remember(resolvedCode, context) {
                         com.example.util.CountryCatalog.nameForCode(resolvedCode, context)
                     }
+                    var nowMs by remember(resolvedCode) { mutableLongStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(resolvedCode) {
+                        while (true) {
+                            kotlinx.coroutines.delay(30_000L)
+                            nowMs = System.currentTimeMillis()
+                        }
+                    }
+                    val localTimeText = remember(resolvedCode, nowMs) {
+                        com.example.util.CountryTimeHelper.formatLocalTime(resolvedCode, nowMs)
+                    }
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (smile.isNight) smile.cardSurface else Color.White,
-                        border = BorderStroke(1.dp, smile.divider),
-                        shadowElevation = if (smile.isNight) 0.dp else 1.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        color = mono.card,
+                        border = BorderStroke(1.dp, mono.divider),
+                        shadowElevation = 0.dp,
                         modifier = Modifier
-                            .weight(1f, fill = false)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable { onServerHomeClick() }
                             .testTag("top_server_home_button"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             CountryIllustrationBadge(
                                 countryCode = resolvedCode,
-                                size = 20.dp,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp),
+                                size = 24.dp,
                             )
                             Text(
                                 text = "Home • $serverName",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                            if (homeServerMemberCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = mono.pill,
+                            ) {
                                 Text(
-                                    text = "($homeServerMemberCount)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = localTimeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.2.sp,
+                                    ),
+                                    color = mono.ink,
                                     maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = "Open home server details",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                                tint = mono.muted,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
-                } else {
-                    Spacer(Modifier.width(1.dp))
                 }
                 if (trailingAccessory != null) {
-                    Spacer(Modifier.width(8.dp))
                     trailingAccessory()
                 }
             }

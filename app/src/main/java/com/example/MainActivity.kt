@@ -112,6 +112,9 @@ import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.components.FriendMemoryDuelOverlay
 import com.example.ui.components.HomeServerCheckingSkeletonOverlay
 import com.example.ui.components.HomeServerOnboardingModal
+import com.example.ui.components.PaymentSuccessOverlay
+import com.example.ui.components.ProGiftFlowOverlay
+import com.example.ui.components.ProGiftRevealOverlay
 import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.components.TopFloatingNoticeOverlay
 import com.example.ui.components.WhatsNewUpdatedPill
@@ -443,8 +446,15 @@ private fun SmilesleepMainApp(
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
     val entitlementLoading by vm.entitlementLoading.collectAsStateWithLifecycle()
     val showSubscriptionSheet by vm.showSubscriptionSheet.collectAsStateWithLifecycle()
+    val openSubscriptionFocusCards by vm.openSubscriptionFocusCards.collectAsStateWithLifecycle()
     val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
     val celebrationEvent by vm.celebrationEvent.collectAsStateWithLifecycle()
+    val receivedProGifts by vm.receivedProGifts.collectAsStateWithLifecycle()
+    val giftSending by vm.giftSending.collectAsStateWithLifecycle()
+    val showGiftFlow by vm.showGiftFlow.collectAsStateWithLifecycle()
+    val activeGiftFlowRecipient by vm.activeGiftFlowRecipient.collectAsStateWithLifecycle()
+    val activeRevealGift by vm.activeRevealGift.collectAsStateWithLifecycle()
+    val paymentSuccessState by vm.paymentSuccessState.collectAsStateWithLifecycle()
     val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
@@ -668,6 +678,7 @@ private fun SmilesleepMainApp(
                     showBugReportSheet = true
                 }
                 NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
+                NotificationTarget.PRO_GIFT -> vm.openGiftRevealForLatestOrByNotification(null)
                 NotificationTarget.CHAT_ARENA -> {
                     currentTab = AppDestination.ARENA
                     if (!pendingArenaChatId.isNullOrBlank()) {
@@ -1412,6 +1423,7 @@ private fun SmilesleepMainApp(
                                 onCancelFriendDuel = vm::cancelFriendDuel,
                                 onOpenNavDrawer = { showRightNavDrawer = true },
                                 onOpenChangeHomeServer = { showServerSwitcher = true },
+                                onOpenSendGift = { peer -> vm.openGiftFlow(peer) },
                                 onSaveStatus = vm::saveMyArenaStatus,
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
@@ -1826,6 +1838,7 @@ private fun SmilesleepMainApp(
                                 showBugReportSheet = true
                             }
                             NotificationTarget.SUBSCRIPTION -> vm.triggerSubscriptionPrompt(null)
+                            NotificationTarget.PRO_GIFT -> vm.openGiftRevealForLatestOrByNotification(notif)
                             NotificationTarget.CHAT_ARENA -> currentTab = AppDestination.ARENA
                             NotificationTarget.PRAYER_ADHAN -> showPrayerAdhan = true
                             NotificationTarget.SLEEP_ANALYTICS -> showSleepAnalytics = true
@@ -2642,11 +2655,15 @@ private fun SmilesleepMainApp(
                 isSignedIn = currentUser != null,
                 isSigningIn = isSigningIn,
                 myCreditOrders = myCreditOrders,
+                receivedGifts = receivedProGifts,
+                initialFocusCards = openSubscriptionFocusCards,
                 promptReason = subscriptionPromptReason,
                 onSelectCountry = vm::setPreferredCountry,
                 onBeforeShowAd = { if (playback.isPlaying) vm.togglePlayPause() },
                 onWatchRewardedAdSuccess = vm::recordRewardedAdWatched,
                 onSubmitCreditTopUp = vm::submitCreditTopUpOrder,
+                onRedeemGiftCard = vm::redeemProGift,
+                onOpenSendGiftFlow = { vm.openGiftFlow(null) },
                 onDowngradeToFree = vm::downgradeToFreePlan,
                 onOpenIssueReport = {
                     vm.dismissSubscriptionSheet()
@@ -2655,6 +2672,38 @@ private fun SmilesleepMainApp(
                 onSignInClick = onSignInClick,
                 onStatusMessage = vm::showMessage,
                 onDismiss = vm::dismissSubscriptionSheet,
+            )
+        }
+
+        val giftSenderUser = currentUser
+        if (showGiftFlow && giftSenderUser != null) {
+            ProGiftFlowOverlay(
+                initialRecipient = activeGiftFlowRecipient,
+                myUid = giftSenderUser.uid,
+                countryCode = entitlement.countryCode,
+                contacts = arenaContacts,
+                arenaDirectory = arenaDirectory,
+                isSending = giftSending,
+                onFindMember = vm::findArenaMember,
+                onSendGift = vm::sendProGift,
+                onDismiss = vm::dismissGiftFlow,
+            )
+        }
+
+        activeRevealGift?.let { gift ->
+            ProGiftRevealOverlay(
+                gift = gift,
+                onOpenCardsInSubscription = vm::openCardsFromGiftReveal,
+                onDismiss = vm::dismissGiftReveal,
+            )
+        }
+
+        paymentSuccessState?.let { (headline, subtitle) ->
+            PaymentSuccessOverlay(
+                headline = headline,
+                subtitle = subtitle,
+                buttonLabel = "Back to Smilesleep",
+                onDone = vm::dismissPaymentSuccess,
             )
         }
 

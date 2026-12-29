@@ -494,6 +494,10 @@
     "/utility_recommendations/{recId}": {
       "schema": "UtilityRecommendation",
       "description": "User-submitted Smart Controls utility recommendations readable by owner and admins; admins mark done or declined."
+    },
+    "/pro_gifts/{giftId}": {
+      "schema": "ProGift",
+      "description": "User-to-user Smilesleep Pro subscription gifts readable by sender, recipient, and admins; recipient can open and redeem."
     }
   }
 }

@@ -110,7 +110,7 @@ enum class NotificationTarget(val label: String) {
 }
 
 const val PRO_GIFT_CARD_IMAGE_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq6LZvG9M0ctDLClpg57WVnIzUFZSmRX9Oajwf"
-const val PRO_GIFT_SENT_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqLzxOvpogT7Me34H1vPOVAjoqmRfywcDtCdNI"
+const val PRO_GIFT_SENT_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqUp9RTU8nQN0Wyb3qMXmkhlREw7iS4IH8FsZd"
 const val PRO_GIFT_RECEIVE_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4n04MJeEucslIMYBngkedJvZUCrDw8t3hjWf"
 
 data class ProGift(

@@ -1469,5 +1469,122 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() || (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid));
     }
+
+    // Smilesleep Digital Credit Card ("Sperx" wallet): strictly owner-only with hashed PIN/password.
+    function isValidWalletCard(d) {
+      return d.keys().hasAll([
+          'userId', 'holderName', 'cardNumber', 'cvv', 'expiry',
+          'sperxBalance', 'lockType', 'lockSalt', 'lockHash',
+          'faceEnabled', 'fingerprintEnabled', 'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'holderName', 'cardNumber', 'cvv', 'expiry',
+          'sperxBalance', 'lockType', 'lockSalt', 'lockHash',
+          'faceEnabled', 'fingerprintEnabled', 'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
+        && d.holderName is string && d.holderName.size() >= 1 && d.holderName.size() <= 80
+        && d.cardNumber is string && d.cardNumber.size() >= 12 && d.cardNumber.size() <= 20
+        && d.cvv is string && d.cvv.size() == 3
+        && d.expiry is string && d.expiry.size() == 5
+        && d.sperxBalance is number && d.sperxBalance >= 0 && d.sperxBalance <= 10000000
+        && d.lockType in ['pin', 'password']
+        && d.lockSalt is string && d.lockSalt.size() >= 16 && d.lockSalt.size() <= 64
+        && d.lockHash is string && d.lockHash.size() == 64
+        && d.faceEnabled is bool
+        && d.fingerprintEnabled is bool
+        && d.privacyAccepted == true
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    match /wallet_cards/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidWalletCard(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().sperxBalance == 0
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidWalletCard(incoming())
+        && incoming().userId == existing().userId
+        && incoming().cardNumber == existing().cardNumber
+        && incoming().cvv == existing().cvv
+        && incoming().expiry == existing().expiry
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sperxBalance', 'lockType', 'lockSalt', 'lockHash',
+          'faceEnabled', 'fingerprintEnabled', 'holderName', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+    }
+
+    // Wallet transaction ledger: strictly owner-only read/create (immutable after creation).
+    function isValidWalletTransaction(d) {
+      return d.keys().hasAll([
+          'userId', 'txCode', 'txType', 'title', 'paymentMethodLabel',
+          'previousBalance', 'amountDelta', 'newBalance', 'totalPaidLabel',
+          'currencyCode', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'txCode', 'txType', 'title', 'paymentMethodLabel',
+          'previousBalance', 'amountDelta', 'newBalance', 'totalPaidLabel',
+          'currencyCode', 'relatedGiftId', 'createdAt'
+        ])
+        && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
+        && d.txCode is string && d.txCode.size() >= 6 && d.txCode.size() <= 32
+        && d.txType in ['topup', 'gift_purchase', 'refund']
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
+        && d.paymentMethodLabel is string && d.paymentMethodLabel.size() >= 1 && d.paymentMethodLabel.size() <= 60
+        && d.previousBalance is number && d.previousBalance >= 0
+        && d.amountDelta is number && d.amountDelta != 0
+        && d.newBalance is number && d.newBalance >= 0
+        && d.totalPaidLabel is string && d.totalPaidLabel.size() >= 1 && d.totalPaidLabel.size() <= 32
+        && d.currencyCode is string && d.currencyCode.size() >= 2 && d.currencyCode.size() <= 8
+        && (!('relatedGiftId' in d) || (d.relatedGiftId is string && d.relatedGiftId.size() <= 64))
+        && d.createdAt is timestamp;
+    }
+
+    match /wallet_transactions/{txId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(txId)
+        && isValidWalletTransaction(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Saved external payment cards (masked metadata only; raw CVV is never stored).
+    function isValidSavedPaymentCard(d) {
+      return d.keys().hasAll(['userId', 'holderName', 'last4', 'brand', 'expiry', 'maskedNumber', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'holderName', 'last4', 'brand', 'expiry', 'maskedNumber', 'createdAt'])
+        && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
+        && d.holderName is string && d.holderName.size() >= 1 && d.holderName.size() <= 80
+        && d.last4 is string && d.last4.size() == 4
+        && d.brand is string && d.brand.size() >= 1 && d.brand.size() <= 24
+        && d.expiry is string && d.expiry.size() >= 4 && d.expiry.size() <= 7
+        && d.maskedNumber is string && d.maskedNumber.size() >= 8 && d.maskedNumber.size() <= 24
+        && d.createdAt is timestamp;
+    }
+
+    match /saved_payment_cards/{cardId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(cardId)
+        && isValidSavedPaymentCard(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
   }
 }

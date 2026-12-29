@@ -128,6 +128,7 @@ import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AppIconScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatArenaScreen
+import com.example.ui.screens.PaymentMethodsOverlay
 import com.example.ui.screens.CreditsScreen
 import com.example.ui.screens.DreamGuardScreen
 import com.example.ui.screens.ExploreScreen
@@ -455,6 +456,11 @@ private fun SmilesleepMainApp(
     val activeGiftFlowRecipient by vm.activeGiftFlowRecipient.collectAsStateWithLifecycle()
     val activeRevealGift by vm.activeRevealGift.collectAsStateWithLifecycle()
     val paymentSuccessState by vm.paymentSuccessState.collectAsStateWithLifecycle()
+    val walletCard by vm.walletCard.collectAsStateWithLifecycle()
+    val walletTransactions by vm.walletTransactions.collectAsStateWithLifecycle()
+    val savedPaymentCards by vm.savedPaymentCards.collectAsStateWithLifecycle()
+    val walletBusy by vm.walletBusy.collectAsStateWithLifecycle()
+    val showPaymentMethods by vm.showPaymentMethods.collectAsStateWithLifecycle()
     val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
@@ -1633,6 +1639,7 @@ private fun SmilesleepMainApp(
                                     entitlement = entitlement,
                                     entitlementLoading = entitlementLoading,
                                     onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
+                                    onOpenPaymentMethods = vm::openPaymentMethods,
                                     onOpenBugReport = { showBugReportSheet = true },
                                     onSelectProPalette = vm::setProPaletteId,
                                     activeAppIcon = activeAppIcon,
@@ -2683,16 +2690,41 @@ private fun SmilesleepMainApp(
                 countryCode = entitlement.countryCode,
                 contacts = arenaContacts,
                 arenaDirectory = arenaDirectory,
+                walletCard = walletCard,
+                savedCards = savedPaymentCards,
                 isSending = giftSending,
                 onFindMember = vm::findArenaMember,
-                onSendGift = vm::sendProGift,
+                onOpenWallet = {
+                    vm.dismissGiftFlow()
+                    vm.openPaymentMethods()
+                },
+                onDeleteSavedCard = vm::deleteSavedPaymentCard,
+                onPayAndSendGift = vm::payAndSendProGift,
                 onDismiss = vm::dismissGiftFlow,
+            )
+        }
+
+        if (showPaymentMethods) {
+            val holderDefault = arenaProfile?.displayName?.ifBlank { currentUser?.displayName.orEmpty() }
+                ?.ifBlank { "Smilesleep Member" } ?: (currentUser?.displayName ?: "Smilesleep Member")
+            PaymentMethodsOverlay(
+                isSignedIn = currentUser != null,
+                holderNameDefault = holderDefault,
+                countryCode = entitlement.countryCode,
+                walletCard = walletCard,
+                transactions = walletTransactions,
+                isBusy = walletBusy,
+                onCreateCard = vm::createWalletCard,
+                onPerformTopUp = vm::performWalletTopUp,
+                onSignInClick = onSignInClick,
+                onDismiss = vm::dismissPaymentMethods,
             )
         }
 
         activeRevealGift?.let { gift ->
             ProGiftRevealOverlay(
                 gift = gift,
+                onAutoActivatePro = vm::autoActivateProGift,
                 onOpenCardsInSubscription = vm::openCardsFromGiftReveal,
                 onDismiss = vm::dismissGiftReveal,
             )

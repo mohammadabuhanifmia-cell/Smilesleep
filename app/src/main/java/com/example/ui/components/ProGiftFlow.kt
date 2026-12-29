@@ -84,6 +84,9 @@ import com.example.data.PRO_GIFT_CARD_IMAGE_URL
 import com.example.data.PRO_GIFT_RECEIVE_ANIM_URL
 import com.example.data.PRO_GIFT_SENT_ANIM_URL
 import com.example.data.ProGift
+import com.example.data.SavedPaymentCard
+import com.example.data.WalletCard
+import com.example.util.SperxPricingHelper
 import com.example.util.SubscriptionPricingHelper
 import kotlinx.coroutines.delay
 
@@ -91,6 +94,8 @@ enum class GiftFlowStep {
     CATALOG,
     PICK_FRIEND,
     CONFIGURE_SEND,
+    PAYMENT,
+    PAY_SUCCESS,
     SENDING_ANIM,
     SENT_SUCCESS,
 }
@@ -106,12 +111,20 @@ fun ProGiftFlowOverlay(
     countryCode: String,
     contacts: List<ArenaContact>,
     arenaDirectory: List<ArenaDirectoryMember>,
+    walletCard: WalletCard? = null,
+    savedCards: List<SavedPaymentCard> = emptyList(),
     isSending: Boolean = false,
     onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
-    onSendGift: (
+    onOpenWallet: () -> Unit = {},
+    onDeleteSavedCard: (String) -> Unit = {},
+    onPayAndSendGift: (
         recipient: ArenaUserProfile,
         planType: String,
         message: String,
+        paymentSelection: GiftPaymentSelection,
+        sperxCost: Long,
+        paidLabel: String,
+        currencyCode: String,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
     onDismiss: () -> Unit,
@@ -122,15 +135,16 @@ fun ProGiftFlowOverlay(
         countryCode.ifBlank { SubscriptionPricingHelper.detectCountryCode(context) }
     }
     val pricing = remember(resolvedCountry) { SubscriptionPricingHelper.pricingFor(resolvedCountry) }
+    val sperxRate = remember(resolvedCountry) { SperxPricingHelper.rateForCountry(resolvedCountry) }
 
     var step by remember { mutableStateOf(GiftFlowStep.CATALOG) }
     var isCatalogLoading by remember { mutableStateOf(true) }
     var selectedRecipient by remember(initialRecipient?.userId) { mutableStateOf(initialRecipient) }
     var selectedPlanIdx by remember { mutableIntStateOf(0) } // 0 = monthly, 1 = lifetime
     var giftMessage by remember { mutableStateOf("") }
-    var showConfirmDialog by remember { mutableStateOf(false) }
     var sentAnimDone by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
+    var showWalletUnlock by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         delay(550L)
@@ -142,7 +156,8 @@ fun ProGiftFlowOverlay(
             GiftFlowStep.CATALOG -> onDismiss()
             GiftFlowStep.PICK_FRIEND -> step = if (selectedRecipient != null) GiftFlowStep.CONFIGURE_SEND else GiftFlowStep.CATALOG
             GiftFlowStep.CONFIGURE_SEND -> step = GiftFlowStep.CATALOG
-            GiftFlowStep.SENDING_ANIM -> Unit
+            GiftFlowStep.PAYMENT -> step = GiftFlowStep.CONFIGURE_SEND
+            GiftFlowStep.PAY_SUCCESS, GiftFlowStep.SENDING_ANIM -> Unit
             GiftFlowStep.SENT_SUCCESS -> onDismiss()
         }
     }
@@ -161,7 +176,7 @@ fun ProGiftFlowOverlay(
                 .fillMaxSize()
                 .widthIn(max = 600.dp),
         ) {
-            if (step != GiftFlowStep.SENDING_ANIM && step != GiftFlowStep.SENT_SUCCESS) {
+            if (step != GiftFlowStep.PAY_SUCCESS && step != GiftFlowStep.SENDING_ANIM && step != GiftFlowStep.SENT_SUCCESS) {
                 Surface(
                     color = mono.card,
                     border = BorderStroke(1.dp, mono.divider),
@@ -179,6 +194,7 @@ fun ProGiftFlowOverlay(
                                     GiftFlowStep.CATALOG -> onDismiss()
                                     GiftFlowStep.PICK_FRIEND -> step = if (selectedRecipient != null) GiftFlowStep.CONFIGURE_SEND else GiftFlowStep.CATALOG
                                     GiftFlowStep.CONFIGURE_SEND -> step = GiftFlowStep.CATALOG
+                                    GiftFlowStep.PAYMENT -> step = GiftFlowStep.CONFIGURE_SEND
                                     else -> onDismiss()
                                 }
                             },
@@ -197,6 +213,7 @@ fun ProGiftFlowOverlay(
                                     GiftFlowStep.CATALOG -> "Send a Gift"
                                     GiftFlowStep.PICK_FRIEND -> "Find & Choose Friend"
                                     GiftFlowStep.CONFIGURE_SEND -> "Gift Smilesleep Pro"
+                                    GiftFlowStep.PAYMENT -> "Complete Payment"
                                     else -> "Gift"
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -207,6 +224,7 @@ fun ProGiftFlowOverlay(
                                     GiftFlowStep.CATALOG -> "Surprise someone with calm nights"
                                     GiftFlowStep.PICK_FRIEND -> "Search by name, @handle, or phone number"
                                     GiftFlowStep.CONFIGURE_SEND -> "Select plan and write a personal note"
+                                    GiftFlowStep.PAYMENT -> "Choose Smilesleep Card or online payment"
                                     else -> ""
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -234,7 +252,7 @@ fun ProGiftFlowOverlay(
                                 mono = mono,
                                 monthlyPriceLabel = pricing.monthlyShort,
                                 lifetimePriceLabel = pricing.lifetimeShort,
-                                recipientName = selectedRecipient?.displayName,
+                                recipient = selectedRecipient,
                                 onSelectGiftPro = {
                                     sendError = null
                                     step = if (selectedRecipient == null) {
@@ -282,6 +300,7 @@ fun ProGiftFlowOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
+                                    // Unboxed transparent gift card image (no background or clip box)
                                     SubcomposeAsyncImage(
                                         model = ImageRequest.Builder(context)
                                             .data(PRO_GIFT_CARD_IMAGE_URL)
@@ -290,14 +309,11 @@ fun ProGiftFlowOverlay(
                                             .crossfade(true)
                                             .build(),
                                         contentDescription = "Pro Subscription Gift Card",
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         loading = {
                                             ShimmerSkeletonBox(modifier = Modifier.fillMaxSize())
                                         },
-                                        modifier = Modifier
-                                            .size(84.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(mono.pill),
+                                        modifier = Modifier.size(92.dp),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Surface(
@@ -352,19 +368,28 @@ fun ProGiftFlowOverlay(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(CircleShape)
-                                                .background(mono.pill),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PersonSearch,
-                                                contentDescription = null,
-                                                tint = mono.ink,
-                                                modifier = Modifier.size(22.dp),
+                                        if (recipient != null) {
+                                            ArenaAvatar(
+                                                displayName = recipient.displayName,
+                                                avatarBase64 = recipient.avatarBase64,
+                                                isPro = recipient.isPro,
+                                                size = 44.dp,
                                             )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(mono.pill),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PersonSearch,
+                                                    contentDescription = null,
+                                                    tint = mono.ink,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -465,7 +490,7 @@ fun ProGiftFlowOverlay(
                                 enabled = recipient != null && !isSending,
                                 onClick = {
                                     sendError = null
-                                    showConfirmDialog = true
+                                    step = GiftFlowStep.PAYMENT
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -477,27 +502,14 @@ fun ProGiftFlowOverlay(
                                     .height(52.dp)
                                     .testTag("gift_send_primary_button"),
                             ) {
-                                if (isSending) {
-                                    CircularProgressIndicator(
-                                        color = mono.accentFg,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CardGiftcard,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.CardGiftcard,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (recipient != null) {
-                                        "Send Gift to ${recipient.displayName.substringBefore(" ")}"
-                                    } else {
-                                        "Choose a Friend First"
-                                    },
+                                    text = if (recipient != null) "Send Gift" else "Choose a Friend First",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                 )
@@ -507,7 +519,52 @@ fun ProGiftFlowOverlay(
                         }
                     }
 
-                    GiftFlowStep.SENDING_ANIM -> {
+                    GiftFlowStep.PAYMENT -> {
+                        val target = selectedRecipient
+                        val planType = if (selectedPlanIdx == 1) "lifetime" else "monthly"
+                        val planLabel = if (selectedPlanIdx == 1) "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
+                        val priceLabel = if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
+                        val sperxCost = SperxPricingHelper.giftSperxCost(planType)
+                        if (target != null) {
+                            GiftPaymentStepContent(
+                                mono = mono,
+                                planLabel = planLabel,
+                                priceLabel = priceLabel,
+                                sperxCost = sperxCost,
+                                rate = sperxRate,
+                                walletCard = walletCard,
+                                savedCards = savedCards,
+                                isProcessing = isSending,
+                                externalError = sendError,
+                                onOpenWalletSetup = onOpenWallet,
+                                onDeleteSavedCard = onDeleteSavedCard,
+                                onPayWithSelection = { selection ->
+                                    sendError = null
+                                    if (selection is GiftPaymentSelection.SmilesleepCard && walletCard != null) {
+                                        showWalletUnlock = true
+                                    } else {
+                                        onPayAndSendGift(
+                                            target, planType, giftMessage, selection,
+                                            sperxCost, priceLabel, sperxRate.currencyCode,
+                                        ) { ok, msg ->
+                                            if (ok) {
+                                                step = GiftFlowStep.PAY_SUCCESS
+                                            } else {
+                                                sendError = msg
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    GiftFlowStep.PAY_SUCCESS -> {
+                        LaunchedEffect(Unit) {
+                            delay(1300L)
+                            sentAnimDone = false
+                            step = GiftFlowStep.SENDING_ANIM
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -517,35 +574,59 @@ fun ProGiftFlowOverlay(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                // Non-transparent white-bg GIF inside a crisp white rounded box
                                 Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, mono.divider),
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier
-                                        .size(240.dp)
-                                        .testTag("gift_sent_anim_box"),
+                                    shape = CircleShape,
+                                    color = Color(0xFF16A34A).copy(alpha = 0.14f),
+                                    modifier = Modifier.size(84.dp),
                                 ) {
-                                    OneShotGifPlayer(
-                                        url = PRO_GIFT_SENT_ANIM_URL,
-                                        onFinished = {
-                                            sentAnimDone = true
-                                            step = GiftFlowStep.SENT_SUCCESS
-                                        },
-                                        contentDescription = "Sending your gift",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(16.dp),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Payment successful", tint = Color(0xFF16A34A), modifier = Modifier.size(48.dp))
+                                    }
                                 }
                                 Text(
-                                    text = "Sending your gift...",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    text = "Payment successful",
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = mono.ink,
+                                )
+                                Text(
+                                    text = "Preparing your gift...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = mono.muted,
+                                )
+                            }
+                        }
+                    }
+
+                    GiftFlowStep.SENDING_ANIM -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.White)
+                                .padding(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                            ) {
+                                OneShotGifPlayer(
+                                    url = PRO_GIFT_SENT_ANIM_URL,
+                                    onFinished = {
+                                        sentAnimDone = true
+                                        step = GiftFlowStep.SENT_SUCCESS
+                                    },
+                                    contentDescription = "Sending your gift",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(260.dp)
+                                        .testTag("gift_sent_anim_box"),
+                                )
+                                Text(
+                                    text = "Sending your gift",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color(0xFF111111),
                                 )
                             }
                         }
@@ -618,50 +699,29 @@ fun ProGiftFlowOverlay(
         }
     }
 
-    if (showConfirmDialog && selectedRecipient != null) {
+    if (showWalletUnlock && walletCard != null && selectedRecipient != null) {
         val target = selectedRecipient!!
         val planType = if (selectedPlanIdx == 1) "lifetime" else "monthly"
-        val planLabel = if (selectedPlanIdx == 1) "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
-        AlertDialog(
-            onDismissRequest = { showConfirmDialog = false },
-            containerColor = mono.card,
-            title = {
-                Text("Send Pro Gift?", fontWeight = FontWeight.ExtraBold, color = mono.ink)
-            },
-            text = {
-                Text(
-                    text = "Are you sure you want to send $planLabel to ${target.displayName} (@${target.handle})?",
-                    color = mono.muted,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showConfirmDialog = false
-                        onSendGift(target, planType, giftMessage) { ok, msg ->
-                            if (ok) {
-                                sentAnimDone = false
-                                step = GiftFlowStep.SENDING_ANIM
-                            } else {
-                                sendError = msg
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = mono.accentBg,
-                        contentColor = mono.accentFg,
-                    ),
-                    modifier = Modifier.testTag("gift_confirm_send_button"),
-                ) {
-                    Text("Confirm & Send", fontWeight = FontWeight.Bold)
+        val priceLabel = if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
+        val sperxCost = SperxPricingHelper.giftSperxCost(planType)
+        CardUnlockOverlay(
+            walletCard = walletCard,
+            title = "Confirm Gift Payment",
+            subtitle = "Pay ${SperxPricingHelper.formatSperx(sperxCost)} Sperx from your Smilesleep Card",
+            onUnlocked = {
+                showWalletUnlock = false
+                onPayAndSendGift(
+                    target, planType, giftMessage, GiftPaymentSelection.SmilesleepCard,
+                    sperxCost, priceLabel, sperxRate.currencyCode,
+                ) { ok, msg ->
+                    if (ok) {
+                        step = GiftFlowStep.PAY_SUCCESS
+                    } else {
+                        sendError = msg
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirmDialog = false }) {
-                    Text("Cancel", color = mono.muted)
-                }
-            },
+            onCancel = { showWalletUnlock = false },
         )
     }
 }
@@ -711,7 +771,7 @@ private fun GiftCatalogContent(
     mono: MonoPalette,
     monthlyPriceLabel: String,
     lifetimePriceLabel: String,
-    recipientName: String?,
+    recipient: ArenaUserProfile?,
     onSelectGiftPro: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -722,28 +782,37 @@ private fun GiftCatalogContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (!recipientName.isNullOrBlank()) {
+        if (recipient != null) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = mono.pill,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CardGiftcard,
-                        contentDescription = null,
-                        tint = mono.ink,
-                        modifier = Modifier.size(18.dp),
+                    ArenaAvatar(
+                        displayName = recipient.displayName,
+                        avatarBase64 = recipient.avatarBase64,
+                        isPro = recipient.isPro,
+                        size = 34.dp,
                     )
-                    Text(
-                        text = "Gifting to $recipientName",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = mono.ink,
-                    )
+                    Column {
+                        Text(
+                            text = "Gifting to ${recipient.displayName}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = mono.ink,
+                        )
+                        if (recipient.handle.isNotBlank()) {
+                            Text(
+                                text = "@${recipient.handle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mono.muted,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1062,19 +1131,12 @@ private fun GiftFriendPickerContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(mono.pill),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = member.displayName.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = mono.ink,
-                                    )
-                                }
+                                ArenaAvatar(
+                                    displayName = member.displayName,
+                                    avatarBase64 = member.avatarBase64,
+                                    isPro = member.isPro,
+                                    size = 44.dp,
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = member.displayName,
@@ -1166,19 +1228,12 @@ private fun GiftFriendPickerContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(mono.pill),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = match.displayName.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = mono.ink,
-                            )
-                        }
+                        ArenaAvatar(
+                            displayName = match.displayName,
+                            avatarBase64 = match.avatarBase64,
+                            isPro = match.isPro,
+                            size = 48.dp,
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = match.displayName,
@@ -1212,183 +1267,257 @@ private fun GiftFriendPickerContent(
 
 /**
  * Full-screen Recipient Gift Reveal Flow launched when tapping a "A gift from {sender}" notification.
- * 1) Plays receive/open animation inside a crisp white rounded box.
- * 2) Reveals gift image, "You got Pro Subscription", sender name, personal message, and Open Cards button.
+ * 1) Shows prompt window: "A gift from {senderName}", sender's message, and "Open" button.
+ * 2) Plays receive/open animation GIF.
+ * 3) Instantly reveals the transparent gift card image (NO surrounding box!),
+ *    "You got Pro Plan!", confetti celebration, and automatically activates Pro.
  */
 @Composable
 fun ProGiftRevealOverlay(
     gift: ProGift,
+    onAutoActivatePro: (ProGift) -> Unit = {},
     onOpenCardsInSubscription: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val mono = rememberMonoPalette()
     val context = LocalContext.current
-    var showReveal by remember(gift.id) { mutableStateOf(gift.isOpened) }
+    // 0 = Prompt window, 1 = Playing Open GIF, 2 = Revealed (confetti + auto-activate)
+    var stage by remember(gift.id) { mutableIntStateOf(if (gift.isOpened) 2 else 0) }
+    var autoActivated by remember(gift.id) { mutableStateOf(gift.isRedeemed) }
+
+    LaunchedEffect(stage, gift.id) {
+        if (stage == 2 && !autoActivated && !gift.isRedeemed) {
+            autoActivated = true
+            onAutoActivatePro(gift)
+        }
+    }
 
     BackHandler { onDismiss() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(mono.bg)
+            .background(if (stage == 1) Color.White else mono.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(24.dp)
             .testTag("pro_gift_reveal_overlay"),
         contentAlignment = Alignment.Center,
     ) {
-        if (!showReveal) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.widthIn(max = 420.dp),
-            ) {
+        when (stage) {
+            0 -> {
+                // Recipient prompt window with sender avatar, message, and "Open" button
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = Color.White,
+                    color = mono.card,
                     border = BorderStroke(1.dp, mono.divider),
-                    shadowElevation = 4.dp,
+                    shadowElevation = 8.dp,
                     modifier = Modifier
-                        .size(250.dp)
-                        .testTag("gift_receive_anim_box"),
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 420.dp)
+                        .testTag("gift_prompt_window"),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(24.dp),
+                    ) {
+                        ArenaAvatar(
+                            displayName = gift.senderName,
+                            avatarBase64 = gift.senderAvatarBase64,
+                            size = 64.dp,
+                        )
+                        Text(
+                            text = "A gift from ${gift.senderName}",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (gift.message.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = mono.pill,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "“${gift.message}”",
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                                    color = mono.ink,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "You received a ${gift.planLabel} gift card!",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mono.muted,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Button(
+                            onClick = { stage = 1 },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = mono.accentBg, contentColor = mono.accentFg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("gift_prompt_open_button"),
+                        ) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text("Later", color = mono.muted)
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.padding(24.dp),
                 ) {
                     OneShotGifPlayer(
                         url = PRO_GIFT_RECEIVE_ANIM_URL,
-                        onFinished = { showReveal = true },
+                        onFinished = { stage = 2 },
                         contentDescription = "Opening gift from ${gift.senderName}",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
+                            .size(280.dp)
+                            .testTag("gift_receive_anim_box"),
+                    )
+                    Text(
+                        text = "Opening your gift...",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF111111),
                     )
                 }
-                Text(
-                    text = "A gift from ${gift.senderName}",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = mono.ink,
-                    textAlign = TextAlign.Center,
-                )
             }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("gift_reveal_content"),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = mono.card,
-                    border = BorderStroke(1.dp, mono.divider),
-                    modifier = Modifier.fillMaxWidth(),
+
+            else -> {
+                // Instant transparent unboxed reveal + confetti + auto-activated Pro Plan!
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp)
+                        .testTag("gift_reveal_content"),
                 ) {
+                    // Unboxed transparent gift card right in the middle (NO box/border/clip!)
                     SubcomposeAsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(gift.giftImageUrl.ifBlank { PRO_GIFT_CARD_IMAGE_URL })
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build(),
-                        contentDescription = gift.giftName,
-                        contentScale = ContentScale.Crop,
+                        contentDescription = "Smilesleep Pro Gift Card",
+                        contentScale = ContentScale.Fit,
                         loading = {
                             ShimmerSkeletonBox(modifier = Modifier.fillMaxSize())
                         },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1.45f)
-                            .clip(RoundedCornerShape(26.dp)),
+                            .fillMaxWidth(0.86f)
+                            .aspectRatio(1.35f),
                     )
-                }
 
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = mono.pill,
-                ) {
                     Text(
-                        text = gift.planLabel.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.8.sp,
-                        ),
+                        text = "You got Pro Plan!",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = mono.ink,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        textAlign = TextAlign.Center,
                     )
-                }
 
-                Text(
-                    text = "You got ${gift.giftName}",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = mono.ink,
-                    textAlign = TextAlign.Center,
-                )
-
-                Text(
-                    text = "From ${gift.senderName}" + if (gift.senderHandle.isNotBlank()) " (@${gift.senderHandle})" else "",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = mono.muted,
-                    textAlign = TextAlign.Center,
-                )
-
-                if (gift.message.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = mono.pill,
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF16A34A).copy(alpha = 0.14f),
                     ) {
-                        Text(
-                            text = "“${gift.message}”",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 22.sp,
-                            ),
-                            color = mono.ink,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(16.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "${gift.planLabel} is now active",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF16A34A),
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ArenaAvatar(
+                            displayName = gift.senderName,
+                            avatarBase64 = gift.senderAvatarBase64,
+                            size = 26.dp,
                         )
+                        Text(
+                            text = "From ${gift.senderName}" + if (gift.senderHandle.isNotBlank()) " (@${gift.senderHandle})" else "",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = mono.muted,
+                        )
+                    }
+
+                    if (gift.message.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = mono.pill,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "“${gift.message}”",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 22.sp,
+                                ),
+                                color = mono.ink,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = mono.accentBg,
+                            contentColor = mono.accentFg,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("gift_reveal_done_button"),
+                    ) {
+                        Text("Enjoy Pro!", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenCardsInSubscription,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, mono.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gift_reveal_redeem_button"),
+                    ) {
+                        Text("View Subscription", color = mono.ink, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                Spacer(Modifier.height(4.dp))
-
-                Button(
-                    onClick = onOpenCardsInSubscription,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = mono.accentBg,
-                        contentColor = mono.accentFg,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("gift_reveal_redeem_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CardGiftcard,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (gift.isRedeemed) "View Subscription" else "Claim in Subscribe Pro",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, mono.divider),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("gift_reveal_close_button"),
-                ) {
-                    Text("Close", color = mono.ink, fontWeight = FontWeight.SemiBold)
-                }
+                ConfettiOverlay(modifier = Modifier.fillMaxSize())
             }
         }
     }

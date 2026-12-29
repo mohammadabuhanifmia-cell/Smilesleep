@@ -498,6 +498,18 @@
     "/pro_gifts/{giftId}": {
       "schema": "ProGift",
       "description": "User-to-user Smilesleep Pro subscription gifts readable by sender, recipient, and admins; recipient can open and redeem."
+    },
+    "/wallet_cards/{userId}": {
+      "schema": "WalletCard",
+      "description": "Owner-only Smilesleep Credit Card digital wallet with Sperx balance and hashed PIN/password."
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": "WalletTransaction",
+      "description": "Owner-only immutable Sperx top-up and gift purchase ledger entries."
+    },
+    "/saved_payment_cards/{cardId}": {
+      "schema": "SavedPaymentCard",
+      "description": "Owner-only masked external card metadata (no raw CVV persisted) for faster online gift checkout."
     }
   }
 }

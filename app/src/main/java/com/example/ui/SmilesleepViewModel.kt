@@ -99,6 +99,10 @@ import com.example.data.parseArenaLastReadMap
 import com.example.data.sleepLevelForXp
 import com.example.data.todaySleepMinutesFromJson
 import com.example.data.ProGift
+import com.example.data.SavedPaymentCard
+import com.example.data.WalletCard
+import com.example.data.WalletTransaction
+import com.example.ui.components.GiftPaymentSelection
 import com.example.util.SleepActivityMonitor
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -108,6 +112,7 @@ import com.example.data.decodeMixerLevels
 import com.example.data.firebase.CloudCatalogStats
 import com.example.data.firebase.FirestoreAppUpdateRepository
 import com.example.data.firebase.FirestoreGiftRepository
+import com.example.data.firebase.FirestoreWalletRepository
 import com.example.data.firebase.GoogleAuthHelper
 import com.example.update.AppUpdateAiDrafter
 import com.example.update.AppUpdateDownloadService
@@ -394,6 +399,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private var receivedGiftsListenerJob: Job? = null
     private var sentGiftsListenerJob: Job? = null
+
+    private val walletRepo = FirestoreWalletRepository(app)
+    private val _walletCard = MutableStateFlow<WalletCard?>(null)
+    val walletCard: StateFlow<WalletCard?> = _walletCard.asStateFlow()
+
+    private val _walletTransactions = MutableStateFlow<List<WalletTransaction>>(emptyList())
+    val walletTransactions: StateFlow<List<WalletTransaction>> = _walletTransactions.asStateFlow()
+
+    private val _savedPaymentCards = MutableStateFlow<List<SavedPaymentCard>>(emptyList())
+    val savedPaymentCards: StateFlow<List<SavedPaymentCard>> = _savedPaymentCards.asStateFlow()
+
+    private val _walletBusy = MutableStateFlow(false)
+    val walletBusy: StateFlow<Boolean> = _walletBusy.asStateFlow()
+
+    private val _showPaymentMethods = MutableStateFlow(false)
+    val showPaymentMethods: StateFlow<Boolean> = _showPaymentMethods.asStateFlow()
+
+    private var walletCardListenerJob: Job? = null
+    private var walletTxListenerJob: Job? = null
+    private var savedCardsListenerJob: Job? = null
 
     val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -2140,6 +2165,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                 targetScreen = NotificationTarget.PRO_GIFT.name,
                             ),
                         )
+                        // Automatically open the recipient gift prompt window when a new gift arrives
+                        if (_activeRevealGift.value == null) {
+                            _activeRevealGift.value = gift
+                        }
                         ReminderScheduler.postSystemNotification(
                             context = app,
                             notificationId = 8890 + (gift.id.hashCode() and 0xFF),
@@ -2156,6 +2185,30 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             giftRepo.observeSentGifts(user.uid).collect { res ->
                 res.onSuccess { gifts ->
                     _sentProGifts.value = gifts
+                }
+            }
+        }
+
+        walletCardListenerJob = viewModelScope.launch {
+            walletRepo.observeWalletCard(user.uid).collect { res ->
+                res.onSuccess { card ->
+                    _walletCard.value = card
+                }
+            }
+        }
+
+        walletTxListenerJob = viewModelScope.launch {
+            walletRepo.observeTransactions(user.uid).collect { res ->
+                res.onSuccess { txs ->
+                    _walletTransactions.value = txs
+                }
+            }
+        }
+
+        savedCardsListenerJob = viewModelScope.launch {
+            walletRepo.observeSavedCards(user.uid).collect { res ->
+                res.onSuccess { cards ->
+                    _savedPaymentCards.value = cards
                 }
             }
         }
@@ -2608,6 +2661,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         userAlarmsListenerJob?.cancel()
         receivedGiftsListenerJob?.cancel()
         sentGiftsListenerJob?.cancel()
+        walletCardListenerJob?.cancel()
+        walletTxListenerJob?.cancel()
+        savedCardsListenerJob?.cancel()
         activePeerProfileJob = null
         followingListenerJob = null
         activeEventRoomJob = null
@@ -2617,6 +2673,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         userAlarmsListenerJob = null
         receivedGiftsListenerJob = null
         sentGiftsListenerJob = null
+        walletCardListenerJob = null
+        walletTxListenerJob = null
+        savedCardsListenerJob = null
         initialCloudAlarmsPushed = false
         notifSyncReady = false
         _followingUids.value = emptySet()
@@ -2633,6 +2692,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _showGiftFlow.value = false
         _activeGiftFlowRecipient.value = null
         _openSubscriptionFocusCards.value = false
+        _walletCard.value = null
+        _walletTransactions.value = emptyList()
+        _savedPaymentCards.value = emptyList()
+        _showPaymentMethods.value = false
         exploreListenerJob = null
         favoritesListenerJob = null
         storiesListenerJob = null
@@ -4288,6 +4351,161 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             _subscriptionPromptReason.value = null
             _paymentSuccessState.value = "Payment successful" to "Your ${gift.planLabel} from ${gift.senderName} is now active!"
             onDone(true, "Pro activated!")
+        }
+    }
+
+    fun openPaymentMethods() {
+        _showPaymentMethods.value = true
+    }
+
+    fun dismissPaymentMethods() {
+        _showPaymentMethods.value = false
+    }
+
+    fun createWalletCard(
+        holderName: String,
+        lockType: String,
+        secret: String,
+        faceEnabled: Boolean,
+        fingerprintEnabled: Boolean,
+        onDone: (Result<WalletCard>) -> Unit,
+    ) {
+        _walletBusy.value = true
+        viewModelScope.launch {
+            val res = walletRepo.createWalletCard(
+                holderName = holderName,
+                lockType = lockType,
+                secret = secret,
+                faceEnabled = faceEnabled,
+                fingerprintEnabled = fingerprintEnabled,
+            )
+            res.onSuccess { _walletCard.value = it }
+            _walletBusy.value = false
+            onDone(res)
+        }
+    }
+
+    fun performWalletTopUp(
+        sperxAmount: Long,
+        paymentMethodLabel: String,
+        totalPaidLabel: String,
+        currencyCode: String,
+        onDone: (Result<WalletTransaction>) -> Unit,
+    ) {
+        _walletBusy.value = true
+        viewModelScope.launch {
+            val res = walletRepo.performTopUp(
+                sperxAmount = sperxAmount,
+                paymentMethodLabel = paymentMethodLabel,
+                totalPaidLabel = totalPaidLabel,
+                currencyCode = currencyCode,
+            )
+            _walletBusy.value = false
+            onDone(res)
+        }
+    }
+
+    fun deleteSavedPaymentCard(cardId: String) {
+        viewModelScope.launch {
+            walletRepo.deleteSavedCard(cardId)
+        }
+    }
+
+    fun payAndSendProGift(
+        recipient: ArenaUserProfile,
+        planType: String,
+        message: String,
+        paymentSelection: GiftPaymentSelection,
+        sperxCost: Long,
+        paidLabel: String,
+        currencyCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        val myProf = _arenaProfile.value
+        val senderName = myProf?.displayName?.ifBlank { user.displayName.orEmpty() }
+            ?.ifBlank { "Smilesleep Friend" } ?: (user.displayName ?: "Smilesleep Friend")
+        val senderHandle = myProf?.handle.orEmpty()
+        val senderAvatar = myProf?.avatarBase64
+        _giftSending.value = true
+        viewModelScope.launch {
+            try {
+                // 1) Process payment according to selection
+                when (paymentSelection) {
+                    is GiftPaymentSelection.SmilesleepCard -> {
+                        val spendRes = walletRepo.spendForGift(
+                            sperxCost = sperxCost,
+                            giftTitle = if (planType == "lifetime") "Lifetime Pro Gift" else "Monthly Pro Gift",
+                            recipientName = recipient.displayName.ifBlank { "Friend" },
+                            relatedGiftId = null,
+                            currencyCode = currencyCode,
+                            paidLabel = paidLabel,
+                        )
+                        spendRes.onFailure { err ->
+                            _giftSending.value = false
+                            onDone(false, err.message ?: "Insufficient Sperx balance.")
+                            return@launch
+                        }
+                    }
+                    is GiftPaymentSelection.NewExternalCard -> {
+                        if (paymentSelection.saveForLater) {
+                            walletRepo.saveExternalCard(
+                                holderName = paymentSelection.holderName,
+                                cardNumberDigits = paymentSelection.numberDigits,
+                                expiry = paymentSelection.expiry,
+                                brand = paymentSelection.brand,
+                            )
+                        }
+                    }
+                    is GiftPaymentSelection.SavedExternalCard,
+                    is GiftPaymentSelection.LocalMethod -> Unit
+                }
+
+                // 2) Create the ProGift document for the recipient
+                val result = giftRepo.sendProGift(
+                    senderName = senderName,
+                    senderHandle = senderHandle,
+                    senderAvatarBase64 = senderAvatar,
+                    recipientUid = recipient.userId,
+                    recipientName = recipient.displayName.ifBlank { "Friend" },
+                    recipientHandle = recipient.handle,
+                    planType = planType,
+                    message = message,
+                )
+                _giftSending.value = false
+                result.onSuccess {
+                    onDone(true, "Gift sent!")
+                }.onFailure { err ->
+                    onDone(false, err.message ?: "Could not send gift. Please try again.")
+                }
+            } catch (e: Exception) {
+                _giftSending.value = false
+                onDone(false, e.message ?: "Payment failed. Please try again.")
+            }
+        }
+    }
+
+    fun autoActivateProGift(gift: ProGift) {
+        if (gift.isRedeemed) return
+        val user = Firebase.auth.currentUser ?: return
+        viewModelScope.launch {
+            giftRepo.markGiftRedeemed(gift.id)
+            val now = System.currentTimeMillis()
+            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+            val isLifetime = gift.planType == "lifetime"
+            val upgraded = cur.copy(
+                planType = if (isLifetime) "lifetime" else "monthly",
+                aiCredits = maxOf(cur.aiCredits, PRO_MONTHLY_AI_CREDITS),
+                proExpiresAtMs = if (isLifetime) 0L else maxOf(cur.proExpiresAtMs, now) + MONTH_MILLIS,
+                creditsResetAtMs = now + MONTH_MILLIS,
+                paymentMethod = "Gift Card from ${gift.senderName}",
+            )
+            repo.saveLocalEntitlement(upgraded)
+            repo.syncEntitlementToCloud(upgraded)
         }
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,6 +92,7 @@ import com.example.data.HEALTHY_MIN_SLEEP_MINUTES
 import com.example.data.SleepSessionLogEntity
 import com.example.data.guardianRankTitle
 import com.example.data.parseDailySleepMap
+import com.example.data.parseSleepMoodMap
 import com.example.data.todaySleepDateKey
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
@@ -98,11 +100,54 @@ import com.example.ui.components.CosmeticMediaSupport
 import com.example.ui.theme.SmileTheme
 import com.example.util.FormatUtils
 import com.example.util.SleepActivityMonitor
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private data class AnalyticsMonoPalette(
+    val isNight: Boolean,
+    val bg: Color,
+    val card: Color,
+    val pill: Color,
+    val ink: Color,
+    val muted: Color,
+    val divider: Color,
+    val accentBg: Color,
+    val accentFg: Color,
+)
+
+@Composable
+private fun rememberAnalyticsPalette(): AnalyticsMonoPalette {
+    val isNight = SmileTheme.colors.isNight
+    return remember(isNight) {
+        if (isNight) {
+            AnalyticsMonoPalette(
+                isNight = true,
+                bg = Color(0xFF0B0B0D),
+                card = Color(0xFF151518),
+                pill = Color(0xFF222226),
+                ink = Color(0xFFFFFFFF),
+                muted = Color(0xFF94A3B8),
+                divider = Color(0xFF27272E),
+                accentBg = Color(0xFFFFFFFF),
+                accentFg = Color(0xFF0B0B0D),
+            )
+        } else {
+            AnalyticsMonoPalette(
+                isNight = false,
+                bg = Color(0xFFF8FAFC),
+                card = Color(0xFFFFFFFF),
+                pill = Color(0xFFF1F5F9),
+                ink = Color(0xFF0F172A),
+                muted = Color(0xFF64748B),
+                divider = Color(0xFFE2E8F0),
+                accentBg = Color(0xFF0F172A),
+                accentFg = Color(0xFFFFFFFF),
+            )
+        }
+    }
+}
 
 private data class DailySleepBarEntry(
     val dateKey: String,
@@ -121,25 +166,10 @@ private data class WakeMoodOption(
 
 private val WAKE_MOOD_OPTIONS = listOf(
     WakeMoodOption("refreshed", "Refreshed", Icons.Rounded.WbSunny, Color(0xFF10B981)),
-    WakeMoodOption("rested", "Rested", Icons.Rounded.SentimentSatisfiedAlt, Color(0xFF2563EB)),
+    WakeMoodOption("rested", "Rested", Icons.Rounded.SentimentSatisfiedAlt, Color(0xFF3B82F6)),
     WakeMoodOption("okay", "Okay", Icons.Rounded.SentimentNeutral, Color(0xFFD97706)),
     WakeMoodOption("tired", "Tired", Icons.Rounded.SentimentDissatisfied, Color(0xFFE11D48)),
 )
-
-private fun parseSleepMoodMap(rawJson: String): Map<String, String> {
-    if (rawJson.isBlank()) return emptyMap()
-    return runCatching {
-        val obj = JSONObject(rawJson)
-        val out = mutableMapOf<String, String>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = obj.optString(k, "").trim()
-            if (v.isNotBlank()) out[k] = v
-        }
-        out
-    }.getOrDefault(emptyMap())
-}
 
 @Composable
 fun SleepAnalyticsScreen(
@@ -162,24 +192,49 @@ fun SleepAnalyticsScreen(
 ) {
     BackHandler(onBack = onDismiss)
 
+    val mono = rememberAnalyticsPalette()
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = My Sleep, 1 = Community
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = My Analytics, 1 = Community Sleep
     var chartWindowDays by remember { mutableIntStateOf(7) } // 7 or 14
     var communitySortMode by remember { mutableIntStateOf(0) } // 0 = Today, 1 = Average
 
-    val dailyMap = remember(dailySleepJson) { parseDailySleepMap(dailySleepJson) }
-    val moodMap = remember(sleepMoodJson) { parseSleepMoodMap(sleepMoodJson) }
+    val todayKey = remember { todaySleepDateKey() }
+
+    // Merge local DataStore + cloud profile dailySleepJson + Room sleepLogs + live todaySleepMinutes
+    // so Daily Sleep History and Sleep Trend NEVER fall out of sync across days or reinstalls.
+    val dailyMap = remember(dailySleepJson, myProfile?.dailySleepJson, sleepLogs, todayKey, todaySleepMinutes) {
+        val localParsed = parseDailySleepMap(dailySleepJson)
+        val cloudParsed = parseDailySleepMap(myProfile?.dailySleepJson.orEmpty())
+        val logsByDay = sleepLogs
+            .groupBy { todaySleepDateKey(it.endedAt) }
+            .mapValues { (_, list) -> list.sumOf { it.durationMinutes }.coerceIn(0, 1440) }
+        val merged = linkedMapOf<String, Int>()
+        (localParsed.keys + cloudParsed.keys + logsByDay.keys).forEach { k ->
+            val v = maxOf(localParsed[k] ?: 0, cloudParsed[k] ?: 0, logsByDay[k] ?: 0).coerceIn(0, 1440)
+            if (v > 0) merged[k] = v
+        }
+        val todayMerged = maxOf(merged[todayKey] ?: 0, todaySleepMinutes).coerceIn(0, 1440)
+        if (todayMerged > 0) {
+            merged[todayKey] = todayMerged
+        }
+        merged.toMap()
+    }
+
+    val moodMap = remember(sleepMoodJson, myProfile?.sleepMoodJson) {
+        val cloudMoods = parseSleepMoodMap(myProfile?.sleepMoodJson.orEmpty())
+        val localMoods = parseSleepMoodMap(sleepMoodJson)
+        cloudMoods + localMoods
+    }
+
     val sortedHistory = remember(dailyMap) {
         dailyMap.entries
             .filter { it.value > 0 }
             .sortedByDescending { it.key }
     }
-    val todayKey = remember { todaySleepDateKey() }
     val todayMoodId = moodMap[todayKey]
     val inTrackingWindow = remember { SleepActivityMonitor.isInsideSleepWindow() }
 
-    val chartEntries = remember(dailyMap, chartWindowDays, todayKey, todaySleepMinutes) {
+    val chartEntries = remember(dailyMap, chartWindowDays, todayKey) {
         val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
         val shortDateFmt = SimpleDateFormat("d MMM", Locale.getDefault())
@@ -191,7 +246,7 @@ fun SleepAnalyticsScreen(
             cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
             val key = todaySleepDateKey(cal.timeInMillis)
             val parsedDate = runCatching { parser.parse(key) }.getOrNull() ?: Date(cal.timeInMillis)
-            val mins = dailyMap[key] ?: if (key == todayKey) todaySleepMinutes else 0
+            val mins = dailyMap[key] ?: 0
             list.add(
                 DailySleepBarEntry(
                     dateKey = key,
@@ -208,41 +263,47 @@ fun SleepAnalyticsScreen(
     var selectedBarIndex by remember(chartWindowDays) { mutableIntStateOf(chartWindowDays - 1) }
     val selectedBar = chartEntries.getOrNull(selectedBarIndex.coerceIn(0, (chartEntries.size - 1).coerceAtLeast(0)))
 
-    val effectiveToday = maxOf(todaySleepMinutes, dailyMap[todayKey] ?: 0)
+    val effectiveToday = dailyMap[todayKey] ?: 0
+    val effectiveAvg = remember(avgSleepMinutes, sortedHistory) {
+        if (sortedHistory.isNotEmpty()) {
+            val computed = (sortedHistory.sumOf { it.value }.toDouble() / sortedHistory.size.toDouble()).toInt()
+            maxOf(avgSleepMinutes, computed).coerceIn(0, 1440)
+        } else {
+            avgSleepMinutes.coerceIn(0, 1440)
+        }
+    }
     val goalProgress = (effectiveToday.toFloat() / HEALTHY_MIN_SLEEP_MINUTES.toFloat()).coerceIn(0f, 1f)
-    val avgGoalProgress = (avgSleepMinutes.toFloat() / HEALTHY_MIN_SLEEP_MINUTES.toFloat()).coerceIn(0f, 1f)
+    val avgGoalProgress = (effectiveAvg.toFloat() / HEALTHY_MIN_SLEEP_MINUTES.toFloat()).coerceIn(0f, 1f)
     val totalTrackedMinutes = remember(sortedHistory) { sortedHistory.sumOf { it.value } }
     val bestDayEntry = remember(sortedHistory) { sortedHistory.maxByOrNull { it.value } }
     val trackedDaysCount = sortedHistory.size
 
-    // Circular Diagram Metrics (computed 100% from real logged data)
+    // Circular Diagram Metrics (computed 100% from merged logged data)
     val goalRate = remember(sortedHistory) {
         if (sortedHistory.isEmpty()) 0f
         else sortedHistory.count { it.value >= HEALTHY_MIN_SLEEP_MINUTES }.toFloat() / sortedHistory.size.toFloat()
     }
-    val consistency7d = remember(dailyMap, todayKey, todaySleepMinutes) {
+    val consistency7d = remember(dailyMap) {
         val cal = Calendar.getInstance()
         var logged = 0
         for (daysAgo in 6 downTo 0) {
             cal.timeInMillis = System.currentTimeMillis()
             cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
             val key = todaySleepDateKey(cal.timeInMillis)
-            val mins = dailyMap[key] ?: if (key == todayKey) todaySleepMinutes else 0
-            if (mins > 0) logged++
+            if ((dailyMap[key] ?: 0) > 0) logged++
         }
         logged.toFloat() / 7f
     }
-    val restScore = remember(avgSleepMinutes, streakDays, goalRate) {
-        if (avgSleepMinutes <= 0) 0f
+    val restScore = remember(effectiveAvg, streakDays, goalRate) {
+        if (effectiveAvg <= 0) 0f
         else {
-            val durPart = (avgSleepMinutes.toFloat() / 420f).coerceIn(0f, 1f) * 0.60f
+            val durPart = (effectiveAvg.toFloat() / 420f).coerceIn(0f, 1f) * 0.60f
             val goalPart = goalRate * 0.25f
             val streakPart = (streakDays.coerceAtMost(7).toFloat() / 7f) * 0.15f
             (durPart + goalPart + streakPart).coerceIn(0f, 1f)
         }
     }
 
-    // Real Sweet-Spot Insight from Morning Wake Check-Ins + logged sleep duration
     val sweetSpotResult = remember(dailyMap, moodMap) {
         val goodDurations = moodMap.entries
             .filter { it.value == "refreshed" || it.value == "rested" }
@@ -278,7 +339,7 @@ fun SleepAnalyticsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(mono.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("sleep_analytics_screen"),
         contentAlignment = Alignment.TopCenter,
@@ -288,17 +349,18 @@ fun SleepAnalyticsScreen(
                 .fillMaxSize()
                 .widthIn(max = 600.dp),
         ) {
-            // Top Bar
+            // Standard AlarmsScreen-style Top Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = smile.mutedPill,
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
@@ -309,50 +371,54 @@ fun SleepAnalyticsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            tint = mono.ink,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Sleep Analytics",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = MaterialTheme.colorScheme.onBackground,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp,
+                        ),
+                        color = mono.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Overnight window 9:00 PM – 3:00 PM",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val metGoal = effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) smile.successSoft else smile.blueSoft,
+                    color = if (metGoal) smile.successSoft else mono.card,
                     border = BorderStroke(
                         1.dp,
-                        (if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) smile.successIcon else primary).copy(alpha = 0.28f),
+                        if (metGoal) smile.successIcon.copy(alpha = 0.35f) else mono.divider,
                     ),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) Icons.Rounded.CheckCircle else Icons.Rounded.NightsStay,
+                            imageVector = if (metGoal) Icons.Rounded.CheckCircle else Icons.Rounded.NightsStay,
                             contentDescription = null,
-                            tint = if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) smile.successIcon else primary,
+                            tint = if (metGoal) smile.successIcon else mono.ink,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) "Goal Met" else "6h Goal",
+                            text = if (metGoal) "Goal Met" else "6h Goal",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (effectiveToday >= HEALTHY_MIN_SLEEP_MINUTES) smile.successIcon else primary,
+                            color = if (metGoal) smile.successIcon else mono.ink,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -360,49 +426,57 @@ fun SleepAnalyticsScreen(
                 }
             }
 
-            // Segmented Switch: My Sleep / Community
-            Row(
+            // Unified Monochrome Segmented Switch: My Analytics / Community Sleep
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = mono.pill,
+                border = BorderStroke(1.dp, mono.divider),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf(
-                    "My Analytics" to Icons.Rounded.AutoGraph,
-                    "Community Sleep" to Icons.Rounded.Groups,
-                ).forEachIndexed { idx, (label, icon) ->
-                    val selected = activeTab == idx
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) primary else smile.mutedPill,
-                        border = if (selected) null else BorderStroke(1.dp, smile.divider),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { activeTab = idx }
-                            .testTag(if (idx == 0) "sleep_analytics_tab_mine" else "sleep_analytics_tab_community"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        "My Analytics" to Icons.Rounded.AutoGraph,
+                        "Community Sleep" to Icons.Rounded.Groups,
+                    ).forEachIndexed { idx, (label, icon) ->
+                        val selected = activeTab == idx
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) mono.accentBg else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { activeTab = idx }
+                                .testTag(if (idx == 0) "sleep_analytics_tab_mine" else "sleep_analytics_tab_community"),
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) mono.accentFg else mono.muted,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) mono.accentFg else mono.muted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -414,7 +488,7 @@ fun SleepAnalyticsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Animated Sleeping Profile Hero with Dual-Ring Circular Gauge
+                    // Profile Hero with Dual-Ring Circular Gauge
                     item(key = "analytics_hero") {
                         SleepAnalyticsProfileHero(
                             displayName = heroName,
@@ -426,19 +500,19 @@ fun SleepAnalyticsScreen(
                             designUrl = resolvedDesign,
                             guardianLevel = dreamGuardStats.guardianLevel,
                             todayMinutes = effectiveToday,
-                            avgMinutes = avgSleepMinutes,
+                            avgMinutes = effectiveAvg,
                             goalProgress = goalProgress,
                             avgGoalProgress = avgGoalProgress,
                             inTrackingWindow = inTrackingWindow,
                         )
                     }
 
-                    // Circular Diagrams Trio Card (modern gauge overview)
+                    // Rest Overview Rings Card
                     item(key = "circular_overview_card") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = smile.cardSurface,
-                            border = BorderStroke(1.dp, smile.divider),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("sleep_analytics_rings_card"),
@@ -455,16 +529,17 @@ fun SleepAnalyticsScreen(
                                     Text(
                                         text = "Rest Overview Rings",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = mono.ink,
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = smile.mutedPill,
+                                        color = mono.pill,
+                                        border = BorderStroke(1.dp, mono.divider),
                                     ) {
                                         Text(
                                             text = "$trackedDaysCount night${if (trackedDaysCount == 1) "" else "s"}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             maxLines = 1,
                                         )
@@ -472,30 +547,33 @@ fun SleepAnalyticsScreen(
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     CircularMetricGauge(
                                         label = "Goal Rate",
                                         sublabel = "Days >= 6h",
                                         progress = goalRate,
-                                        accentColor = smile.successIcon,
-                                        trackColor = smile.mutedPill,
+                                        accentColor = Color(0xFF10B981),
+                                        accentEndColor = Color(0xFF059669),
+                                        mono = mono,
                                         modifier = Modifier.weight(1f),
                                     )
                                     CircularMetricGauge(
                                         label = "Consistency",
                                         sublabel = "Last 7 days",
                                         progress = consistency7d,
-                                        accentColor = primary,
-                                        trackColor = smile.mutedPill,
+                                        accentColor = Color(0xFF3B82F6),
+                                        accentEndColor = Color(0xFF4F46E5),
+                                        mono = mono,
                                         modifier = Modifier.weight(1f),
                                     )
                                     CircularMetricGauge(
                                         label = "Rest Score",
                                         sublabel = "Duration & streak",
                                         progress = restScore,
-                                        accentColor = Color(0xFF7C3AED),
-                                        trackColor = smile.mutedPill,
+                                        accentColor = Color(0xFF8B5CF6),
+                                        accentEndColor = Color(0xFF6D28D9),
+                                        mono = mono,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -503,22 +581,23 @@ fun SleepAnalyticsScreen(
                         }
                     }
 
-                    // Inline Rare Feature: Morning Wake Check-In Strip + Personal Sweet-Spot Insight
+                    // Morning Wake Check-In Card
                     item(key = "wake_checkin_strip") {
                         WakeCheckInCard(
                             selectedMoodId = todayMoodId,
                             sweetSpotMinutes = sweetSpotResult.first,
                             pairedCount = sweetSpotResult.second,
+                            mono = mono,
                             onSelectMood = { moodId -> onSetSleepMood(todayKey, moodId) },
                         )
                     }
 
-                    // Healthy sleep alert banner when today is below 6h (real data only)
+                    // Healthy sleep notice when today is below 6h
                     if (effectiveToday in 1 until HEALTHY_MIN_SLEEP_MINUTES) {
                         item(key = "low_sleep_card") {
                             val needed = HEALTHY_MIN_SLEEP_MINUTES - effectiveToday
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 color = smile.amberSoft,
                                 border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth(),
@@ -546,12 +625,12 @@ fun SleepAnalyticsScreen(
                                         Text(
                                             text = "Below 6-hour rest target",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                         )
                                         Text(
                                             text = "${FormatUtils.formatMinutesReadable(needed)} more sleep tonight keeps your rhythm balanced.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                         )
                                     }
                                 }
@@ -559,7 +638,7 @@ fun SleepAnalyticsScreen(
                         }
                     }
 
-                    // Real Key Metric Grid
+                    // Clean Monochrome Metric Tiles Grid
                     item(key = "metrics_row") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -568,17 +647,15 @@ fun SleepAnalyticsScreen(
                             AnalyticsMetricTile(
                                 icon = Icons.Rounded.TrendingUp,
                                 label = "Average / Day",
-                                value = if (avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(avgSleepMinutes) else "No data",
-                                tint = primary,
-                                bg = smile.blueSoft,
+                                value = if (effectiveAvg > 0) FormatUtils.formatMinutesReadable(effectiveAvg) else "No data",
+                                mono = mono,
                                 modifier = Modifier.weight(1f),
                             )
                             AnalyticsMetricTile(
                                 icon = Icons.Rounded.LocalFireDepartment,
                                 label = "Sleep Streak",
                                 value = if (streakDays > 0) "$streakDays day${if (streakDays == 1) "" else "s"}" else "0 days",
-                                tint = smile.amberIcon,
-                                bg = smile.amberSoft,
+                                mono = mono,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -593,27 +670,25 @@ fun SleepAnalyticsScreen(
                                 icon = Icons.Rounded.CalendarMonth,
                                 label = "Tracked Days",
                                 value = "$trackedDaysCount",
-                                tint = smile.successIcon,
-                                bg = smile.successSoft,
+                                mono = mono,
                                 modifier = Modifier.weight(1f),
                             )
                             AnalyticsMetricTile(
                                 icon = Icons.Rounded.Schedule,
                                 label = "Best Night",
                                 value = bestDayEntry?.let { FormatUtils.formatMinutesReadable(it.value) } ?: "No data",
-                                tint = Color(0xFF7C3AED),
-                                bg = Color(0xFF7C3AED).copy(alpha = if (smile.isNight) 0.22f else 0.11f),
+                                mono = mono,
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
 
-                    // Interactive Canvas Chart
+                    // Sleep Trend Chart Card
                     item(key = "sleep_bar_chart") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = smile.cardSurface,
-                            border = BorderStroke(1.dp, smile.divider),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -629,50 +704,69 @@ fun SleepAnalyticsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Timeline,
-                                            contentDescription = null,
-                                            tint = primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(mono.pill),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Timeline,
+                                                contentDescription = null,
+                                                tint = mono.ink,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                         Text(
                                             text = "Sleep Trend",
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(7, 14).forEach { days ->
-                                            val chosen = chartWindowDays == days
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = if (chosen) primary else smile.mutedPill,
-                                                modifier = Modifier
-                                                    .height(40.dp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .clickable { chartWindowDays = days },
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    // Unified Single-Container Segmented Pill Toggle (7d / 14d)
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = mono.pill,
+                                        border = BorderStroke(1.dp, mono.divider),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            listOf(7, 14).forEach { days ->
+                                                val chosen = chartWindowDays == days
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = if (chosen) mono.accentBg else Color.Transparent,
+                                                    modifier = Modifier
+                                                        .height(34.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .clickable { chartWindowDays = days },
                                                 ) {
-                                                    Text(
-                                                        text = "${days}d",
-                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                        color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                    )
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "${days}d",
+                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (chosen) mono.accentFg else mono.muted,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                // Selected Day Pill
+                                // Selected Day Summary Pill
                                 selectedBar?.let { bar ->
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = smile.blueSoft,
+                                        color = mono.pill,
+                                        border = BorderStroke(1.dp, mono.divider),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
@@ -683,7 +777,7 @@ fun SleepAnalyticsScreen(
                                             Text(
                                                 text = if (bar.isToday) "Today (${bar.fullDateLabel})" else bar.fullDateLabel,
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = mono.ink,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f),
@@ -692,7 +786,7 @@ fun SleepAnalyticsScreen(
                                             Text(
                                                 text = if (bar.minutes > 0) FormatUtils.formatMinutesReadable(bar.minutes) else "No sleep logged",
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = primary,
+                                                color = Color(0xFF3B82F6),
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
@@ -703,9 +797,7 @@ fun SleepAnalyticsScreen(
                                 SleepBarChartCanvas(
                                     entries = chartEntries,
                                     selectedIndex = selectedBarIndex.coerceIn(0, (chartEntries.size - 1).coerceAtLeast(0)),
-                                    primaryColor = primary,
-                                    goalLineColor = smile.successIcon,
-                                    trackColor = smile.mutedPill,
+                                    mono = mono,
                                     onSelectBar = { selectedBarIndex = it },
                                 )
 
@@ -715,9 +807,9 @@ fun SleepAnalyticsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "9:00 PM – 3:00 PM only • Dashed = 6h target",
+                                        text = "9:00 PM – 3:00 PM window • Tap any bar",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -727,7 +819,7 @@ fun SleepAnalyticsScreen(
                                         Text(
                                             text = "Total ${FormatUtils.formatMinutesReadable(totalTrackedMinutes)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = primary,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -745,7 +837,7 @@ fun SleepAnalyticsScreen(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mono.muted,
                             modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                         )
                     }
@@ -754,7 +846,8 @@ fun SleepAnalyticsScreen(
                         item(key = "empty_history") {
                             EmptySleepIllustrationCard(
                                 title = "No recorded nights yet",
-                                subtitle = "Overnight sleep between 9:00 PM and 3:00 PM appears here automatically for your account.",
+                                subtitle = "Your overnight sleep logs (9 PM – 3 PM) will show up here automatically.",
+                                mono = mono,
                             )
                         }
                     } else {
@@ -764,14 +857,14 @@ fun SleepAnalyticsScreen(
                             val barFraction = (mins.toFloat() / 540f).coerceIn(0.06f, 1f)
                             val dayMood = WAKE_MOOD_OPTIONS.firstOrNull { it.id == moodMap[dateKey] }
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = smile.cardSurface,
-                                border = BorderStroke(1.dp, smile.divider),
+                                shape = RoundedCornerShape(22.dp),
+                                color = mono.card,
+                                border = BorderStroke(1.dp, mono.divider),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -786,20 +879,20 @@ fun SleepAnalyticsScreen(
                                             Icon(
                                                 imageVector = if (metGoal) Icons.Rounded.CheckCircle else Icons.Rounded.Bedtime,
                                                 contentDescription = null,
-                                                tint = if (metGoal) smile.successIcon else primary,
+                                                tint = if (metGoal) Color(0xFF10B981) else Color(0xFF3B82F6),
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Text(
                                                 text = if (dateKey == todayKey) "$formattedDate (Today)" else formattedDate,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = mono.ink,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             dayMood?.let { mood ->
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = mood.color.copy(alpha = if (smile.isNight) 0.22f else 0.12f),
+                                                    color = mood.color.copy(alpha = if (mono.isNight) 0.22f else 0.12f),
                                                 ) {
                                                     Text(
                                                         text = mood.label,
@@ -818,7 +911,7 @@ fun SleepAnalyticsScreen(
                                         Text(
                                             text = FormatUtils.formatMinutesReadable(mins),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (metGoal) smile.successIcon else primary,
+                                            color = if (metGoal) Color(0xFF10B981) else Color(0xFF3B82F6),
                                             maxLines = 1,
                                             softWrap = false,
                                         )
@@ -826,16 +919,22 @@ fun SleepAnalyticsScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(8.dp)
+                                            .height(7.dp)
                                             .clip(RoundedCornerShape(50))
-                                            .background(smile.mutedPill),
+                                            .background(mono.pill),
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(barFraction)
-                                                .height(8.dp)
+                                                .height(7.dp)
                                                 .clip(RoundedCornerShape(50))
-                                                .background(if (metGoal) smile.successIcon else primary),
+                                                .background(
+                                                    if (metGoal) {
+                                                        Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF059669)))
+                                                    } else {
+                                                        Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF4F46E5)))
+                                                    },
+                                                ),
                                         )
                                     }
                                 }
@@ -852,17 +951,17 @@ fun SleepAnalyticsScreen(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                                 modifier = Modifier.padding(start = 4.dp, top = 6.dp),
                             )
                         }
-                        items(sleepLogs.take(12), key = { "log_${it.id}" }) { log ->
+                        items(sleepLogs.take(15), key = { "sess_${it.id}" }) { log ->
                             val timeFmt = remember { SimpleDateFormat("MMM d • h:mm a", Locale.getDefault()) }
                             val endFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = smile.mutedPill.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, smile.divider),
+                                shape = RoundedCornerShape(20.dp),
+                                color = mono.card,
+                                border = BorderStroke(1.dp, mono.divider),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
@@ -874,35 +973,35 @@ fun SleepAnalyticsScreen(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(smile.blueSoft),
+                                            .background(mono.pill),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.NightsStay,
                                             contentDescription = null,
-                                            tint = primary,
-                                            modifier = Modifier.size(19.dp),
+                                            tint = mono.ink,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = log.sourceSummary.ifBlank { "Sleep Session" },
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = "${timeFmt.format(Date(log.startedAt))} – ${endFmt.format(Date(log.endedAt))}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             maxLines = 1,
                                         )
                                     }
                                     Text(
                                         text = FormatUtils.formatMinutesReadable(log.durationMinutes),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = primary,
+                                        color = mono.ink,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -914,7 +1013,7 @@ fun SleepAnalyticsScreen(
                     item { Spacer(Modifier.height(28.dp)) }
                 }
             } else {
-                // Community Sleep Comparison Tab (100% real Arena directory members)
+                // Community Sleep Comparison Tab (monochrome styled, 100% real directory data)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -922,9 +1021,9 @@ fun SleepAnalyticsScreen(
                 ) {
                     item(key = "community_sort_row") {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = smile.cardSurface,
-                            border = BorderStroke(1.dp, smile.divider),
+                            shape = RoundedCornerShape(20.dp),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -937,27 +1036,39 @@ fun SleepAnalyticsScreen(
                                 Text(
                                     text = "Sort by",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mono.muted,
                                     modifier = Modifier.padding(start = 4.dp),
                                 )
-                                listOf("Today Sleep", "Daily Avg").forEachIndexed { idx, label ->
-                                    val chosen = communitySortMode == idx
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (chosen) primary else smile.mutedPill,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable { communitySortMode = idx },
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = mono.pill,
+                                    border = BorderStroke(1.dp, mono.divider),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                            )
+                                        listOf("Today Sleep", "Daily Avg").forEachIndexed { idx, label ->
+                                            val chosen = communitySortMode == idx
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (chosen) mono.accentBg else Color.Transparent,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { communitySortMode = idx },
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = if (chosen) mono.accentFg else mono.muted,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -970,6 +1081,7 @@ fun SleepAnalyticsScreen(
                             EmptySleepIllustrationCard(
                                 title = "No community sleep logs yet",
                                 subtitle = "Signed-in members who sync their sleep activity appear here automatically.",
+                                mono = mono,
                             )
                         }
                     } else {
@@ -979,7 +1091,7 @@ fun SleepAnalyticsScreen(
                                 0 -> Color(0xFFD97706)
                                 1 -> Color(0xFF64748B)
                                 2 -> Color(0xFFB45309)
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> mono.muted
                             }
                             val decoUrl = remember(member, cosmetics) {
                                 CosmeticMediaSupport.resolveCosmeticSource(
@@ -990,10 +1102,10 @@ fun SleepAnalyticsScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = if (isMe) smile.blueSoft else smile.cardSurface,
+                                color = mono.card,
                                 border = BorderStroke(
-                                    if (isMe) 1.4.dp else 1.dp,
-                                    if (isMe) primary.copy(alpha = 0.5f) else smile.divider,
+                                    if (isMe) 1.6.dp else 1.dp,
+                                    if (isMe) mono.ink else mono.divider,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1024,7 +1136,7 @@ fun SleepAnalyticsScreen(
                                         Text(
                                             text = if (isMe) "${member.displayName} (You)" else member.displayName,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = mono.ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1037,7 +1149,7 @@ fun SleepAnalyticsScreen(
                                                 }
                                             }.ifBlank { "Smilesleep Member" },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1048,7 +1160,7 @@ fun SleepAnalyticsScreen(
                                         Text(
                                             text = if (primaryMins > 0) FormatUtils.formatMinutesReadable(primaryMins) else "—",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = primary,
+                                            color = mono.ink,
                                         )
                                         Text(
                                             text = if (communitySortMode == 0) {
@@ -1057,7 +1169,7 @@ fun SleepAnalyticsScreen(
                                                 if (secondaryMins > 0) "Today ${FormatUtils.formatMinutesReadable(secondaryMins)}" else "Daily avg"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = mono.muted,
                                             maxLines = 1,
                                         )
                                     }
@@ -1107,19 +1219,19 @@ private fun SleepAnalyticsProfileHero(
     )
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        shadowElevation = 4.dp,
+        shadowElevation = 3.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp)),
+            .clip(RoundedCornerShape(24.dp)),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF312E81)),
+                        colors = listOf(Color(0xFF0B0F19), Color(0xFF141824), Color(0xFF1E293B)),
                     ),
                 ),
         ) {
@@ -1139,9 +1251,9 @@ private fun SleepAnalyticsProfileHero(
                     0.46f to 0.82f, 0.92f to 0.78f,
                 )
                 stars.forEachIndexed { idx, (fx, fy) ->
-                    val r = if (idx % 3 == 0) 2.5.dp.toPx() else 1.5.dp.toPx()
+                    val r = if (idx % 3 == 0) 2.2.dp.toPx() else 1.3.dp.toPx()
                     drawCircle(
-                        color = Color(0xFFFEF08A).copy(alpha = 0.45f + (idx % 3) * 0.12f),
+                        color = Color(0xFFFEF08A).copy(alpha = 0.40f + (idx % 3) * 0.10f),
                         radius = r,
                         center = Offset(size.width * fx, size.height * fy),
                     )
@@ -1154,7 +1266,7 @@ private fun SleepAnalyticsProfileHero(
                     lineTo(size.width, size.height)
                     close()
                 }
-                drawPath(wave, color = Color.White.copy(alpha = 0.08f))
+                drawPath(wave, color = Color.White.copy(alpha = 0.06f))
             }
 
             Column(
@@ -1210,7 +1322,7 @@ private fun SleepAnalyticsProfileHero(
                         Text(
                             text = "Lv.$guardianLevel • ${guardianRankTitle(guardianLevel)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                         )
                         Text(
@@ -1222,13 +1334,13 @@ private fun SleepAnalyticsProfileHero(
                         Text(
                             text = if (avgMinutes > 0) "Daily avg ${FormatUtils.formatMinutesReadable(avgMinutes)}" else "Sleep inside 9 PM–3 PM to track",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    // Dual-Ring Circular Goal Gauge (Outer = Today, Inner = Daily Avg)
+                    // Dual-Ring Circular Goal Gauge
                     Box(
                         modifier = Modifier.size(84.dp),
                         contentAlignment = Alignment.Center,
@@ -1236,15 +1348,13 @@ private fun SleepAnalyticsProfileHero(
                         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                             val outerStroke = 7.dp.toPx()
                             val innerStroke = 5.dp.toPx()
-                            // Outer Track
                             drawArc(
-                                color = Color.White.copy(alpha = 0.16f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 startAngle = -90f,
                                 sweepAngle = 360f,
                                 useCenter = false,
                                 style = Stroke(width = outerStroke, cap = StrokeCap.Round),
                             )
-                            // Outer Today Progress
                             drawArc(
                                 color = if (animTodayRing >= 1f) Color(0xFF34D399) else Color(0xFFFDE047),
                                 startAngle = -90f,
@@ -1252,11 +1362,10 @@ private fun SleepAnalyticsProfileHero(
                                 useCenter = false,
                                 style = Stroke(width = outerStroke, cap = StrokeCap.Round),
                             )
-                            // Inner Ring Inset
                             val inset = outerStroke + 4.dp.toPx()
                             val innerSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                             drawArc(
-                                color = Color.White.copy(alpha = 0.12f),
+                                color = Color.White.copy(alpha = 0.10f),
                                 startAngle = -90f,
                                 sweepAngle = 360f,
                                 useCenter = false,
@@ -1284,7 +1393,7 @@ private fun SleepAnalyticsProfileHero(
                             Text(
                                 text = "6h goal",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = Color.White.copy(alpha = 0.78f),
+                                color = Color.White.copy(alpha = 0.72f),
                                 maxLines = 1,
                             )
                         }
@@ -1299,7 +1408,7 @@ private fun SleepAnalyticsProfileHero(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
+                        color = Color.White.copy(alpha = 0.12f),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1351,66 +1460,125 @@ private fun CircularMetricGauge(
     sublabel: String,
     progress: Float,
     accentColor: Color,
-    trackColor: Color,
+    accentEndColor: Color,
+    mono: AnalyticsMonoPalette,
     modifier: Modifier = Modifier,
 ) {
+    val clamped = progress.coerceIn(0f, 1f)
     val animProg by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
+        targetValue = clamped,
         animationSpec = tween(750, easing = FastOutSlowInEasing),
         label = "gauge_$label",
     )
-    Column(
-        modifier = modifier.padding(horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val subCardBg = accentColor.copy(alpha = if (mono.isNight) 0.11f else 0.06f)
+    val subCardBorder = accentColor.copy(alpha = if (mono.isNight) 0.25f else 0.18f)
+    val ringTrackColor = if (mono.isNight) Color.White.copy(alpha = 0.10f) else accentColor.copy(alpha = 0.13f)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = subCardBg,
+        border = BorderStroke(1.dp, subCardBorder),
+        modifier = modifier,
     ) {
-        Box(
-            modifier = Modifier.size(78.dp),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-                val strokeW = 7.5.dp.toPx()
-                drawArc(
-                    color = trackColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                )
-                if (animProg > 0f) {
+            Box(
+                modifier = Modifier.size(84.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(5.dp)) {
+                    val strokeW = 9.dp.toPx()
+                    val pad = strokeW / 2f
+                    val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                    val arcTopLeft = Offset(pad, pad)
+
+                    // Smooth full track
                     drawArc(
-                        color = accentColor,
+                        color = ringTrackColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * animProg,
+                        sweepAngle = 360f,
                         useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
                         style = Stroke(width = strokeW, cap = StrokeCap.Round),
                     )
+
+                    if (animProg > 0.005f) {
+                        // Subtle outer ambient glow shadow matching the ring accent color
+                        drawArc(
+                            color = accentColor.copy(alpha = 0.20f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animProg,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokeW + 4.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                        // Primary rounded-cap gradient progress arc
+                        drawArc(
+                            brush = Brush.linearGradient(
+                                colors = listOf(accentColor, accentEndColor),
+                                start = Offset(0f, 0f),
+                                end = Offset(size.width, size.height),
+                            ),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animProg,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                        )
+                    } else {
+                        // 0% empty-state accent dot cleanly anchored at 12 o'clock
+                        val topCenter = Offset(size.width / 2f, pad)
+                        drawCircle(
+                            color = accentColor.copy(alpha = 0.22f),
+                            radius = strokeW * 0.72f,
+                            center = topCenter,
+                        )
+                        drawCircle(
+                            color = accentColor,
+                            radius = strokeW * 0.42f,
+                            center = topCenter,
+                        )
+                    }
                 }
+                Text(
+                    text = "${(clamped * 100).toInt()}%",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = mono.ink,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
-            Text(
-                text = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = mono.ink,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = sublabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = mono.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = sublabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1419,14 +1587,13 @@ private fun WakeCheckInCard(
     selectedMoodId: String?,
     sweetSpotMinutes: Int,
     pairedCount: Int,
+    mono: AnalyticsMonoPalette,
     onSelectMood: (String) -> Unit,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wake_checkin_card"),
@@ -1438,19 +1605,19 @@ private fun WakeCheckInCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(smile.amberSoft),
+                        .background(mono.pill),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = smile.amberIcon,
+                        tint = mono.ink,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1458,12 +1625,12 @@ private fun WakeCheckInCard(
                     Text(
                         text = "Morning Wake Check-In",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                     )
                     Text(
                         text = "How did you feel waking up today?",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                     )
                 }
             }
@@ -1476,10 +1643,10 @@ private fun WakeCheckInCard(
                     val chosen = selectedMoodId == option.id
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (chosen) option.color.copy(alpha = if (smile.isNight) 0.28f else 0.14f) else smile.mutedPill,
+                        color = if (chosen) option.color.copy(alpha = if (mono.isNight) 0.24f else 0.12f) else mono.pill,
                         border = BorderStroke(
                             if (chosen) 1.5.dp else 1.dp,
-                            if (chosen) option.color else smile.divider,
+                            if (chosen) option.color else mono.divider,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -1496,7 +1663,7 @@ private fun WakeCheckInCard(
                             Icon(
                                 imageVector = option.icon,
                                 contentDescription = option.label,
-                                tint = if (chosen) option.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (chosen) option.color else mono.muted,
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.height(3.dp))
@@ -1506,7 +1673,7 @@ private fun WakeCheckInCard(
                                     fontSize = 10.sp,
                                     fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 ),
-                                color = if (chosen) option.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (chosen) option.color else mono.muted,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -1517,8 +1684,9 @@ private fun WakeCheckInCard(
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = smile.blueSoft,
+                shape = RoundedCornerShape(14.dp),
+                color = mono.pill,
+                border = BorderStroke(1.dp, mono.divider),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -1528,7 +1696,7 @@ private fun WakeCheckInCard(
                         else -> "Log your morning mood to learn which sleep duration leaves you most refreshed."
                     },
                     style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
-                    color = primary,
+                    color = mono.muted,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                 )
             }
@@ -1541,15 +1709,13 @@ private fun AnalyticsMetricTile(
     icon: ImageVector,
     label: String,
     value: String,
-    tint: Color,
-    bg: Color,
+    mono: AnalyticsMonoPalette,
     modifier: Modifier = Modifier,
 ) {
-    val smile = SmileTheme.colors
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = modifier,
     ) {
         Row(
@@ -1561,13 +1727,13 @@ private fun AnalyticsMetricTile(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(bg),
+                    .background(mono.pill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = tint,
+                    tint = mono.ink,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1575,14 +1741,14 @@ private fun AnalyticsMetricTile(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = mono.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1595,86 +1761,204 @@ private fun AnalyticsMetricTile(
 private fun SleepBarChartCanvas(
     entries: List<DailySleepBarEntry>,
     selectedIndex: Int,
-    primaryColor: Color,
-    goalLineColor: Color,
-    trackColor: Color,
+    mono: AnalyticsMonoPalette,
     onSelectBar: (Int) -> Unit,
 ) {
     if (entries.isEmpty()) return
     val maxMinutes = remember(entries) {
-        maxOf(HEALTHY_MIN_SLEEP_MINUTES + 120, entries.maxOf { it.minutes } + 60)
+        maxOf(480, entries.maxOf { it.minutes } + 60)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
+    val goalFraction = (HEALTHY_MIN_SLEEP_MINUTES.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
+    val goalColor = Color(0xFF10B981)
+    val activeTopColor = Color(0xFF3B82F6)
+    val activeBottomColor = Color(0xFF4F46E5)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp),
+                .height(156.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val count = entries.size.coerceAtLeast(1)
-                val slotW = size.width / count
-                val barW = (slotW * 0.56f).coerceIn(6.dp.toPx(), 26.dp.toPx())
-                val chartH = size.height - 6.dp.toPx()
-
-                val goalY = chartH * (1f - (HEALTHY_MIN_SLEEP_MINUTES.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f))
-                drawLine(
-                    color = goalLineColor.copy(alpha = 0.55f),
-                    start = Offset(0f, goalY),
-                    end = Offset(size.width, goalY),
-                    strokeWidth = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+            // Subtle Y-Axis Labels (8h, 6h, 0h)
+            Column(
+                modifier = Modifier
+                    .width(28.dp)
+                    .fillMaxHeight()
+                    .padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    text = "${maxMinutes / 60}h",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = mono.muted,
                 )
+                Text(
+                    text = "6h",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = goalColor,
+                )
+                Text(
+                    text = "0h",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = mono.muted,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val count = entries.size.coerceAtLeast(1)
+                    val slotW = size.width / count
+                    val barW = if (count <= 7) {
+                        (slotW * 0.36f).coerceIn(10.dp.toPx(), 14.dp.toPx())
+                    } else {
+                        (slotW * 0.50f).coerceIn(7.dp.toPx(), 11.dp.toPx())
+                    }
+                    val chartH = size.height - 6.dp.toPx()
 
-                entries.forEachIndexed { idx, entry ->
-                    val left = idx * slotW + (slotW - barW) / 2f
-                    drawRoundRect(
-                        color = trackColor.copy(alpha = 0.6f),
-                        topLeft = Offset(left, 0f),
-                        size = Size(barW, chartH),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                    // Subtle baseline & top guide line
+                    drawLine(
+                        color = mono.divider.copy(alpha = 0.65f),
+                        start = Offset(0f, chartH),
+                        end = Offset(size.width, chartH),
+                        strokeWidth = 1.dp.toPx(),
                     )
-                    if (entry.minutes > 0) {
-                        val h = (chartH * (entry.minutes.toFloat() / maxMinutes.toFloat())).coerceAtLeast(barW.coerceAtMost(chartH))
-                        val barColor = when {
-                            idx == selectedIndex -> primaryColor
-                            entry.minutes >= HEALTHY_MIN_SLEEP_MINUTES -> goalLineColor.copy(alpha = 0.85f)
-                            else -> primaryColor.copy(alpha = 0.55f)
-                        }
+
+                    // Dashed 6h Goal Line
+                    val goalY = chartH * (1f - goalFraction)
+                    drawLine(
+                        color = goalColor.copy(alpha = 0.72f),
+                        start = Offset(0f, goalY),
+                        end = Offset(size.width, goalY),
+                        strokeWidth = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                    )
+
+                    entries.forEachIndexed { idx, entry ->
+                        val left = idx * slotW + (slotW - barW) / 2f
                         drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(left, chartH - h),
-                            size = Size(barW, h),
+                            color = mono.pill.copy(alpha = 0.75f),
+                            topLeft = Offset(left, 0f),
+                            size = Size(barW, chartH),
                             cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                        )
+                        if (entry.minutes > 0) {
+                            val h = (chartH * (entry.minutes.toFloat() / maxMinutes.toFloat()))
+                                .coerceAtLeast(barW.coerceAtMost(chartH))
+                            val barTop = chartH - h
+                            when {
+                                idx == selectedIndex -> {
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(activeTopColor, activeBottomColor),
+                                            startY = barTop,
+                                            endY = chartH,
+                                        ),
+                                        topLeft = Offset(left, barTop),
+                                        size = Size(barW, h),
+                                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                                    )
+                                }
+                                entry.minutes >= HEALTHY_MIN_SLEEP_MINUTES -> {
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color(0xFF10B981), Color(0xFF059669)),
+                                            startY = barTop,
+                                            endY = chartH,
+                                        ),
+                                        topLeft = Offset(left, barTop),
+                                        size = Size(barW, h),
+                                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                                    )
+                                }
+                                else -> {
+                                    drawRoundRect(
+                                        color = activeTopColor.copy(alpha = 0.45f),
+                                        topLeft = Offset(left, barTop),
+                                        size = Size(barW, h),
+                                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Clean Green "6h Goal" pill badge anchored at top-right of the goal line
+                val goalTopOffsetDp = (150f * (1f - goalFraction) - 11f).coerceIn(0f, 125f).dp
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = goalColor.copy(alpha = if (mono.isNight) 0.24f else 0.14f),
+                    border = BorderStroke(1.dp, goalColor.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(y = goalTopOffsetDp),
+                ) {
+                    Text(
+                        text = "6h Goal",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = goalColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    entries.forEachIndexed { idx, _ ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clickable { onSelectBar(idx) },
                         )
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxSize()) {
-                entries.forEachIndexed { idx, _ ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clickable { onSelectBar(idx) },
-                    )
-                }
-            }
         }
 
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // X-Axis Labels aligned under bars with highlighted selected pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 36.dp),
+        ) {
             entries.forEachIndexed { idx, entry ->
-                val showLabel = entries.size <= 7 || idx % 3 == 0 || idx == entries.lastIndex
-                Text(
-                    text = if (showLabel) entry.shortLabel else "",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = if (idx == selectedIndex) FontWeight.ExtraBold else FontWeight.Medium,
-                    ),
-                    color = if (idx == selectedIndex) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
+                val showLabel = entries.size <= 7 || idx % 3 == 0 || idx == entries.lastIndex || idx == selectedIndex
+                val isSelected = idx == selectedIndex
+                Box(
                     modifier = Modifier.weight(1f),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (showLabel) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) Color(0xFF3B82F6).copy(alpha = if (mono.isNight) 0.24f else 0.14f) else Color.Transparent,
+                        ) {
+                            Text(
+                                text = entry.shortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) Color(0xFF2563EB) else mono.muted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = if (isSelected) 6.dp else 1.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1684,53 +1968,92 @@ private fun SleepBarChartCanvas(
 private fun EmptySleepIllustrationCard(
     title: String,
     subtitle: String,
+    mono: AnalyticsMonoPalette,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        shape = RoundedCornerShape(22.dp),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Canvas(modifier = Modifier.size(92.dp)) {
-                val c = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(color = primary.copy(alpha = 0.12f), radius = size.minDimension * 0.48f, center = c)
-                drawCircle(color = primary.copy(alpha = 0.20f), radius = size.minDimension * 0.34f, center = c)
-                drawCircle(color = primary, radius = size.minDimension * 0.21f, center = c)
+            // Minimal Moon & Stars line-art Canvas illustration
+            Canvas(modifier = Modifier.size(84.dp)) {
+                val stroke = 2.4.dp.toPx()
+                val moonColor = mono.ink.copy(alpha = 0.85f)
+                val starColor = Color(0xFFF59E0B)
+                val haloColor = mono.pill
+
                 drawCircle(
-                    color = primary.copy(alpha = 0.20f),
-                    radius = size.minDimension * 0.18f,
-                    center = Offset(c.x + size.minDimension * 0.10f, c.y - size.minDimension * 0.06f),
+                    color = haloColor,
+                    radius = size.minDimension * 0.44f,
+                    center = Offset(size.width * 0.5f, size.height * 0.5f),
                 )
-                drawCircle(
-                    color = Color(0xFFFDE047),
-                    radius = 4.dp.toPx(),
-                    center = Offset(size.width * 0.78f, size.height * 0.26f),
+
+                val moonPath = Path().apply {
+                    val cx = size.width * 0.48f
+                    val cy = size.height * 0.52f
+                    val r = size.minDimension * 0.24f
+                    addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            left = cx - r,
+                            top = cy - r,
+                            right = cx + r,
+                            bottom = cy + r,
+                        ),
+                    )
+                }
+                val cutPath = Path().apply {
+                    val cx = size.width * 0.59f
+                    val cy = size.height * 0.43f
+                    val r = size.minDimension * 0.21f
+                    addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            left = cx - r,
+                            top = cy - r,
+                            right = cx + r,
+                            bottom = cy + r,
+                        ),
+                    )
+                }
+                val crescent = Path().apply {
+                    op(moonPath, cutPath, androidx.compose.ui.graphics.PathOperation.Difference)
+                }
+                drawPath(
+                    path = crescent,
+                    color = moonColor,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
                 )
+
+                // Three crisp minimal stars around the moon
+                fun drawSparkle(cx: Float, cy: Float, arm: Float) {
+                    drawLine(starColor, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(starColor, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                }
+                drawSparkle(size.width * 0.72f, size.height * 0.27f, 4.5.dp.toPx())
+                drawSparkle(size.width * 0.24f, size.height * 0.34f, 3.dp.toPx())
                 drawCircle(
-                    color = Color(0xFFFDE047),
-                    radius = 2.5.dp.toPx(),
-                    center = Offset(size.width * 0.22f, size.height * 0.30f),
+                    color = starColor.copy(alpha = 0.75f),
+                    radius = 2.dp.toPx(),
+                    center = Offset(size.width * 0.75f, size.height * 0.65f),
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = mono.ink,
                 textAlign = TextAlign.Center,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = mono.muted,
                 textAlign = TextAlign.Center,
             )
         }

@@ -7,6 +7,7 @@ import com.example.ui.theme.ThemeMode
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 class SmilesleepRepository(
     private val db: AppDatabase,
@@ -235,19 +236,51 @@ class SmilesleepRepository(
 
     suspend fun recordSleepWindowMinutes(endedAtMs: Long, minutes: Int): Pair<Int, Int> {
         val dateKey = todaySleepDateKey(endedAtMs)
-        val (todayTotal, avgTotal) = preferencesStore.recordDailySleepMinutes(dateKey, minutes)
-        runCatching { cloudArena.updateSleepActivityStats(todayTotal, avgTotal) }
+        val (todayTotal, avgTotal, dailyJson) = preferencesStore.recordDailySleepMinutes(dateKey, minutes)
+        val moodJson = runCatching { preferencesFlow.first().sleepMoodJson }.getOrNull()
+        runCatching {
+            cloudArena.updateSleepActivityStats(
+                todaySleepMinutes = todayTotal,
+                avgSleepMinutes = avgTotal,
+                dailySleepJson = dailyJson,
+                sleepMoodJson = moodJson,
+            )
+        }
         return todayTotal to avgTotal
     }
 
-    suspend fun syncSleepActivityStatsToCloud(todaySleepMinutes: Int, avgSleepMinutes: Int) =
-        cloudArena.updateSleepActivityStats(todaySleepMinutes, avgSleepMinutes)
+    suspend fun syncSleepActivityStatsToCloud(
+        todaySleepMinutes: Int,
+        avgSleepMinutes: Int,
+        dailySleepJson: String? = null,
+        sleepMoodJson: String? = null,
+    ) = cloudArena.updateSleepActivityStats(
+        todaySleepMinutes = todaySleepMinutes,
+        avgSleepMinutes = avgSleepMinutes,
+        dailySleepJson = dailySleepJson,
+        sleepMoodJson = sleepMoodJson,
+    )
+
+    suspend fun mergeCloudSleepData(cloudDailyJson: String, cloudMoodJson: String): Pair<String, String> =
+        preferencesStore.mergeCloudSleepData(cloudDailyJson, cloudMoodJson)
 
     suspend fun setActiveAccountScope(uid: String?) =
         preferencesStore.setActiveAccountScope(uid)
 
-    suspend fun setSleepMoodForDate(dateKey: String, moodId: String) =
-        preferencesStore.setSleepMoodForDate(dateKey, moodId)
+    suspend fun setSleepMoodForDate(dateKey: String, moodId: String) {
+        val updatedMoodJson = preferencesStore.setSleepMoodForDate(dateKey, moodId)
+        val prefsSnap = runCatching { preferencesFlow.first() }.getOrNull()
+        if (prefsSnap != null) {
+            runCatching {
+                cloudArena.updateSleepActivityStats(
+                    todaySleepMinutes = prefsSnap.todaySleepMinutes(),
+                    avgSleepMinutes = prefsSnap.averageSleepMinutes(),
+                    dailySleepJson = prefsSnap.dailySleepJson,
+                    sleepMoodJson = updatedMoodJson,
+                )
+            }
+        }
+    }
 
     suspend fun setThemeMode(mode: ThemeMode) = preferencesStore.setThemeMode(mode)
 

@@ -1,9 +1,6 @@
 package com.example.smartcontrols
 
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageEvents
@@ -12,7 +9,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -34,10 +30,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import com.example.MainActivity
-import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,12 +129,13 @@ class SmartControlsService : Service(), SensorEventListener {
         AppLockPrefs.load(this)
         SmartVaultPrefs.load(this)
         lastEventQueryMs = System.currentTimeMillis() - 4_000L
+        cancelLegacyServiceNotification(this)
         registerScreenStateReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopForegroundCompat()
+            cancelLegacyServiceNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -153,12 +146,12 @@ class SmartControlsService : Service(), SensorEventListener {
         SmartVaultPrefs.load(this)
 
         if (!isAnySmartControlActive(this)) {
-            stopForegroundCompat()
+            cancelLegacyServiceNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startForegroundCompat(buildServiceNotification())
+        cancelLegacyServiceNotification(this)
         applyCurrentConfigs()
         return START_STICKY
     }
@@ -177,12 +170,11 @@ class SmartControlsService : Service(), SensorEventListener {
 
     fun applyCurrentConfigs() {
         if (!isAnySmartControlActive(this)) {
-            stopForegroundCompat()
+            cancelLegacyServiceNotification(this)
             stopSelf()
             return
         }
-        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
-        runCatching { nm?.notify(NOTIF_ID_SERVICE, buildServiceNotification()) }
+        cancelLegacyServiceNotification(this)
         updateOverlay()
         updateWakeSensorRegistration()
         startMonitorLoopIfNeeded()
@@ -745,82 +737,11 @@ class SmartControlsService : Service(), SensorEventListener {
         }
     }
 
-    private fun ensureServiceChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-        val ch = NotificationChannel(
-            CHANNEL_ID,
-            "Smart Controls Protection",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = "Keeps App Lock, Focus Mode, and Double-Tap Screen controls responsive"
-            setShowBadge(false)
-        }
-        nm.createNotificationChannel(ch)
-    }
-
-    private fun buildServiceNotification(): Notification {
-        ensureServiceChannel()
-        val parts = buildList {
-            if (AppLockPrefs.get(this@SmartControlsService).isReadyToLock) add("App Lock")
-            if (SmartVaultPrefs.get(this@SmartControlsService).hiddenAppPackages.isNotEmpty()) add("Vault")
-            if (FocusModePrefs.get(this@SmartControlsService).isEffectivelyActive()) add("Focus Mode")
-            val tapCfg = SmartScreenOffPrefs.get(this@SmartControlsService)
-            if (tapCfg.enabled || tapCfg.doubleTapTurnOnEnabled) add("Double-Tap")
-        }
-        val summary = if (parts.isEmpty()) "Ready" else "${parts.joinToString(" • ")} active"
-        val openPending = PendingIntent.getActivity(
-            this,
-            9502,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_smilesleep)
-            .setContentTitle("Smilesleep Smart Controls")
-            .setContentText(summary)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(openPending)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-    }
-
-    private fun startForegroundCompat(notification: Notification) {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIF_ID_SERVICE,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-                )
-            } else {
-                startForeground(NOTIF_ID_SERVICE, notification)
-            }
-        }.onFailure {
-            runCatching { startForeground(NOTIF_ID_SERVICE, notification) }
-        }
-    }
-
-    private fun stopForegroundCompat() {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
-        }
-    }
-
     companion object {
         private const val ACTION_SYNC = "com.example.smartcontrols.ACTION_SYNC"
         private const val ACTION_STOP = "com.example.smartcontrols.ACTION_STOP"
-        private const val CHANNEL_ID = "smilesleep_smart_controls"
-        private const val NOTIF_ID_SERVICE = 9501
+        private const val LEGACY_CHANNEL_ID = "smilesleep_smart_controls"
+        private const val LEGACY_NOTIF_ID_SERVICE = 9501
         private const val POLL_INTERVAL_MS = 280L
 
         @Volatile
@@ -841,6 +762,14 @@ class SmartControlsService : Service(), SensorEventListener {
             "snapchat", "chrome", "firefox", "edge",
         )
 
+        private fun cancelLegacyServiceNotification(context: Context) {
+            val nm = context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            runCatching { nm.cancel(LEGACY_NOTIF_ID_SERVICE) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+            }
+        }
+
         fun isAnySmartControlActive(context: Context): Boolean {
             val appLock = AppLockPrefs.get(context).isReadyToLock
             val vault = SmartVaultPrefs.get(context).let { it.stealthGuardEnabled && it.hiddenAppPackages.isNotEmpty() }
@@ -851,6 +780,7 @@ class SmartControlsService : Service(), SensorEventListener {
 
         fun syncFromPrefs(context: Context) {
             val appCtx = context.applicationContext
+            cancelLegacyServiceNotification(appCtx)
             val active = isAnySmartControlActive(appCtx)
             if (active) {
                 val running = instance
@@ -858,7 +788,7 @@ class SmartControlsService : Service(), SensorEventListener {
                     running.applyCurrentConfigs()
                 } else {
                     val intent = Intent(appCtx, SmartControlsService::class.java).setAction(ACTION_SYNC)
-                    runCatching { ContextCompat.startForegroundService(appCtx, intent) }
+                    runCatching { appCtx.startService(intent) }
                 }
             } else {
                 if (instance != null || _serviceRunning.value) {

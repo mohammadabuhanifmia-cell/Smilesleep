@@ -298,12 +298,7 @@
 
         <service
             android:name=".smartcontrols.SmartControlsService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs local foreground app detection for App Lock, Focus Mode, and Hidden Vault Apps, quick-lock overlay and knock-wake sensor, and Focus Do Not Disturb control." />
-        </service>
+            android:exported="false" />
 
         <receiver
             android:name=".smartcontrols.SmartDeviceAdminReceiver"

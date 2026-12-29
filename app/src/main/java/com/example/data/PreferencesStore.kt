@@ -703,9 +703,10 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun recordDailySleepMinutes(dateKey: String, deltaMinutes: Int): Pair<Int, Int> {
+    suspend fun recordDailySleepMinutes(dateKey: String, deltaMinutes: Int): Triple<Int, Int, String> {
         var todayTotal = 0
         var avgTotal = 0
+        var dailyJson = "{}"
         context.dataStore.edit { prefs ->
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             val key = Keys.dailySleepKey(scope)
@@ -714,17 +715,14 @@ class PreferencesStore(private val context: Context) {
             if (updatedDay > 0) {
                 map[dateKey] = updatedDay
             }
-            // Keep at most last 30 tracked days ordered chronologically
-            val trimmed = map.entries
-                .sortedBy { it.key }
-                .takeLast(30)
-            val obj = org.json.JSONObject()
-            trimmed.forEach { (k, v) -> obj.put(k, v) }
-            prefs[key] = obj.toString()
-            todayTotal = trimmed.firstOrNull { it.key == dateKey }?.value ?: updatedDay
-            avgTotal = if (trimmed.isEmpty()) 0 else (trimmed.sumOf { it.value }.toDouble() / trimmed.size).toInt()
+            val encoded = encodeDailySleepMap(map)
+            prefs[key] = encoded
+            dailyJson = encoded
+            val parsed = parseDailySleepMap(encoded)
+            todayTotal = parsed[dateKey] ?: updatedDay
+            avgTotal = if (parsed.isEmpty()) 0 else (parsed.values.sum().toDouble() / parsed.size).toInt()
         }
-        return todayTotal to avgTotal
+        return Triple(todayTotal, avgTotal, dailyJson)
     }
 
     suspend fun markLowSleepAlertDate(dateKey: String) {
@@ -734,7 +732,8 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun setSleepMoodForDate(dateKey: String, moodId: String) {
+    suspend fun setSleepMoodForDate(dateKey: String, moodId: String): String {
+        var updatedJson = "{}"
         context.dataStore.edit { prefs ->
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             val key = Keys.sleepMoodKey(scope)
@@ -745,8 +744,34 @@ class PreferencesStore(private val context: Context) {
             if (keys.size > 45) {
                 keys.take(keys.size - 45).forEach { obj.remove(it) }
             }
-            prefs[key] = obj.toString()
+            updatedJson = obj.toString()
+            prefs[key] = updatedJson
         }
+        return updatedJson
+    }
+
+    suspend fun mergeCloudSleepData(
+        cloudDailyJson: String,
+        cloudMoodJson: String,
+    ): Pair<String, String> {
+        var finalDaily = "{}"
+        var finalMood = "{}"
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val dailyKey = Keys.dailySleepKey(scope)
+            val moodKey = Keys.sleepMoodKey(scope)
+            val localDaily = prefs[dailyKey] ?: "{}"
+            val localMood = prefs[moodKey] ?: "{}"
+            finalDaily = mergeDailySleepMapsJson(localDaily, cloudDailyJson)
+            finalMood = mergeSleepMoodMapsJson(localMood, cloudMoodJson)
+            if (finalDaily != localDaily) {
+                prefs[dailyKey] = finalDaily
+            }
+            if (finalMood != localMood) {
+                prefs[moodKey] = finalMood
+            }
+        }
+        return finalDaily to finalMood
     }
 
     suspend fun setLastKnownLevel(level: Int) {

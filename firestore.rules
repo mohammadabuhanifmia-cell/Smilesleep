@@ -600,7 +600,7 @@ service cloud.firestore {
           'homeServerCode', 'homeServerJoinedAtMs',
           'homeServerSwitchTimestamps', 'homeServerSwitchAdsWatched',
           'pureSleepMinutes', 'dreamCoins', 'bestNightMinutes', 'guardianLevel', 'dreamGameUpgrades',
-          'todaySleepMinutes', 'avgSleepMinutes',
+          'todaySleepMinutes', 'avgSleepMinutes', 'dailySleepJson', 'sleepMoodJson',
           'suspended', 'suspendReason',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
@@ -642,6 +642,8 @@ service cloud.firestore {
         && d.get('dreamGameUpgrades', {}).size() <= 20
         && d.get('todaySleepMinutes', 0) >= 0 && d.get('todaySleepMinutes', 0) <= 1440
         && d.get('avgSleepMinutes', 0) >= 0 && d.get('avgSleepMinutes', 0) <= 1440
+        && d.get('dailySleepJson', '{}') is string && d.get('dailySleepJson', '{}').size() <= 2000
+        && d.get('sleepMoodJson', '{}') is string && d.get('sleepMoodJson', '{}').size() <= 2500
         && d.get('suspended', false) is bool
         && d.get('suspendReason', '') is string && d.get('suspendReason', '').size() <= 300
         && d.lastSeenMs is number && d.lastSeenMs >= 0
@@ -690,7 +692,8 @@ service cloud.firestore {
         && d.keys().hasOnly([
           'isGlobal', 'isEvent', 'eventId', 'eventImageUrl', 'eventAdminUid', 'eventEnded',
           'title', 'memberUids', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName',
-          'lastMessageId', 'lastMessageAtMs', 'typingByUid', 'updatedAt'
+          'lastMessageId', 'lastMessageAtMs', 'lastMessageDeliveredToUids', 'lastMessageReadByUids',
+          'typingByUid', 'updatedAt'
         ])
         && d.isGlobal is bool
         && (!('isEvent' in d) || d.isEvent is bool)
@@ -705,6 +708,8 @@ service cloud.firestore {
         && d.lastMessageSenderName is string && d.lastMessageSenderName.size() <= 80
         && d.lastMessageId is string && d.lastMessageId.size() <= 128
         && d.lastMessageAtMs is number && d.lastMessageAtMs >= 0
+        && (!('lastMessageDeliveredToUids' in d) || (d.lastMessageDeliveredToUids is list && d.lastMessageDeliveredToUids.size() <= 500))
+        && (!('lastMessageReadByUids' in d) || (d.lastMessageReadByUids is list && d.lastMessageReadByUids.size() <= 500))
         && (!('typingByUid' in d) || (d.typingByUid is map && d.typingByUid.size() <= 20))
         && d.updatedAt is timestamp;
     }

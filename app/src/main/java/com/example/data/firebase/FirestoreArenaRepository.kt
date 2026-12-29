@@ -95,6 +95,8 @@ data class ArenaProfileDoc(
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
     val todaySleepMinutes: Int = 0,
     val avgSleepMinutes: Int = 0,
+    val dailySleepJson: String = "{}",
+    val sleepMoodJson: String = "{}",
     val suspended: Boolean = false,
     val suspendReason: String = "",
     val lastSeenMs: Long = 0L,
@@ -137,6 +139,8 @@ data class ArenaProfileDoc(
         dreamGameUpgrades = dreamGameUpgrades,
         todaySleepMinutes = todaySleepMinutes.coerceIn(0, 1440),
         avgSleepMinutes = avgSleepMinutes.coerceIn(0, 1440),
+        dailySleepJson = dailySleepJson.ifBlank { "{}" },
+        sleepMoodJson = sleepMoodJson.ifBlank { "{}" },
         suspended = suspended,
         suspendReason = suspendReason,
         lastSeenMs = lastSeenMs,
@@ -467,6 +471,8 @@ class FirestoreArenaRepository(context: Context) {
             dreamGameUpgrades = intMap("dreamGameUpgrades"),
             todaySleepMinutes = (getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
             avgSleepMinutes = (getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440),
+            dailySleepJson = getString("dailySleepJson")?.takeIf { it.isNotBlank() } ?: "{}",
+            sleepMoodJson = getString("sleepMoodJson")?.takeIf { it.isNotBlank() } ?: "{}",
             suspended = getBoolean("suspended") == true,
             suspendReason = getString("suspendReason").orEmpty(),
             arenaUnblockApprovedAtMs = getLong("arenaUnblockApprovedAtMs") ?: 0L,
@@ -523,6 +529,8 @@ class FirestoreArenaRepository(context: Context) {
             lastMessageSenderName = getString("lastMessageSenderName").orEmpty(),
             lastMessageId = getString("lastMessageId").orEmpty(),
             lastMessageAtMs = lastAt,
+            lastMessageDeliveredToUids = stringList("lastMessageDeliveredToUids"),
+            lastMessageReadByUids = stringList("lastMessageReadByUids"),
             typingByUid = longMap("typingByUid"),
             isEvent = boolAny("isEvent") || isEventChatId(id),
             eventId = getString("eventId").orEmpty(),
@@ -842,20 +850,33 @@ class FirestoreArenaRepository(context: Context) {
     suspend fun updateSleepActivityStats(
         todaySleepMinutes: Int,
         avgSleepMinutes: Int,
+        dailySleepJson: String? = null,
+        sleepMoodJson: String? = null,
     ): Result<Unit> = try {
         val uid = Firebase.auth.currentUser?.uid ?: return Result.success(Unit)
         val cleanToday = todaySleepMinutes.coerceIn(0, 1440)
         val cleanAvg = avgSleepMinutes.coerceIn(0, 1440)
-        val fields = mapOf<String, Any>(
+        val dirFields = mapOf<String, Any>(
             "todaySleepMinutes" to cleanToday,
             "avgSleepMinutes" to cleanAvg,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
+        val profileFields = mutableMapOf<String, Any>(
+            "todaySleepMinutes" to cleanToday,
+            "avgSleepMinutes" to cleanAvg,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        dailySleepJson?.trim()?.take(1950)?.takeIf { it.isNotEmpty() }?.let {
+            profileFields["dailySleepJson"] = it
+        }
+        sleepMoodJson?.trim()?.take(2450)?.takeIf { it.isNotEmpty() }?.let {
+            profileFields["sleepMoodJson"] = it
+        }
         val profileSnap = db.collection(COLLECTION_PROFILES).document(uid).get().await()
         if (!profileSnap.exists()) return Result.success(Unit)
         val batch = db.batch()
-        batch.set(db.collection(COLLECTION_PROFILES).document(uid), fields, SetOptions.merge())
-        batch.set(db.collection(COLLECTION_DIRECTORY).document(uid), fields, SetOptions.merge())
+        batch.set(db.collection(COLLECTION_PROFILES).document(uid), profileFields, SetOptions.merge())
+        batch.set(db.collection(COLLECTION_DIRECTORY).document(uid), dirFields, SetOptions.merge())
         batch.commit().await()
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -950,6 +971,8 @@ class FirestoreArenaRepository(context: Context) {
         val existingUpgrades = existingSnap.intMap("dreamGameUpgrades")
         val existingTodaySleep = (existingSnap.getLong("todaySleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
         val existingAvgSleep = (existingSnap.getLong("avgSleepMinutes") ?: 0L).toInt().coerceIn(0, 1440)
+        val existingDailySleepJson = existingSnap.getString("dailySleepJson")?.takeIf { it.isNotBlank() }?.take(1950) ?: "{}"
+        val existingSleepMoodJson = existingSnap.getString("sleepMoodJson")?.takeIf { it.isNotBlank() }?.take(2450) ?: "{}"
         val existingAutoReplyEnabled = existingSnap.getBoolean("autoReplyEnabled") == true
         val existingAutoReplyText = existingSnap.getString("autoReplyText").orEmpty()
         val existingAutoReplyImageUrl = existingSnap.getString("autoReplyImageUrl")?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }.orEmpty()
@@ -1018,6 +1041,8 @@ class FirestoreArenaRepository(context: Context) {
             "dreamGameUpgrades" to existingUpgrades,
             "todaySleepMinutes" to existingTodaySleep,
             "avgSleepMinutes" to existingAvgSleep,
+            "dailySleepJson" to existingDailySleepJson,
+            "sleepMoodJson" to existingSleepMoodJson,
             "autoReplyEnabled" to existingAutoReplyEnabled,
             "autoReplyText" to existingAutoReplyText.take(500),
             "autoReplyImageUrl" to existingAutoReplyImageUrl,
@@ -1109,6 +1134,8 @@ class FirestoreArenaRepository(context: Context) {
                 dreamGameUpgrades = existingUpgrades,
                 todaySleepMinutes = existingTodaySleep,
                 avgSleepMinutes = existingAvgSleep,
+                dailySleepJson = existingDailySleepJson,
+                sleepMoodJson = existingSleepMoodJson,
                 autoReplyEnabled = existingAutoReplyEnabled,
                 autoReplyText = existingAutoReplyText,
                 autoReplyImageUrl = existingAutoReplyImageUrl,
@@ -1914,6 +1941,8 @@ class FirestoreArenaRepository(context: Context) {
                 "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
                 "lastMessageId" to messageId.take(128),
                 "lastMessageAtMs" to nowMs,
+                "lastMessageDeliveredToUids" to listOf(uid),
+                "lastMessageReadByUids" to listOf(uid),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         } else {
@@ -1926,6 +1955,8 @@ class FirestoreArenaRepository(context: Context) {
                 "lastMessageSenderName" to senderProfile.displayName.take(80).ifBlank { "@${senderProfile.handle}" },
                 "lastMessageId" to messageId.take(128),
                 "lastMessageAtMs" to nowMs,
+                "lastMessageDeliveredToUids" to listOf(uid),
+                "lastMessageReadByUids" to listOf(uid),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         }
@@ -1956,13 +1987,26 @@ class FirestoreArenaRepository(context: Context) {
     suspend fun markMessagesDelivered(chatId: String, messageIds: List<String>, uid: String) {
         if (messageIds.isEmpty()) return
         runCatching {
+            val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+            val msgsRef = roomRef.collection(SUBCOLLECTION_MESSAGES)
+            val targetIds = messageIds.take(40)
+            val roomSnap = runCatching { roomRef.get().await() }.getOrNull()
+            val lastMsgId = roomSnap?.getString("lastMessageId").orEmpty()
             val batch = db.batch()
-            val msgsRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
-            messageIds.take(40).forEach { msgId ->
+            targetIds.forEach { msgId ->
                 batch.update(
                     msgsRef.document(msgId),
                     mapOf(
                         "deliveredToUids" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            if (roomSnap?.exists() == true && lastMsgId.isNotBlank() && lastMsgId in targetIds) {
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "lastMessageDeliveredToUids" to FieldValue.arrayUnion(uid),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )
@@ -1973,14 +2017,28 @@ class FirestoreArenaRepository(context: Context) {
 
     suspend fun markMessagesRead(chatId: String, messageIds: List<String>, uid: String): Result<Unit> = try {
         if (messageIds.isEmpty()) return Result.success(Unit)
+        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+        val msgsRef = roomRef.collection(SUBCOLLECTION_MESSAGES)
+        val targetIds = messageIds.take(50)
+        val roomSnap = runCatching { roomRef.get().await() }.getOrNull()
+        val lastMsgId = roomSnap?.getString("lastMessageId").orEmpty()
         val batch = db.batch()
-        val msgsRef = db.collection(COLLECTION_CHATS).document(chatId).collection(SUBCOLLECTION_MESSAGES)
-        messageIds.take(50).forEach { msgId ->
+        targetIds.forEach { msgId ->
             batch.update(
                 msgsRef.document(msgId),
                 mapOf(
                     "deliveredToUids" to FieldValue.arrayUnion(uid),
                     "readByUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        if (roomSnap?.exists() == true && lastMsgId.isNotBlank() && lastMsgId in targetIds) {
+            batch.update(
+                roomRef,
+                mapOf(
+                    "lastMessageDeliveredToUids" to FieldValue.arrayUnion(uid),
+                    "lastMessageReadByUids" to FieldValue.arrayUnion(uid),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )

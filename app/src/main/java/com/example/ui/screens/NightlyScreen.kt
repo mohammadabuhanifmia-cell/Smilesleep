@@ -708,11 +708,16 @@ private fun NightlyAuthorProfileDialog(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val monoInk = if (smile.isNight) Color.White else Color(0xFF0F0F12)
+    val monoMuted = if (smile.isNight) Color(0xFF9E9EA6) else Color(0xFF6B6B73)
+    val monoPill = if (smile.isNight) Color(0xFF222226) else Color(0xFFF3F3F5)
+    val monoAccentBg = if (smile.isNight) Color.White else Color(0xFF0F0F12)
+    val monoAccentFg = if (smile.isNight) Color(0xFF0B0B0D) else Color.White
+    val monoCard = if (smile.isNight) Color(0xFF151518) else Color.White
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = monoCard,
             border = BorderStroke(1.dp, smile.divider),
             tonalElevation = 6.dp,
             modifier = Modifier
@@ -757,7 +762,7 @@ private fun NightlyAuthorProfileDialog(
                     Text(
                         text = "@${author.handle}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = primary,
+                        color = monoMuted,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -766,95 +771,40 @@ private fun NightlyAuthorProfileDialog(
                     Text(
                         text = author.bio,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = monoMuted,
                         textAlign = TextAlign.Center,
                     )
                 }
 
-                // Compact Stats & Sleep Info
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = smile.blueSoft,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("$storyCount", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = primary)
-                            Text("Stories", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = smile.blueSoft,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = if (author.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(author.todaySleepMinutes) else "—",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = primary,
-                            )
-                            Text("Today Sleep", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = smile.blueSoft,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = if (author.avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(author.avgSleepMinutes) else "—",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = primary,
-                            )
-                            Text("Avg / Day", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                // Real Followers & Following Counts
+                // Compact Monochrome Stats Row: Stories | Followers | Following
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(
+                        "Stories" to "$storyCount",
                         "Followers" to "$followersCount",
                         "Following" to "$followingCount",
                     ).forEach { (label, value) ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = smile.mutedPill.copy(alpha = 0.72f),
+                            color = monoPill,
                             border = BorderStroke(1.dp, smile.divider),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text(
                                     text = value,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = monoInk,
                                 )
-                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = monoMuted,
                                 )
                             }
                         }
@@ -873,13 +823,13 @@ private fun NightlyAuthorProfileDialog(
                             shape = RoundedCornerShape(50),
                             colors = if (isFollowing) {
                                 ButtonDefaults.buttonColors(
-                                    containerColor = smile.mutedPill,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    containerColor = monoPill,
+                                    contentColor = monoInk,
                                 )
                             } else {
                                 ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFDC2626),
-                                    contentColor = Color.White,
+                                    containerColor = monoAccentBg,
+                                    contentColor = monoAccentFg,
                                 )
                             },
                             modifier = Modifier
@@ -1384,26 +1334,19 @@ fun NightlyReaderScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (authorFollowCounts != null || (authorProfile != null && (authorProfile.todaySleepMinutes > 0 || authorProfile.avgSleepMinutes > 0))) {
+                            if (authorFollowCounts != null) {
                                 Text(
-                                    text = buildString {
-                                        if (authorFollowCounts != null) {
-                                            append("${authorFollowCounts.first} followers • ${authorFollowCounts.second} following")
-                                        }
-                                        if (authorProfile != null && (authorProfile.todaySleepMinutes > 0 || authorProfile.avgSleepMinutes > 0)) {
-                                            if (isNotEmpty()) append(" • ")
-                                            append(if (authorProfile.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(authorProfile.todaySleepMinutes) else "—")
-                                            append(" today")
-                                        }
-                                    },
+                                    text = "${authorFollowCounts.first} followers • ${authorFollowCounts.second} following",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = primary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                         if (!isOwner && story.authorUid.isNotBlank() && onToggleFollow != null) {
+                            val followBg = if (smile.isNight) Color.White else Color(0xFF0F0F12)
+                            val followFg = if (smile.isNight) Color(0xFF0B0B0D) else Color.White
                             Button(
                                 onClick = onToggleFollow,
                                 shape = RoundedCornerShape(50),
@@ -1414,8 +1357,8 @@ fun NightlyReaderScreen(
                                     )
                                 } else {
                                     ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFDC2626),
-                                        contentColor = Color.White,
+                                        containerColor = followBg,
+                                        contentColor = followFg,
                                     )
                                 },
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),

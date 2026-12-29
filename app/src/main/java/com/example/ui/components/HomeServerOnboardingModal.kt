@@ -1085,3 +1085,126 @@ fun HomeServerOnboardingModal(
         }
     }
 }
+
+@Composable
+fun HomeServerCheckingSkeletonOverlay() {
+    val smile = SmileTheme.colors
+    BackHandler(enabled = true) { /* Wait for server check */ }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .testTag("home_server_checking_skeleton"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 560.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ShimmerSkeletonBox(
+                    modifier = Modifier.size(56.dp),
+                    shape = CircleShape,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShimmerSkeletonBox(
+                        modifier = Modifier
+                            .width(190.dp)
+                            .height(22.dp),
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    ShimmerSkeletonBox(
+                        modifier = Modifier
+                            .width(140.dp)
+                            .height(14.dp),
+                        shape = RoundedCornerShape(7.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = "Checking your server setup…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Featured country chips skeleton row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(4) {
+                    ShimmerSkeletonBox(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp),
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                }
+            }
+
+            // Search bar skeleton
+            ShimmerSkeletonBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+            )
+
+            // Server list rows skeleton
+            repeat(6) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, smile.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ShimmerSkeletonBox(
+                            modifier = Modifier.size(38.dp),
+                            shape = CircleShape,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ShimmerSkeletonBox(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.55f)
+                                    .height(15.dp),
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                            ShimmerSkeletonBox(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.35f)
+                                    .height(11.dp),
+                                shape = RoundedCornerShape(5.dp),
+                            )
+                        }
+                        ShimmerSkeletonBox(
+                            modifier = Modifier
+                                .width(54.dp)
+                                .height(24.dp),
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

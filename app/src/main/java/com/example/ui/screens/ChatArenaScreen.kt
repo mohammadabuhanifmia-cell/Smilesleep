@@ -133,6 +133,7 @@ import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.ArenaEventInteractiveDialog
+import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
 import com.example.ui.components.ArenaProBadgePill
 import com.example.ui.components.ArenaProfileSetupDialog
@@ -1661,11 +1662,9 @@ fun ChatArenaScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                     ) {
                                                         if (!peerBlocked && !isPeerTypingHere && sentByMe && previewMsg.isNotEmpty()) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.DoneAll,
-                                                                contentDescription = null,
-                                                                tint = if (dmUnread == 0) Color(0xFF53BDEB) else mutedSubTint,
-                                                                modifier = Modifier.size(16.dp),
+                                                            ArenaMessageStatusTicks(
+                                                                state = room.lastMessageDeliveryState(peerUid),
+                                                                tintDefault = mutedSubTint,
                                                             )
                                                         }
                                                         if (!peerBlocked && !isPeerTypingHere && isVoicePreview) {
@@ -2826,7 +2825,11 @@ private fun ArenaPeerProfileDialog(
 ) {
     val context = LocalContext.current
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val monoInk = if (smile.isNight) Color.White else Color(0xFF0F0F12)
+    val monoMuted = if (smile.isNight) Color(0xFF9E9EA6) else Color(0xFF6B6B73)
+    val monoPill = if (smile.isNight) Color(0xFF222226) else Color(0xFFF3F3F5)
+    val monoAccentBg = if (smile.isNight) Color.White else Color(0xFF0F0F12)
+    val monoAccentFg = if (smile.isNight) Color(0xFF0B0B0D) else Color.White
     var nickname by remember(peer, initialNickname) { mutableStateOf(initialNickname) }
     var showReportDialog by remember { mutableStateOf(false) }
 
@@ -3067,7 +3070,7 @@ private fun ArenaPeerProfileDialog(
                                         Icon(
                                             imageVector = Icons.Rounded.ContentCopy,
                                             contentDescription = "Copy username",
-                                            tint = primary,
+                                            tint = monoInk,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
@@ -3105,83 +3108,7 @@ private fun ArenaPeerProfileDialog(
                             )
                         }
 
-                        // Public Dream Guard & Automatic Sleep Monitor Stats (visible to everyone)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                Triple("PURE SLEEP", "${peer.pureSleepMinutes}m", primary),
-                                Triple("DREAM COINS", "${peer.dreamCoins}", smile.amberIcon),
-                                Triple("GUARDIAN", "Lv.${peer.guardianLevel}", smile.successIcon),
-                            ).forEach { (label, value, tint) ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = tint.copy(alpha = 0.11f),
-                                    border = BorderStroke(1.dp, tint.copy(alpha = 0.25f)),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(
-                                            text = value,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = tint,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                "TODAY SLEEP" to (if (peer.todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(peer.todaySleepMinutes) else "—"),
-                                "AVG SLEEP / DAY" to (if (peer.avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(peer.avgSleepMinutes) else "—"),
-                            ).forEach { (label, value) ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = smile.blueSoft.copy(alpha = 0.72f),
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(
-                                            text = value,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = primary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Real Followers & Following Counts
+                        // Real Followers & Following Counts (Monochrome)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3192,7 +3119,7 @@ private fun ArenaPeerProfileDialog(
                             ).forEach { (label, value) ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = smile.mutedPill.copy(alpha = 0.78f),
+                                    color = monoPill,
                                     border = BorderStroke(1.dp, smile.divider),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -3204,23 +3131,23 @@ private fun ArenaPeerProfileDialog(
                                         Text(
                                             text = value,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = monoInk,
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = monoMuted,
                                         )
                                     }
                                 }
                             }
                         }
 
-                        // Rounded Tonal Member Details Card
+                        // Rounded Monochrome Member Details Card
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = smile.mutedPill.copy(alpha = 0.65f),
+                            color = monoPill.copy(alpha = 0.72f),
                             border = BorderStroke(1.dp, smile.divider),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -3234,14 +3161,14 @@ private fun ArenaPeerProfileDialog(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.6.sp,
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = monoMuted,
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}")
+                                    ProfileInfoLine(Icons.Rounded.AlternateEmail, "@${peer.handle}", monoInk)
                                     IconButton(
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -3252,13 +3179,13 @@ private fun ArenaPeerProfileDialog(
                                         Icon(
                                             imageVector = Icons.Rounded.ContentCopy,
                                             contentDescription = "Copy username",
-                                            tint = primary,
+                                            tint = monoInk,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }
-                                ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber)
-                                ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}")
+                                ProfileInfoLine(Icons.Rounded.Phone, peer.phoneNumber, monoInk)
+                                ProfileInfoLine(Icons.Rounded.CalendarMonth, "Date: ${peer.birthDate}", monoInk)
                                 if (peer.bio.isNotBlank()) {
                                     HorizontalDivider(color = smile.divider)
                                     Text(
@@ -3338,8 +3265,8 @@ private fun ArenaPeerProfileDialog(
                                     onClick = onToggleBlock,
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (isBlocked) primary.copy(alpha = 0.12f) else Color.Transparent,
-                                        contentColor = if (isBlocked) primary else MaterialTheme.colorScheme.onSurface,
+                                        containerColor = if (isBlocked) monoPill else Color.Transparent,
+                                        contentColor = monoInk,
                                     ),
                                     modifier = Modifier.weight(1f).height(48.dp).testTag("arena_peer_block_button"),
                                 ) {
@@ -3352,9 +3279,9 @@ private fun ArenaPeerProfileDialog(
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.weight(1f).height(48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Flag, contentDescription = null, tint = smile.coralIcon, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Flag, contentDescription = null, tint = monoMuted, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Report", color = smile.coralIcon, maxLines = 1, softWrap = false)
+                                    Text("Report", color = monoInk, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -3377,7 +3304,10 @@ private fun ArenaPeerProfileDialog(
                                 Button(
                                     onClick = onStartChat,
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = primary),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = monoAccentBg,
+                                        contentColor = monoAccentFg,
+                                    ),
                                     modifier = Modifier
                                         .weight(0.58f)
                                         .height(48.dp)
@@ -3413,9 +3343,13 @@ private fun ArenaPeerProfileDialog(
 }
 
 @Composable
-private fun ProfileInfoLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+private fun ProfileInfoLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }

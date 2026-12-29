@@ -770,25 +770,6 @@ fun ArenaProfileSetupDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ProfileStatPill(
-                            label = "Today Sleep",
-                            value = if (todaySleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
-                            bg = surfaceSubtle,
-                            fg = inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ProfileStatPill(
-                            label = "Avg / Day",
-                            value = if (avgSleepMinutes > 0) com.example.util.FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
-                            bg = surfaceSubtle,
-                            fg = inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                     if (xpHistory.isNotEmpty()) {
                         var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
                         val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)

@@ -1385,3 +1385,68 @@ test("users/{userId}/alarms enforces strictly owner-only CRUD and alarm schema v
   await assertSucceeds(docRef(alice).delete());
 });
 
+test("arena_profiles sleep history sync and arena_chats delivery/read state", async () => {
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+
+  const past = new Date(Date.now() - 3000);
+  await assertSucceeds(
+    alice.collection("arena_profiles").doc("alice-1").set({
+      handle: "alice_sleep",
+      displayName: "Alice",
+      phoneNumber: "1234567890",
+      phoneNormalized: "1234567890",
+      birthDate: "2000-01-01",
+      isPro: false,
+      proRingStyle: "classic",
+      proAnimStyle: "none",
+      bubbleTintId: "sky",
+      dailySleepJson: '{"2026-12-27":420,"2026-12-28":390}',
+      sleepMoodJson: '{"2026-12-27":"rested"}',
+      lastSeenMs: Date.now() - 2000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("arena_profiles").doc("alice-1").update({
+      todaySleepMinutes: 390,
+      avgSleepMinutes: 405,
+      dailySleepJson: '{"2026-12-27":420,"2026-12-28":390}',
+      sleepMoodJson: '{"2026-12-27":"rested","2026-12-28":"calm"}',
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  const dmRef = (db) => db.collection("arena_chats").doc("dm_alice-1_bob-1");
+  await assertSucceeds(
+    dmRef(alice).set({
+      isGlobal: false,
+      title: "Alice & Bob",
+      memberUids: ["alice-1", "bob-1"],
+      lastMessageText: "Goodnight!",
+      lastMessageSenderUid: "alice-1",
+      lastMessageSenderName: "Alice",
+      lastMessageId: "msg_1",
+      lastMessageAtMs: Date.now() - 2000,
+      lastMessageDeliveredToUids: ["alice-1"],
+      lastMessageReadByUids: ["alice-1"],
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    dmRef(bob).update({
+      lastMessageDeliveredToUids: ["alice-1", "bob-1"],
+      lastMessageReadByUids: ["alice-1", "bob-1"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

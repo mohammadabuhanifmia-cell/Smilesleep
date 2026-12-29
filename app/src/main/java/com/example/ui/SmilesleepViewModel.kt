@@ -90,12 +90,14 @@ import com.example.data.UserEntitlement
 import com.example.data.UserPreferences
 import com.example.data.YouTubeMetadata
 import com.example.data.arenaLoungeChatIdFor
+import com.example.data.averageSleepMinutesFromJson
 import com.example.data.dmChatIdFor
 import com.example.data.isEventChatId
 import com.example.data.isRegionalLoungeChatId
 import com.example.data.normalizeLoungeCountryCode
 import com.example.data.parseArenaLastReadMap
 import com.example.data.sleepLevelForXp
+import com.example.data.todaySleepMinutesFromJson
 import com.example.util.SleepActivityMonitor
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -2341,6 +2343,31 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                             appendRoboPrivateBroadcast("Your unblock request was approved by Admin. You can now join Global Lounges and Event chats again. Please continue following community guidelines.")
                             showMessage("Your Arena chat access has been restored!")
                         }
+                        if (scopeMatchesUser &&
+                            (profile.dailySleepJson != prefsSnap.dailySleepJson ||
+                                profile.sleepMoodJson != prefsSnap.sleepMoodJson)
+                        ) {
+                            val (mergedDaily, mergedMood) = repo.mergeCloudSleepData(
+                                cloudDailyJson = profile.dailySleepJson,
+                                cloudMoodJson = profile.sleepMoodJson,
+                            )
+                            val mergedToday = todaySleepMinutesFromJson(mergedDaily)
+                            val mergedAvg = averageSleepMinutesFromJson(mergedDaily)
+                            if (mergedDaily != profile.dailySleepJson ||
+                                mergedMood != profile.sleepMoodJson ||
+                                mergedToday != profile.todaySleepMinutes ||
+                                mergedAvg != profile.avgSleepMinutes
+                            ) {
+                                viewModelScope.launch {
+                                    repo.syncSleepActivityStatsToCloud(
+                                        todaySleepMinutes = mergedToday,
+                                        avgSleepMinutes = mergedAvg,
+                                        dailySleepJson = mergedDaily,
+                                        sleepMoodJson = mergedMood,
+                                    )
+                                }
+                            }
+                        }
                         val localToday = if (scopeMatchesUser) prefsSnap.todaySleepMinutes() else 0
                         val localAvg = if (scopeMatchesUser) prefsSnap.averageSleepMinutes() else 0
                         val todaySleep = maxOf(profile.todaySleepMinutes, localToday)
@@ -2360,7 +2387,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                                     streakDays = prefsSnap.userStreakDays,
                                 )
                                 if (todaySleep != profile.todaySleepMinutes || avgSleep != profile.avgSleepMinutes) {
-                                    repo.syncSleepActivityStatsToCloud(todaySleep, avgSleep)
+                                    repo.syncSleepActivityStatsToCloud(
+                                        todaySleepMinutes = todaySleep,
+                                        avgSleepMinutes = avgSleep,
+                                        dailySleepJson = prefsSnap.dailySleepJson,
+                                        sleepMoodJson = prefsSnap.sleepMoodJson,
+                                    )
                                 }
                             }
                         }
@@ -4411,6 +4443,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                         res.onSuccess { msgs ->
                             _roomMessagesByChatId.value = _roomMessagesByChatId.value + (roomId to msgs)
                             _loadedChatIds.value = _loadedChatIds.value + roomId
+                            val undeliveredIds = msgs
+                                .filter { it.senderUid != myUid && myUid !in it.deliveredToUids }
+                                .map { it.id }
+                            if (undeliveredIds.isNotEmpty()) {
+                                repo.cloudArena.markMessagesDelivered(roomId, undeliveredIds, myUid)
+                            }
                         }
                     }
                 }

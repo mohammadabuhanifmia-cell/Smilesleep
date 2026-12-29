@@ -46,11 +46,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Settings
@@ -171,7 +171,7 @@ enum class AppDestination(
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     EXPLORE("explore", "Explore", Icons.Rounded.Explore, Icons.Outlined.Explore),
     ARENA("arena", "Arena", Icons.Rounded.Forum, Icons.Outlined.Forum),
-    LIBRARY("library", "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
+    NIGHTLY("nightly", "Nightly", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories),
     ALARMS("alarms", "Alarms", Icons.Rounded.Alarm, Icons.Outlined.Alarm),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }

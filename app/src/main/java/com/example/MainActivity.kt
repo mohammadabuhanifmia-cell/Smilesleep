@@ -110,6 +110,7 @@ import com.example.ui.components.AppUpdateFullScreenModal
 import com.example.ui.components.AppUpdateTopBanner
 import com.example.ui.components.CelebrationPopupDialog
 import com.example.ui.components.FriendMemoryDuelOverlay
+import com.example.ui.components.HomeServerCheckingSkeletonOverlay
 import com.example.ui.components.HomeServerOnboardingModal
 import com.example.ui.components.SmilesleepNavButton
 import com.example.ui.components.TopFloatingNoticeOverlay
@@ -129,6 +130,7 @@ import com.example.ui.screens.DreamGuardScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.NightlyFeedContent
 import com.example.ui.screens.NightlyReaderScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NowPlayingScreen
@@ -518,7 +520,7 @@ private fun SmilesleepMainApp(
     }
 
     var currentTab by remember { mutableStateOf(AppDestination.HOME) }
-    var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Nightly Reads
+    var exploreSection by remember { mutableIntStateOf(0) } // 0 = Audio Tracks, 1 = Library
     var librarySubTab by remember { mutableIntStateOf(0) } // 0 = My Music, 1 = Sleep Sounds
     var activeReaderStory by remember { mutableStateOf<SleepStory?>(null) }
     var showTimerSheet by remember { mutableStateOf(false) }
@@ -654,10 +656,7 @@ private fun SmilesleepMainApp(
                     currentTab = AppDestination.EXPLORE
                     exploreSection = 0
                 }
-                NotificationTarget.NIGHTLY -> {
-                    currentTab = AppDestination.EXPLORE
-                    exploreSection = 1
-                }
+                NotificationTarget.NIGHTLY -> currentTab = AppDestination.NIGHTLY
                 NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
                 NotificationTarget.AI_ASSISTANT -> showAiAssistant = true
                 NotificationTarget.RECOMMENDATIONS -> {
@@ -1108,7 +1107,8 @@ private fun SmilesleepMainApp(
                                 clean.equals("arena", ignoreCase = true) -> currentTab = AppDestination.ARENA
                                 clean.equals("library", ignoreCase = true) -> {
                                     librarySubTab = 0
-                                    currentTab = AppDestination.LIBRARY
+                                    exploreSection = 1
+                                    currentTab = AppDestination.EXPLORE
                                 }
                                 clean.equals("alarms", ignoreCase = true) -> currentTab = AppDestination.ALARMS
                                 clean.equals("prayer", ignoreCase = true) -> showPrayerAdhan = true
@@ -1118,10 +1118,7 @@ private fun SmilesleepMainApp(
                                 clean.equals("ai", ignoreCase = true) -> showAiAssistant = true
                                 clean.equals("analytics", ignoreCase = true) -> showSleepAnalytics = true
                                 clean.equals("explore_hub", ignoreCase = true) -> showExploreHub = true
-                                clean.equals("nightly", ignoreCase = true) -> {
-                                    currentTab = AppDestination.EXPLORE
-                                    exploreSection = 1
-                                }
+                                clean.equals("nightly", ignoreCase = true) -> currentTab = AppDestination.NIGHTLY
                                 clean.equals("subscription", ignoreCase = true) -> vm.triggerSubscriptionPrompt(null)
                                 clean.equals("settings", ignoreCase = true) -> currentTab = AppDestination.SETTINGS
                                 clean.equals("breathing", ignoreCase = true) -> showBreathingSheet = true
@@ -1249,11 +1246,13 @@ private fun SmilesleepMainApp(
                                 onOpenTimerSheet = { showTimerSheet = true },
                                 onGoToLibrary = {
                                     librarySubTab = 0
-                                    currentTab = AppDestination.LIBRARY
+                                    exploreSection = 1
+                                    currentTab = AppDestination.EXPLORE
                                 },
                                 onGoToSounds = {
                                     librarySubTab = 1
-                                    currentTab = AppDestination.LIBRARY
+                                    exploreSection = 1
+                                    currentTab = AppDestination.EXPLORE
                                 },
                                 onGoToAlarms = { currentTab = AppDestination.ALARMS },
                                 onOpenBreathing = { showBreathingSheet = true },
@@ -1261,8 +1260,7 @@ private fun SmilesleepMainApp(
                                 onOpenCredits = { showCredits = true },
                                 onOpenAiAssistant = { showAiAssistant = true },
                                 onOpenNightlyReads = {
-                                    currentTab = AppDestination.EXPLORE
-                                    exploreSection = 1
+                                    currentTab = AppDestination.NIGHTLY
                                 },
                                 onOpenExploreTab = {
                                     currentTab = AppDestination.EXPLORE
@@ -1295,12 +1293,12 @@ private fun SmilesleepMainApp(
 
                             AppDestination.EXPLORE -> ExploreScreen(
                                 exploreState = exploreState,
-                                stories = allStories,
-                                bookmarkedStoryIds = prefs.bookmarkedStoryIds,
                                 myRecommendations = myRecommendations,
                                 isSignedIn = currentUser != null,
                                 activeSection = exploreSection,
                                 onSelectSection = { exploreSection = it },
+                                librarySubTab = librarySubTab,
+                                onSelectLibrarySubTab = { librarySubTab = it },
                                 playback = playback,
                                 onSignInClick = onSignInClick,
                                 onRefresh = { vm.refreshExploreTracks() },
@@ -1310,25 +1308,47 @@ private fun SmilesleepMainApp(
                                 },
                                 onDownloadOffline = vm::downloadExploreTrackOffline,
                                 onToggleFavorite = vm::toggleExploreFavorite,
-                                onOpenStory = { story ->
-                                    activeReaderStory = story
-                                    vm.recordStoryReadXp(story)
-                                },
-                                onToggleStoryBookmark = vm::toggleStoryBookmark,
                                 onSubmitRecommendation = vm::submitRecommendation,
-                                currentUid = currentUser?.uid,
-                                onSubmitUserStory = vm::submitUserStoryWithSilentReview,
-                                onToggleStoryLike = vm::toggleStoryLike,
-                                authorsDirectory = arenaDirectory,
                                 isSigningIn = isSigningIn,
-                                followingAuthorUids = followingUids,
-                                followCountsByUid = followCountsByUid,
-                                onLoadAuthorFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
-                                onToggleFollowAuthor = { uid ->
-                                    val authorName = arenaDirectory.firstOrNull { it.userId == uid }?.displayName ?: "Author"
-                                    vm.toggleFollowAuthor(uid, authorName)
-                                },
                                 onOpenNavDrawer = { showRightNavDrawer = true },
+                                libraryContent = {
+                                    if (librarySubTab == 0) {
+                                        LibraryScreen(
+                                            tracks = tracks,
+                                            playback = playback,
+                                            downloadState = downloadState,
+                                            audioPermissionGranted = permissions.audioLibraryGranted,
+                                            isScanning = isScanning,
+                                            searchQuery = searchQuery,
+                                            onSearchQueryChange = vm::setSearchQuery,
+                                            onRequestAudioPermission = requestAudio,
+                                            onScanDeviceMusic = vm::scanDeviceMusic,
+                                            onPickSafFiles = { safAudioPicker.launch(arrayOf("audio/*")) },
+                                            onOpenAddSheet = { showAddAudioSheet = true },
+                                            onPlayTrack = { track ->
+                                                vm.playTrack(track)
+                                                if (track.isPlayableInApp) showNowPlaying = true
+                                            },
+                                            onOpenExternal = vm::openExternalUrl,
+                                            onToggleFavorite = vm::toggleFavorite,
+                                            onDeleteTrack = vm::deleteTrack,
+                                            onCancelDownload = vm::cancelDownload,
+                                            onClearDownloadError = vm::clearDownloadError,
+                                        )
+                                    } else {
+                                        SoundsScreen(
+                                            playback = playback,
+                                            presets = presets,
+                                            onToggleSound = vm::toggleAmbientSound,
+                                            onSetSoundLevel = vm::setAmbientLevel,
+                                            onSetMusicVolume = vm::setMusicVolume,
+                                            onApplyPreset = vm::applyMixPreset,
+                                            onSavePreset = vm::saveCurrentMixPreset,
+                                            onDeletePreset = vm::deleteMixPreset,
+                                            onClearAllAmbient = vm::clearAllAmbient,
+                                        )
+                                    }
+                                },
                             )
 
                             AppDestination.ARENA -> ChatArenaScreen(
@@ -1495,74 +1515,56 @@ private fun SmilesleepMainApp(
                                 },
                             )
 
-                            AppDestination.LIBRARY -> Column(modifier = Modifier.fillMaxSize()) {
-                                val smile = SmileTheme.colors
-                                val primary = MaterialTheme.colorScheme.primary
-                                Row(
+                            AppDestination.NIGHTLY -> {
+                                val isNight = SmileTheme.colors.isNight
+                                val headerBg = if (isNight) Color(0xFF0B0B0D) else Color.White
+                                val headerInk = if (isNight) Color.White else Color(0xFF0F0F12)
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        .fillMaxSize()
+                                        .background(headerBg),
                                 ) {
-                                    listOf("My Music", "Sleep Sounds").forEachIndexed { idx, label ->
-                                        val selected = librarySubTab == idx
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = if (selected) primary else smile.mutedPill,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable { librarySubTab = idx },
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    SmilesleepNavButton(
-                                        onClick = { showRightNavDrawer = true },
-                                    )
-                                }
-                                Box(modifier = Modifier.weight(1f)) {
-                                    if (librarySubTab == 0) {
-                                        LibraryScreen(
-                                            tracks = tracks,
-                                            playback = playback,
-                                            downloadState = downloadState,
-                                            audioPermissionGranted = permissions.audioLibraryGranted,
-                                            isScanning = isScanning,
-                                            searchQuery = searchQuery,
-                                            onSearchQueryChange = vm::setSearchQuery,
-                                            onRequestAudioPermission = requestAudio,
-                                            onScanDeviceMusic = vm::scanDeviceMusic,
-                                            onPickSafFiles = { safAudioPicker.launch(arrayOf("audio/*")) },
-                                            onOpenAddSheet = { showAddAudioSheet = true },
-                                            onPlayTrack = { track ->
-                                                vm.playTrack(track)
-                                                if (track.isPlayableInApp) showNowPlaying = true
-                                            },
-                                            onOpenExternal = vm::openExternalUrl,
-                                            onToggleFavorite = vm::toggleFavorite,
-                                            onDeleteTrack = vm::deleteTrack,
-                                            onCancelDownload = vm::cancelDownload,
-                                            onClearDownloadError = vm::clearDownloadError,
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Nightly Reads",
+                                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = headerInk,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
-                                    } else {
-                                        SoundsScreen(
-                                            playback = playback,
-                                            presets = presets,
-                                            onToggleSound = vm::toggleAmbientSound,
-                                            onSetSoundLevel = vm::setAmbientLevel,
-                                            onSetMusicVolume = vm::setMusicVolume,
-                                            onApplyPreset = vm::applyMixPreset,
-                                            onSavePreset = vm::saveCurrentMixPreset,
-                                            onDeletePreset = vm::deleteMixPreset,
-                                            onClearAllAmbient = vm::clearAllAmbient,
+                                        SmilesleepNavButton(
+                                            onClick = { showRightNavDrawer = true },
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        NightlyFeedContent(
+                                            stories = allStories,
+                                            bookmarkedIds = prefs.bookmarkedStoryIds,
+                                            isSignedIn = currentUser != null,
+                                            onSignInClick = onSignInClick,
+                                            onOpenStory = { story ->
+                                                activeReaderStory = story
+                                                vm.recordStoryReadXp(story)
+                                            },
+                                            onToggleBookmark = vm::toggleStoryBookmark,
+                                            currentUid = currentUser?.uid,
+                                            authorsDirectory = arenaDirectory,
+                                            isSigningIn = isSigningIn,
+                                            followingAuthorUids = followingUids,
+                                            followCountsByUid = followCountsByUid,
+                                            onLoadAuthorFollowCounts = { uid -> vm.refreshFollowCounts(uid) },
+                                            onToggleFollowAuthor = { uid ->
+                                                val authorName = arenaDirectory.firstOrNull { it.userId == uid }?.displayName ?: "Author"
+                                                vm.toggleFollowAuthor(uid, authorName)
+                                            },
+                                            onSubmitStory = vm::submitUserStoryWithSilentReview,
+                                            onToggleLike = vm::toggleStoryLike,
                                         )
                                     }
                                 }
@@ -1748,7 +1750,8 @@ private fun SmilesleepMainApp(
                     onOpenBedsideClock = { showBedsideClock = true },
                     onOpenSoundsTab = {
                         librarySubTab = 1
-                        currentTab = AppDestination.LIBRARY
+                        exploreSection = 1
+                        currentTab = AppDestination.EXPLORE
                     },
                     onOpenAlarmsTab = { currentTab = AppDestination.ALARMS },
                 )
@@ -1811,10 +1814,7 @@ private fun SmilesleepMainApp(
                                 currentTab = AppDestination.EXPLORE
                                 exploreSection = 0
                             }
-                            NotificationTarget.NIGHTLY -> {
-                                currentTab = AppDestination.EXPLORE
-                                exploreSection = 1
-                            }
+                            NotificationTarget.NIGHTLY -> currentTab = AppDestination.NIGHTLY
                             NotificationTarget.ALARMS -> currentTab = AppDestination.ALARMS
                             NotificationTarget.AI_ASSISTANT -> showAiAssistant = true
                             NotificationTarget.RECOMMENDATIONS -> {
@@ -1866,7 +1866,8 @@ private fun SmilesleepMainApp(
                         onPlaySleepSounds = {
                             activeReaderStory = null
                             librarySubTab = 1
-                            currentTab = AppDestination.LIBRARY
+                            exploreSection = 1
+                            currentTab = AppDestination.EXPLORE
                             if ((playback.activeAmbientLevels["rain"] ?: 0f) <= 0.01f) {
                                 vm.toggleAmbientSound("rain", 0.55f)
                             }
@@ -2166,8 +2167,7 @@ private fun SmilesleepMainApp(
                 onOpenExploreHub = { showExploreHub = true },
                 onOpenAi = { showAiAssistant = true },
                 onOpenNightlyReads = {
-                    currentTab = AppDestination.EXPLORE
-                    exploreSection = 1
+                    currentTab = AppDestination.NIGHTLY
                 },
                 onOpenPrayerAdhan = { showPrayerAdhan = true },
                 onOpenCredits = { showCredits = true },
@@ -2496,9 +2496,21 @@ private fun SmilesleepMainApp(
                 vm.checkSurveyCompletionForUser(currentUser?.uid)
             }
 
+            val isSignedIn = currentUser != null
+            val scopeMatchesSignedInUser = isSignedIn && prefs.activeAccountScope == currentUser?.uid
+            val effectiveHomeServer = if (scopeMatchesSignedInUser) {
+                prefs.homeServerCode.ifBlank { arenaProfile?.homeServerCode.orEmpty() }
+            } else {
+                arenaProfile?.homeServerCode.orEmpty()
+            }
+            val isCheckingServerSetup =
+                !showSplash && isSignedIn && !arenaProfileLoaded && effectiveHomeServer.isBlank()
+            val needsInitialHomeServer =
+                !showSplash && isSignedIn && arenaProfileLoaded && effectiveHomeServer.isBlank()
+
             // Track visited pages for the one-time in-app feedback survey (after 4+ distinct pages)
             LaunchedEffect(currentTab, showSleepMode, showPrayerAdhan, showSkyLanterns, showDreamGuard, showAiAssistant, showSleepAnalytics) {
-                if (showSplash || prefs.homeServerCode.isBlank()) return@LaunchedEffect
+                if (showSplash || needsInitialHomeServer || isCheckingServerSetup) return@LaunchedEffect
                 when {
                     showSleepMode -> vm.recordAppPageVisit("sleep_mode")
                     showPrayerAdhan -> vm.recordAppPageVisit("prayer_adhan")
@@ -2510,10 +2522,10 @@ private fun SmilesleepMainApp(
                 }
             }
 
-            // Mandatory Home Server Country Selection (non-skippable for new & existing users) + Switcher
-            val effectiveHomeServer = prefs.homeServerCode.ifBlank { arenaProfile?.homeServerCode.orEmpty() }
-            val needsInitialHomeServer = !showSplash && effectiveHomeServer.isBlank()
-            if (needsInitialHomeServer || showServerSwitcher) {
+            // Mandatory Home Server Country Selection (signed-in accounts only) + Skeleton check + Switcher
+            if (isCheckingServerSetup) {
+                HomeServerCheckingSkeletonOverlay()
+            } else if (needsInitialHomeServer || showServerSwitcher) {
                 val weeklyUsed = remember(prefs.homeServerSwitchTimestampsJson, arenaProfile?.homeServerSwitchTimestamps) {
                     vm.recentWeeklyServerSwitches().size
                 }
@@ -2552,7 +2564,19 @@ private fun SmilesleepMainApp(
             }
         }
 
-        if (showAppSurvey && !showSplash && prefs.homeServerCode.isNotBlank() && !showServerSwitcher) {
+        val showSurveyGateClear = run {
+            val signedIn = currentUser != null
+            val scopeOk = signedIn && prefs.activeAccountScope == currentUser?.uid
+            val effSrv = if (scopeOk) {
+                prefs.homeServerCode.ifBlank { arenaProfile?.homeServerCode.orEmpty() }
+            } else {
+                arenaProfile?.homeServerCode.orEmpty()
+            }
+            val checking = !showSplash && signedIn && !arenaProfileLoaded && effSrv.isBlank()
+            val needsInit = !showSplash && signedIn && arenaProfileLoaded && effSrv.isBlank()
+            !showSplash && !checking && !needsInit && !showServerSwitcher
+        }
+        if (showAppSurvey && showSurveyGateClear) {
             AppSurveySheet(
                 onSubmit = { rating, note -> vm.submitAppSurvey(rating, note) },
                 onDismiss = { vm.dismissAppSurvey() },

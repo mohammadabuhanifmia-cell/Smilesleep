@@ -384,6 +384,57 @@ fun averageSleepMinutesFromJson(json: String): Int {
     return (map.values.sum().toDouble() / map.size.toDouble()).toInt().coerceIn(0, 1440)
 }
 
+fun encodeDailySleepMap(map: Map<String, Int>): String {
+    val obj = org.json.JSONObject()
+    map.entries
+        .filter { it.key.length == 10 && it.value > 0 }
+        .sortedBy { it.key }
+        .takeLast(30)
+        .forEach { (k, v) -> obj.put(k, v.coerceIn(1, 1440)) }
+    return obj.toString()
+}
+
+fun mergeDailySleepMapsJson(localJson: String, cloudJson: String): String {
+    val localMap = parseDailySleepMap(localJson)
+    val cloudMap = parseDailySleepMap(cloudJson)
+    if (localMap.isEmpty() && cloudMap.isEmpty()) return "{}"
+    val merged = linkedMapOf<String, Int>()
+    (localMap.keys + cloudMap.keys).sorted().takeLast(30).forEach { k ->
+        val v = maxOf(localMap[k] ?: 0, cloudMap[k] ?: 0).coerceIn(0, 1440)
+        if (v > 0) merged[k] = v
+    }
+    return encodeDailySleepMap(merged)
+}
+
+fun parseSleepMoodMap(json: String): Map<String, String> {
+    if (json.isBlank() || json == "{}") return emptyMap()
+    return runCatching {
+        val obj = org.json.JSONObject(json)
+        val out = linkedMapOf<String, String>()
+        obj.keys().forEach { k ->
+            val v = obj.optString(k, "").trim().take(24)
+            if (k.length == 10 && v.isNotBlank()) out[k] = v
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
+
+fun mergeSleepMoodMapsJson(localJson: String, cloudJson: String): String {
+    val localMap = parseSleepMoodMap(localJson)
+    val cloudMap = parseSleepMoodMap(cloudJson)
+    if (localMap.isEmpty() && cloudMap.isEmpty()) return "{}"
+    val merged = linkedMapOf<String, String>()
+    // Cloud first, then non-blank local overrides so recent edits win
+    cloudMap.forEach { (k, v) -> merged[k] = v }
+    localMap.forEach { (k, v) -> merged[k] = v }
+    val obj = org.json.JSONObject()
+    merged.entries
+        .sortedBy { it.key }
+        .takeLast(45)
+        .forEach { (k, v) -> obj.put(k, v) }
+    return obj.toString()
+}
+
 // --- Chat Arena (WhatsApp-style Safe Messaging, Contacts, Challenges & Events) ---
 
 const val GLOBAL_SLEEP_ARENA_CHAT_ID = "global_sleep_arena"
@@ -802,6 +853,8 @@ data class ArenaUserProfile(
     val dreamGameUpgrades: Map<String, Int> = emptyMap(),
     val todaySleepMinutes: Int = 0,
     val avgSleepMinutes: Int = 0,
+    val dailySleepJson: String = "{}",
+    val sleepMoodJson: String = "{}",
     val suspended: Boolean = false,
     val suspendReason: String = "",
     val arenaUnblockApprovedAtMs: Long = 0L,
@@ -931,6 +984,8 @@ data class ArenaChatRoom(
     val lastMessageSenderName: String = "",
     val lastMessageId: String = "",
     val lastMessageAtMs: Long = 0L,
+    val lastMessageDeliveredToUids: List<String> = emptyList(),
+    val lastMessageReadByUids: List<String> = emptyList(),
     val typingByUid: Map<String, Long> = emptyMap(),
     val updatedAt: Long = 0L,
 ) {
@@ -938,6 +993,20 @@ data class ArenaChatRoom(
         if (peerUid.isNullOrBlank()) return false
         val ts = typingByUid[peerUid] ?: return false
         return ts > 0L && (nowMs - ts) in -5_000L..6_000L
+    }
+
+    fun lastMessageDeliveryState(peerUid: String?): ArenaMessageDeliveryState {
+        if (lastMessageId.isBlank() && lastMessageAtMs <= 0L) return ArenaMessageDeliveryState.SENT
+        if (peerUid != null) {
+            if (peerUid in lastMessageReadByUids) return ArenaMessageDeliveryState.READ
+            if (peerUid in lastMessageDeliveredToUids) return ArenaMessageDeliveryState.DELIVERED
+            return ArenaMessageDeliveryState.SENT
+        }
+        val othersRead = lastMessageReadByUids.any { it != lastMessageSenderUid }
+        if (othersRead) return ArenaMessageDeliveryState.READ
+        val othersDelivered = lastMessageDeliveredToUids.any { it != lastMessageSenderUid }
+        if (othersDelivered) return ArenaMessageDeliveryState.DELIVERED
+        return ArenaMessageDeliveryState.SENT
     }
 }
 

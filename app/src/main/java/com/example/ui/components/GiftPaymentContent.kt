@@ -58,6 +58,7 @@ import com.example.data.SavedPaymentCard
 import com.example.data.WalletCard
 import com.example.util.SperxCurrencyRate
 import com.example.util.SperxPricingHelper
+import com.example.util.SubscriptionPricingHelper
 
 sealed class GiftPaymentSelection {
     data object SmilesleepCard : GiftPaymentSelection()
@@ -86,9 +87,11 @@ fun GiftPaymentStepContent(
     onOpenWalletSetup: () -> Unit,
     onDeleteSavedCard: (String) -> Unit,
     onPayWithSelection: (GiftPaymentSelection) -> Unit,
+    giftTitleSubtitle: String = "Smilesleep Gift",
 ) {
     var modeIdx by remember { mutableIntStateOf(0) } // 0 = Smilesleep Card, 1 = Online Payment
     var onlineTab by remember { mutableIntStateOf(0) } // 0 = Card, 1 = Local methods
+    var walletVerified by remember { mutableStateOf(false) }
     var selectedSavedCardId by remember(savedCards) { mutableStateOf(savedCards.firstOrNull()?.id) }
     var useNewCard by remember(savedCards) { mutableStateOf(savedCards.isEmpty()) }
     var selectedLocalMethod by remember(rate.countryCode) {
@@ -102,7 +105,7 @@ fun GiftPaymentStepContent(
     var saveForLater by remember { mutableStateOf(true) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val canPayWithWallet = walletCard != null && walletCard.sperxBalance >= sperxCost
+    val canPayWithWallet = walletCard != null && walletVerified && walletCard.sperxBalance >= sperxCost
 
     Column(
         modifier = Modifier
@@ -126,7 +129,7 @@ fun GiftPaymentStepContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(planLabel, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = mono.ink)
                     Spacer(Modifier.height(2.dp))
-                    Text("Smilesleep Pro Gift", style = MaterialTheme.typography.bodySmall, color = mono.muted)
+                    Text(giftTitleSubtitle, style = MaterialTheme.typography.bodySmall, color = mono.muted)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(priceLabel, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = mono.ink)
@@ -158,11 +161,11 @@ fun GiftPaymentStepContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF08286E),
+                    color = mono.accentBg,
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = Color(0xFFF7DC91), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = mono.accentFg, modifier = Modifier.size(22.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -170,32 +173,24 @@ fun GiftPaymentStepContent(
                     Text(
                         text = when {
                             walletCard == null -> "Create your digital card in Settings"
-                            else -> "Balance: ${SperxPricingHelper.formatSperx(walletCard.sperxBalance)} Sperx • Need ${SperxPricingHelper.formatSperx(sperxCost)}"
+                            walletVerified -> "Connected with ****${walletCard.last4} • ${SperxPricingHelper.formatSperx(walletCard.sperxBalance)} Sperx"
+                            else -> "Verify card number, expiry & CVV to pay"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (walletCard != null && !canPayWithWallet) Color(0xFFDC2626) else mono.muted,
+                        color = if (walletCard != null && walletVerified && walletCard.sperxBalance < sperxCost) Color(0xFFDC2626) else mono.muted,
                     )
                 }
                 if (modeIdx == 0) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = mono.ink)
             }
         }
 
-        if (modeIdx == 0 && (walletCard == null || !canPayWithWallet)) {
-            OutlinedButton(
-                onClick = onOpenWalletSetup,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, mono.ink),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("gift_open_wallet_button"),
-            ) {
-                Text(
-                    text = if (walletCard == null) "Set Up Smilesleep Card" else "Top Up Sperx Balance",
-                    color = mono.ink,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+        if (modeIdx == 0) {
+            SmilesleepCardVerifySection(
+                walletCard = walletCard,
+                requiredSperx = sperxCost,
+                onOpenWallet = onOpenWalletSetup,
+                onVerifiedChanged = { walletVerified = it },
+            )
         }
 
         Surface(
@@ -369,6 +364,18 @@ fun GiftPaymentStepContent(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     rate.checkoutMethods.filterNot { it.contains("Smilesleep", true) }.forEach { method ->
                         val picked = selectedLocalMethod == method
+                        val iconUrl = SubscriptionPricingHelper.iconUrlForMethod(method)
+                        val fallbackId = when {
+                            method.contains("bKash", ignoreCase = true) -> "bkash"
+                            method.contains("Nagad", ignoreCase = true) -> "nagad"
+                            method.contains("Rocket", ignoreCase = true) -> "rocket"
+                            method.contains("Google Pay", ignoreCase = true) -> "gpay"
+                            method.contains("UPI", ignoreCase = true) -> "upi"
+                            method.contains("Easypaisa", ignoreCase = true) -> "easypaisa"
+                            method.contains("mada", ignoreCase = true) -> "mada"
+                            method.contains("GoPay", ignoreCase = true) -> "gopay"
+                            else -> "visa"
+                        }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (picked) mono.pill else mono.card,
@@ -381,9 +388,14 @@ fun GiftPaymentStepContent(
                             Row(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = mono.ink)
+                                PaymentMethodIconBadge(
+                                    url = iconUrl,
+                                    fallbackBadgeId = fallbackId,
+                                    size = 30.dp,
+                                    contentDescription = method,
+                                )
                                 Text(method, fontWeight = FontWeight.Bold, color = mono.ink, modifier = Modifier.weight(1f))
                                 if (picked) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = mono.ink)
                             }

@@ -653,7 +653,7 @@ fun ChatArenaScreen(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = smile.blueSoft,
+                                        color = smile.mutedPill,
                                         border = BorderStroke(1.dp, primary.copy(alpha = 0.18f)),
                                         modifier = Modifier.size(46.dp),
                                     ) {
@@ -698,7 +698,7 @@ fun ChatArenaScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = smile.blueSoft,
+                                        color = smile.mutedPill,
                                         modifier = Modifier.clip(RoundedCornerShape(50)),
                                     ) {
                                         Text(
@@ -742,7 +742,7 @@ fun ChatArenaScreen(
                         item(key = "complete_profile_banner") {
                             Surface(
                                 shape = RoundedCornerShape(22.dp),
-                                color = smile.blueSoft,
+                                color = smile.mutedPill,
                                 border = BorderStroke(1.2.dp, primary.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1812,7 +1812,7 @@ fun ChatArenaScreen(
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Surface(shape = RoundedCornerShape(50), color = smile.blueSoft) {
+                                                    Surface(shape = RoundedCornerShape(50), color = smile.mutedPill) {
                                                         Text(
                                                             text = ev.category,
                                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

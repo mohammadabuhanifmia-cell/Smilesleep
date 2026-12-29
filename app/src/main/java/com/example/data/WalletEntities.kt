@@ -3,6 +3,9 @@ package com.example.data
 const val WALLET_CARD_CREATION_GIF_URL =
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqCE6halLgV2NK9pT0tZXOJ5WFos18zvBm74dR"
 
+const val WALLET_CARD_INTRO_ANIM_URL =
+    "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqb4GKI7rgIYXwRCu39mrqzvDc2GH4TPMJS8al"
+
 val WALLET_CARD_GUIDE_SLIDES: List<String> = listOf(
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqPhJEbIQTAO56xUK3EjoYLbBiqvzHhQpyFtIs",
     "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqxkIsiKhDGXkdZWhfYC5gvsIyuQJOteT7SFj6",

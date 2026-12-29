@@ -113,6 +113,26 @@ const val PRO_GIFT_CARD_IMAGE_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq6LZ
 const val PRO_GIFT_SENT_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqUp9RTU8nQN0Wyb3qMXmkhlREw7iS4IH8FsZd"
 const val PRO_GIFT_RECEIVE_ANIM_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq4n04MJeEucslIMYBngkedJvZUCrDw8t3hjWf"
 
+const val AI_CREDIT_CARD_10_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqgS5rqlUMbLumVWclYkPXf4ivdJSET1hrq6eO"
+const val AI_CREDIT_CARD_50_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqo7MusaDI9gpPCKZY2vnb3oVdhOiW7LmEeGQj"
+const val AI_CREDIT_CARD_100_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqf4tGOXgjPMRyXtCLOSaN2HpsVxZI17iKoT0J"
+
+const val SPERX_GIFT_CARD_10_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqTld56wK6rA3Vtv4Q8Hdjb0qeEpwNPfFRxzCa"
+const val SPERX_GIFT_CARD_50_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq0XShPICnd5jorZ9esaYGluc4JEPVk8Btf0q6"
+const val SPERX_GIFT_CARD_100_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqZENyQ9F1NgzMR61tIupXaGxl7VbZfKsQCYwO"
+
+fun aiCreditImageForAmount(amount: Long): String = when {
+    amount >= 100L -> AI_CREDIT_CARD_100_URL
+    amount >= 50L -> AI_CREDIT_CARD_50_URL
+    else -> AI_CREDIT_CARD_10_URL
+}
+
+fun sperxGiftImageForAmount(amount: Long): String = when {
+    amount >= 100L -> SPERX_GIFT_CARD_100_URL
+    amount >= 50L -> SPERX_GIFT_CARD_50_URL
+    else -> SPERX_GIFT_CARD_10_URL
+}
+
 data class ProGift(
     val id: String = "",
     val senderUid: String = "",
@@ -122,7 +142,9 @@ data class ProGift(
     val recipientUid: String = "",
     val recipientName: String = "",
     val recipientHandle: String = "",
-    val planType: String = "monthly", // "monthly" or "lifetime"
+    val planType: String = "monthly", // "monthly", "lifetime", "credits", "sperx"
+    val giftCategory: String = "pro", // "pro", "ai_credits", "sperx"
+    val giftAmount: Long = 0L,
     val giftName: String = "Pro Subscription",
     val giftImageUrl: String = PRO_GIFT_CARD_IMAGE_URL,
     val message: String = "",
@@ -134,8 +156,13 @@ data class ProGift(
 ) {
     val isRedeemed: Boolean get() = status == "redeemed"
     val isOpened: Boolean get() = status == "opened" || status == "redeemed"
+    val isProGift: Boolean get() = giftCategory == "pro"
     val planLabel: String
-        get() = if (planType == "lifetime") "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
+        get() = when (giftCategory) {
+            "ai_credits" -> "${if (giftAmount > 0L) giftAmount else 10L} AI Credits"
+            "sperx" -> "${if (giftAmount > 0L) giftAmount else 10L} Sperx"
+            else -> if (planType == "lifetime") "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
+        }
 }
 
 @Entity(tableName = "notifications")

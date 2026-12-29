@@ -5,6 +5,8 @@ import androidx.annotation.Keep
 import com.example.R
 import com.example.data.PRO_GIFT_CARD_IMAGE_URL
 import com.example.data.ProGift
+import com.example.data.aiCreditImageForAmount
+import com.example.data.sperxGiftImageForAmount
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -33,6 +35,8 @@ data class ProGiftDoc(
     val recipientName: String = "",
     val recipientHandle: String = "",
     val planType: String = "monthly",
+    val giftCategory: String = "pro",
+    val giftAmount: Long = 0L,
     val giftName: String = "Pro Subscription",
     val giftImageUrl: String = PRO_GIFT_CARD_IMAGE_URL,
     val message: String = "",
@@ -45,6 +49,14 @@ data class ProGiftDoc(
     fun toDomain(snapshot: DocumentSnapshot? = null): ProGift {
         val created = snapshot?.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: createdAt
         val updated = snapshot?.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: updatedAt
+        val safeCategory = when (giftCategory) {
+            "ai_credits", "sperx" -> giftCategory
+            else -> "pro"
+        }
+        val safePlan = when (planType) {
+            "lifetime", "credits", "sperx" -> planType
+            else -> "monthly"
+        }
         return ProGift(
             id = id,
             senderUid = senderUid,
@@ -54,7 +66,9 @@ data class ProGiftDoc(
             recipientUid = recipientUid,
             recipientName = recipientName.ifBlank { "Friend" },
             recipientHandle = recipientHandle,
-            planType = if (planType == "lifetime") "lifetime" else "monthly",
+            planType = safePlan,
+            giftCategory = safeCategory,
+            giftAmount = giftAmount.coerceAtLeast(0L),
             giftName = giftName.ifBlank { "Pro Subscription" },
             giftImageUrl = giftImageUrl.takeIf { it.startsWith("https://") } ?: PRO_GIFT_CARD_IMAGE_URL,
             message = message,
@@ -122,11 +136,32 @@ class FirestoreGiftRepository(context: Context) {
         recipientHandle: String,
         planType: String,
         message: String,
+        giftCategory: String = "pro",
+        giftAmount: Long = 0L,
     ): Result<ProGift> = try {
         val uid = requireUid()
         require(recipientUid.isNotBlank()) { "Choose a friend to receive this gift." }
         require(recipientUid != uid) { "You cannot send a gift to yourself." }
-        val normalizedPlan = if (planType == "lifetime") "lifetime" else "monthly"
+        val safeCategory = when (giftCategory) {
+            "ai_credits", "sperx" -> giftCategory
+            else -> "pro"
+        }
+        val safeAmount = giftAmount.coerceIn(0L, 100_000L)
+        val normalizedPlan = when (safeCategory) {
+            "ai_credits" -> "credits"
+            "sperx" -> "sperx"
+            else -> if (planType == "lifetime") "lifetime" else "monthly"
+        }
+        val resolvedName = when (safeCategory) {
+            "ai_credits" -> "$safeAmount AI Credits"
+            "sperx" -> "$safeAmount Sperx"
+            else -> "Pro Subscription"
+        }
+        val resolvedImage = when (safeCategory) {
+            "ai_credits" -> aiCreditImageForAmount(safeAmount)
+            "sperx" -> sperxGiftImageForAmount(safeAmount)
+            else -> PRO_GIFT_CARD_IMAGE_URL
+        }
         val cleanMsg = message.trim().take(500)
         val giftId = "gift_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val payload = hashMapOf<String, Any>(
@@ -137,8 +172,10 @@ class FirestoreGiftRepository(context: Context) {
             "recipientName" to recipientName.trim().ifBlank { "Friend" }.take(100),
             "recipientHandle" to recipientHandle.trim().take(40),
             "planType" to normalizedPlan,
-            "giftName" to "Pro Subscription",
-            "giftImageUrl" to PRO_GIFT_CARD_IMAGE_URL,
+            "giftCategory" to safeCategory,
+            "giftAmount" to safeAmount,
+            "giftName" to resolvedName,
+            "giftImageUrl" to resolvedImage,
             "message" to cleanMsg,
             "status" to "sent",
             "openedAtMs" to 0L,
@@ -161,8 +198,10 @@ class FirestoreGiftRepository(context: Context) {
                 recipientName = payload["recipientName"] as String,
                 recipientHandle = payload["recipientHandle"] as String,
                 planType = normalizedPlan,
-                giftName = "Pro Subscription",
-                giftImageUrl = PRO_GIFT_CARD_IMAGE_URL,
+                giftCategory = safeCategory,
+                giftAmount = safeAmount,
+                giftName = resolvedName,
+                giftImageUrl = resolvedImage,
                 message = cleanMsg,
                 status = "sent",
             ),

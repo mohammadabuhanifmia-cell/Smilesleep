@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,16 +16,26 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Alarm
@@ -83,14 +97,19 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.ads.RewardedAdManager
 import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
+import com.example.data.AI_CREDIT_CARD_100_URL
+import com.example.data.AI_CREDIT_CARD_10_URL
+import com.example.data.AI_CREDIT_CARD_50_URL
 import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
 import com.example.data.PRO_GIFT_CARD_IMAGE_URL
 import com.example.data.PRO_MONTHLY_AI_CREDITS
 import com.example.data.ProGift
 import com.example.data.UserEntitlement
+import com.example.data.WalletCard
 import com.example.ui.theme.SmileTheme
 import com.example.util.CountryPricing
+import com.example.util.SperxPricingHelper
 import com.example.util.SubscriptionPricingHelper
 import kotlinx.coroutines.delay
 
@@ -102,12 +121,15 @@ fun SubscriptionSheet(
     isSigningIn: Boolean = false,
     myCreditOrders: List<CreditTopUpOrder> = emptyList(),
     receivedGifts: List<ProGift> = emptyList(),
+    walletCard: WalletCard? = null,
     initialFocusCards: Boolean = false,
     promptReason: String?,
     onSelectCountry: (String) -> Unit,
     onBeforeShowAd: () -> Unit = {},
     onWatchRewardedAdSuccess: () -> Unit,
     onSubmitCreditTopUp: (paymentMethod: String, amountLabel: String, countryCode: String, transactionRef: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onPurchaseCreditsWithWallet: (credits: Long, sperxCost: Long, totalPaidLabel: String, currencyCode: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, done -> done(false, "Unavailable") },
+    onOpenWallet: () -> Unit = {},
     onRedeemGiftCard: (gift: ProGift, onDone: (Boolean, String) -> Unit) -> Unit = { _, done -> done(false, "Unavailable") },
     onOpenSendGiftFlow: () -> Unit = {},
     onDowngradeToFree: () -> Unit,
@@ -125,8 +147,12 @@ fun SubscriptionSheet(
     val coralRibbon = Color(0xFFE85D75)
     val surfaceBg = mono.bg
     val highlightBoxBg = mono.pill
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    // Explicitly closeable ONLY via the Close button (user requirement).
+    BackHandler { /* block back gesture dismissal */ }
 
     val detectedCountry = remember(entitlement.countryCode) {
         entitlement.countryCode.takeIf { it.isNotBlank() }
@@ -169,19 +195,33 @@ fun SubscriptionSheet(
 
     val heroAmountText = if (selectedPlanIdx == 0) pricing.monthlyShort else pricing.lifetimeShort
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = surfaceBg,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.25f))
+            .clickable(enabled = false) { /* consume outside taps */ },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        AnimatedVisibility(
+            visible = entered,
+            enter = slideInVertically(animationSpec = tween(280), initialOffsetY = { it }),
+            modifier = Modifier.fillMaxSize(),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(surfaceBg)
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                        .padding(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -192,6 +232,7 @@ fun SubscriptionSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back to Pro account",
+                            tint = mono.ink,
                         )
                     }
                 }
@@ -202,12 +243,12 @@ fun SubscriptionSheet(
                     ) {
                         Text(
                             text = when {
-                                buyCreditsStep -> "Buy +$CREDIT_PACK_AMOUNT AI Credits"
+                                buyCreditsStep -> "Top Up Your Credits"
                                 isPro -> "Your Subscription"
                                 else -> "Smilesleep Pro"
                             },
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = mono.ink,
                         )
                         if (isPro) {
                             Surface(
@@ -295,8 +336,15 @@ fun SubscriptionSheet(
                 }
 
                 Spacer(Modifier.width(4.dp))
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close subscription sheet")
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("sub_close_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Close subscription sheet",
+                        tint = mono.ink,
+                    )
                 }
             }
 
@@ -369,16 +417,21 @@ fun SubscriptionSheet(
             if (isPriceLoading) {
                 SubscriptionLoadingSkeleton()
             } else if (isPro && buyCreditsStep) {
-                // Step 2 (Subscribed Users): Verified +100 AI Credits Order Form (50 Taka / country currency)
+                // Step 2 (Subscribed Users): Top Up Your Credits horizontal carousel + Smilesleep Card / Online Payment
                 CreditTopUpFormContent(
                     pricing = pricing,
+                    walletCard = walletCard,
                     isSignedIn = isSignedIn,
                     isSigningIn = isSigningIn,
                     selectedMethod = selectedPaymentMethod,
                     onSelectMethod = { selectedPaymentMethod = it },
                     onSignInClick = onSignInClick,
-                    onSubmitOrder = { method, trxId, onDone ->
-                        onSubmitCreditTopUp(method, pricing.creditPackShort, pricing.countryCode, trxId, onDone)
+                    onOpenWallet = onOpenWallet,
+                    onPurchaseWithWallet = { credits, sperxCost, totalLabel, currencyCode, onDone ->
+                        onPurchaseCreditsWithWallet(credits, sperxCost, totalLabel, currencyCode, onDone)
+                    },
+                    onSubmitOrder = { method, amountLabel, trxId, onDone ->
+                        onSubmitCreditTopUp(method, amountLabel, pricing.countryCode, trxId, onDone)
                     },
                     onBack = { buyCreditsStep = false },
                 )
@@ -800,6 +853,8 @@ fun SubscriptionSheet(
                 }
             }
         }
+            }
+        }
     }
 
     if (showDowngradeWarning) {
@@ -1060,7 +1115,7 @@ private fun SubscribedActiveView(
                     .testTag("buy_credits_button"),
             ) {
                 Text(
-                    text = "Buy +$CREDIT_PACK_AMOUNT Credits (${pricing.creditPackShort})",
+                    text = "Top Up Your Credits",
                     color = mono.accentFg,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1181,59 +1236,228 @@ private fun SubscribedActiveView(
     }
 }
 
+private data class CreditPackOption(
+    val credits: Long,
+    val title: String,
+    val badge: String,
+    val imageUrl: String,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreditTopUpFormContent(
     pricing: CountryPricing,
+    walletCard: WalletCard?,
     isSignedIn: Boolean,
     isSigningIn: Boolean = false,
     selectedMethod: String,
     onSelectMethod: (String) -> Unit,
     onSignInClick: () -> Unit,
-    onSubmitOrder: (paymentMethod: String, transactionRef: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onOpenWallet: () -> Unit,
+    onPurchaseWithWallet: (credits: Long, sperxCost: Long, totalPaidLabel: String, currencyCode: String, onDone: (Boolean, String) -> Unit) -> Unit,
+    onSubmitOrder: (paymentMethod: String, amountLabel: String, transactionRef: String, onDone: (Boolean, String) -> Unit) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val smile = SmileTheme.colors
     val mono = rememberMonoPalette()
+    val sperxRate = remember(pricing.countryCode) { SperxPricingHelper.rateForCountry(pricing.countryCode) }
+
+    val packs = remember {
+        listOf(
+            CreditPackOption(10L, "10 AI Credits", "Starter", AI_CREDIT_CARD_10_URL),
+            CreditPackOption(50L, "50 AI Credits", "Popular", AI_CREDIT_CARD_50_URL),
+            CreditPackOption(100L, "100 AI Credits", "Best Value", AI_CREDIT_CARD_100_URL),
+        )
+    }
+
+    var selectedPresetCredits by remember { mutableStateOf<Long?>(50L) }
+    var customAmountText by remember { mutableStateOf("") }
+    // 0 = Smilesleep Credit Card, 1 = Online Payment (local methods / cards)
+    var checkoutChannel by remember { mutableIntStateOf(0) }
+    var walletVerified by remember { mutableStateOf(false) }
     var trxInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
 
+    val effectiveCredits = remember(selectedPresetCredits, customAmountText) {
+        val custom = customAmountText.filter { it.isDigit() }.toLongOrNull()
+        if (custom != null && custom > 0L) custom.coerceAtMost(10_000L) else (selectedPresetCredits ?: 10L)
+    }
+    // 1 AI Credit = 1 Sperx
+    val sperxCost = effectiveCredits
+    val localTotalLabel = SperxPricingHelper.formatTotal(sperxCost, sperxRate)
+
+    Text(
+        text = "Choose an AI Credit Pack",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+        color = mono.ink,
+    )
+
+    // Horizontal side-scrollable credit pack cards with skeleton shimmer loading
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(packs, key = { it.credits }) { pack ->
+            val isSelected = customAmountText.isBlank() && selectedPresetCredits == pack.credits
+            val packPrice = SperxPricingHelper.formatTotal(pack.credits, sperxRate)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = mono.card,
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) mono.ink else mono.divider,
+                ),
+                modifier = Modifier
+                    .width(174.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        customAmountText = ""
+                        selectedPresetCredits = pack.credits
+                        feedback = null
+                    }
+                    .testTag("credit_pack_${pack.credits}"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 10f)
+                            .background(mono.pill),
+                    ) {
+                        SubcomposeAsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(pack.imageUrl)
+                                .crossfade(true)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .build(),
+                            contentDescription = pack.title,
+                            contentScale = ContentScale.Crop,
+                            loading = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
+                            error = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(mono.ink),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = mono.accentFg,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = mono.pill,
+                        ) {
+                            Text(
+                                text = pack.badge.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.sp,
+                                ),
+                                color = mono.ink,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            text = pack.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "${pack.credits} Sperx • $packPrice",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = mono.muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    OutlinedTextField(
+        value = customAmountText,
+        onValueChange = { raw ->
+            customAmountText = raw.filter { it.isDigit() }.take(5)
+            feedback = null
+        },
+        label = { Text("Or enter custom AI Credits") },
+        placeholder = { Text("e.g. 25, 200, 500") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("credit_custom_amount_input"),
+    )
+
+    // Summary row: 1 AI Credit = 1 Sperx
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = mono.pill,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
                 Text(
-                    text = "+$CREDIT_PACK_AMOUNT AI Credits Pack",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    text = "+${SperxPricingHelper.formatSperx(effectiveCredits)} AI Credits",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = mono.ink,
                 )
                 Text(
-                    text = "${pricing.countryName} verified top-up",
+                    text = "1 AI Credit = 1 Sperx • ${sperxRate.countryName}",
                     style = MaterialTheme.typography.bodySmall,
                     color = mono.muted,
                 )
             }
-            Text(
-                text = pricing.creditPackShort,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = mono.ink,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${SperxPricingHelper.formatSperx(sperxCost)} Sperx",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = mono.ink,
+                )
+                Text(
+                    text = localTotalLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mono.muted,
+                )
+            }
         }
     }
 
     if (!isSignedIn) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = smile.cardSurface,
-            border = BorderStroke(1.dp, smile.divider),
+            color = mono.card,
+            border = BorderStroke(1.dp, mono.divider),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -1242,21 +1466,22 @@ private fun CreditTopUpFormContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Sign in with Google to buy verified AI credits so they sync safely to your account.",
+                    text = "Sign in with Google to buy AI credits so they sync safely to your account.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                 )
                 Button(
                     onClick = onSignInClick,
                     enabled = !isSigningIn,
                     shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = mono.accentBg, contentColor = mono.accentFg),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     if (isSigningIn) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White,
+                            color = mono.accentFg,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Signing in…", fontWeight = FontWeight.Bold)
@@ -1270,123 +1495,250 @@ private fun CreditTopUpFormContent(
     }
 
     Text(
-        text = "1. Select Payment Method",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        text = "Choose Payment Option",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+        color = mono.ink,
     )
 
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    // Two checkout tabs: Smilesleep Credit Card vs Online Payment
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        pricing.acceptedBadges.forEach { badge ->
-            PaymentProviderLogoBadge(badge = badge)
+        listOf(0 to "Smilesleep Card", 1 to "Online Payment").forEach { (idx, label) ->
+            val active = checkoutChannel == idx
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (active) mono.accentBg else mono.card,
+                border = BorderStroke(1.dp, if (active) mono.ink else mono.divider),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        checkoutChannel = idx
+                        feedback = null
+                    }
+                    .testTag(if (idx == 0) "credit_pay_wallet_tab" else "credit_pay_online_tab"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (active) mono.accentFg else mono.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pricing.checkoutMethods.forEach { method ->
-            val selected = selectedMethod == method
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (selected) mono.pill else mono.card,
-                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) mono.ink else mono.divider),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelectMethod(method) },
+    successMessage?.let { okMsg ->
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF16A34A).copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, Color(0xFF16A34A).copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Icon(Icons.Rounded.CheckCircle, contentDescription = "Success", tint = Color(0xFF16A34A), modifier = Modifier.size(20.dp))
+                Text(okMsg, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = mono.ink)
+            }
+        }
+    }
+
+    if (checkoutChannel == 0) {
+        SmilesleepCardVerifySection(
+            walletCard = walletCard,
+            requiredSperx = sperxCost,
+            onOpenWallet = onOpenWallet,
+            onVerifiedChanged = { walletVerified = it },
+        )
+
+        feedback?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = smile.coralIcon,
+            )
+        }
+
+        val canBuy = walletCard != null && walletVerified && walletCard.sperxBalance >= sperxCost && !busy
+        Button(
+            onClick = {
+                busy = true
+                feedback = null
+                onPurchaseWithWallet(
+                    effectiveCredits,
+                    sperxCost,
+                    "${SperxPricingHelper.formatSperx(sperxCost)} Sperx ($localTotalLabel)",
+                    sperxRate.currencyCode,
+                ) { ok, msg ->
+                    busy = false
+                    if (ok) {
+                        successMessage = msg
+                    } else {
+                        feedback = msg
+                    }
+                }
+            },
+            enabled = canBuy,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = mono.accentBg,
+                contentColor = mono.accentFg,
+                disabledContainerColor = mono.pill,
+                disabledContentColor = mono.muted,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("credit_confirm_purchase_button"),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(strokeWidth = 2.dp, color = mono.accentFg, modifier = Modifier.size(18.dp))
+            } else {
+                Text(
+                    text = "Confirm Purchase",
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+    } else {
+        // Strictly country-scoped online/local methods with real icons beside each name INSIDE the row
+        val localMethods = remember(sperxRate.countryCode) {
+            sperxRate.checkoutMethods.filterNot { it.equals("Smilesleep Credit Card", ignoreCase = true) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            localMethods.forEach { method ->
+                val selected = selectedMethod == method
+                val iconUrl = SubscriptionPricingHelper.iconUrlForMethod(method)
+                val fallbackId = when {
+                    method.contains("bKash", ignoreCase = true) -> "bkash"
+                    method.contains("Nagad", ignoreCase = true) -> "nagad"
+                    method.contains("Rocket", ignoreCase = true) -> "rocket"
+                    method.contains("Google Pay", ignoreCase = true) -> "gpay"
+                    method.contains("UPI", ignoreCase = true) -> "upi"
+                    method.contains("Easypaisa", ignoreCase = true) -> "easypaisa"
+                    method.contains("mada", ignoreCase = true) -> "mada"
+                    method.contains("GoPay", ignoreCase = true) -> "gopay"
+                    else -> "visa"
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) mono.pill else mono.card,
+                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) mono.ink else mono.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectMethod(method) },
                 ) {
-                    RadioButton(selected = selected, onClick = { onSelectMethod(method) })
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = method,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = mono.ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = mono.ink,
-                            modifier = Modifier.size(18.dp),
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected, onClick = { onSelectMethod(method) })
+                        Spacer(Modifier.width(4.dp))
+                        PaymentMethodIconBadge(
+                            url = iconUrl,
+                            fallbackBadgeId = fallbackId,
+                            size = 28.dp,
+                            contentDescription = method,
                         )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = method,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = mono.ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Selected",
+                                tint = mono.ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
-    Text(
-        text = "2. Enter Payment Transaction ID (TrxID)",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-    )
-
-    OutlinedTextField(
-        value = trxInput,
-        onValueChange = { trxInput = it.take(80) },
-        label = { Text("Transaction ID / Reference") },
-        placeholder = { Text("e.g. BKS8X92A1 or Card Ref") },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().testTag("credit_trx_input"),
-    )
-
-    feedback?.let { msg ->
         Text(
-            text = msg,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = smile.coralIcon,
+            text = "Enter Payment Transaction ID (TrxID)",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = mono.ink,
         )
-    }
 
-    Button(
-        onClick = {
-            if (trxInput.trim().length < 4) {
-                feedback = "Please enter a valid Transaction ID (at least 4 characters)."
-                return@Button
-            }
-            busy = true
-            feedback = null
-            onSubmitOrder(selectedMethod, trxInput.trim()) { ok, msg ->
-                busy = false
-                if (ok) {
-                    onBack()
-                } else {
-                    feedback = msg
-                }
-            }
-        },
-        enabled = !busy,
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = mono.accentBg,
-            contentColor = mono.accentFg,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .testTag("submit_credit_order_button"),
-    ) {
-        if (busy) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = mono.accentFg, modifier = Modifier.size(18.dp))
-        } else {
+        OutlinedTextField(
+            value = trxInput,
+            onValueChange = { trxInput = it.take(80) },
+            label = { Text("Transaction ID / Reference") },
+            placeholder = { Text("e.g. BKS8X92A1 or Card Ref") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().testTag("credit_trx_input"),
+        )
+
+        feedback?.let { msg ->
             Text(
-                text = "Submit ${pricing.creditPackShort} Order for Verification",
-                color = mono.accentFg,
-                fontWeight = FontWeight.Bold,
+                text = msg,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = smile.coralIcon,
             )
         }
-    }
 
-    Text(
-        text = "For security, credits are added directly to your account as soon as your TrxID is verified.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+        Button(
+            onClick = {
+                if (trxInput.trim().length < 4) {
+                    feedback = "Please enter a valid Transaction ID (at least 4 characters)."
+                    return@Button
+                }
+                busy = true
+                feedback = null
+                onSubmitOrder(selectedMethod, "$effectiveCredits cr • $localTotalLabel", trxInput.trim()) { ok, msg ->
+                    busy = false
+                    if (ok) {
+                        onBack()
+                    } else {
+                        feedback = msg
+                    }
+                }
+            },
+            enabled = !busy,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = mono.accentBg,
+                contentColor = mono.accentFg,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("submit_credit_order_button"),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(strokeWidth = 2.dp, color = mono.accentFg, modifier = Modifier.size(18.dp))
+            } else {
+                Text(
+                    text = "Confirm Purchase ($localTotalLabel)",
+                    color = mono.accentFg,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        Text(
+            text = "For security, credits are added directly to your account as soon as your TrxID is verified.",
+            style = MaterialTheme.typography.labelSmall,
+            color = mono.muted,
+        )
+    }
 }
 
 @Composable

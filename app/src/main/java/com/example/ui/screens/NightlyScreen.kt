@@ -270,7 +270,7 @@ fun NightlyFeedContent(
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = smile.blueSoft,
+                    color = smile.mutedPill,
                     border = BorderStroke(1.dp, smile.divider),
                     shadowElevation = 2.dp,
                     modifier = Modifier
@@ -379,7 +379,7 @@ fun NightlyFeedContent(
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = smile.blueSoft,
+                        color = smile.mutedPill,
                         border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -460,7 +460,7 @@ fun NightlyFeedContent(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = smile.blueSoft,
+                                selectedContainerColor = smile.mutedPill,
                                 selectedLabelColor = primary,
                             ),
                         )
@@ -506,7 +506,7 @@ fun NightlyFeedContent(
                                 Surface(
                                     onClick = { inspectingAuthor = author },
                                     shape = RoundedCornerShape(16.dp),
-                                    color = if (isAuthorSelected) smile.blueSoft else smile.cardSurface,
+                                    color = if (isAuthorSelected) smile.mutedPill else smile.cardSurface,
                                     border = BorderStroke(
                                         width = if (isAuthorSelected) 1.5.dp else 1.dp,
                                         color = if (isAuthorSelected) primary else smile.divider,
@@ -925,7 +925,7 @@ private fun NightlyStoryCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.blueSoft,
+                            color = smile.mutedPill,
                         ) {
                             Text(
                                 text = story.category,
@@ -1004,7 +1004,7 @@ private fun NightlyStoryCard(
                     modifier = Modifier
                         .size(width = 92.dp, height = 96.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(smile.blueSoft),
+                        .background(smile.mutedPill),
                 ) {
                     when {
                         decodedBitmap != null -> Image(
@@ -1259,7 +1259,7 @@ fun NightlyReaderScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = smile.blueSoft,
+                    color = smile.mutedPill,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f),
@@ -1381,7 +1381,7 @@ fun NightlyReaderScreen(
 
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = smile.blueSoft,
+                    color = smile.mutedPill,
                 ) {
                     Text(
                         text = "${story.category} • ${story.readMinutes} min read",
@@ -1437,7 +1437,7 @@ fun NightlyReaderScreen(
                             if (isLiked) primary else smile.divider,
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isLiked) smile.blueSoft else Color.Transparent,
+                            containerColor = if (isLiked) smile.mutedPill else Color.Transparent,
                             contentColor = if (isLiked) primary else MaterialTheme.colorScheme.onSurface,
                         ),
                         modifier = Modifier
@@ -1503,7 +1503,7 @@ fun NightlyReaderScreen(
                 // Interactive Sleep Companion Action Card
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = smile.blueSoft,
+                    color = smile.mutedPill,
                     border = BorderStroke(1.dp, primary.copy(alpha = 0.2f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {

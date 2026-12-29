@@ -88,8 +88,10 @@ import com.example.R
 import com.example.data.SperxReceiptData
 import com.example.data.WALLET_CARD_CREATION_GIF_URL
 import com.example.data.WALLET_CARD_GUIDE_SLIDES
+import com.example.data.WALLET_CARD_INTRO_ANIM_URL
 import com.example.data.WalletCard
 import com.example.data.WalletTransaction
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.CardBitmapExporter
 import com.example.ui.components.CardSecuritySetupOverlay
 import com.example.ui.components.CardUnlockOverlay
@@ -97,7 +99,6 @@ import com.example.ui.components.ConfettiOverlay
 import com.example.ui.components.FlippableSmilesleepCard
 import com.example.ui.components.OneShotGifPlayer
 import com.example.ui.components.ShimmerSkeletonBox
-import com.example.ui.components.SmilesleepCardPreviewBanner
 import com.example.ui.components.SperxReceiptOverlay
 import com.example.ui.components.SperxTopUpScreen
 import com.example.ui.components.rememberMonoPalette
@@ -556,11 +557,21 @@ private fun CardIntroPage(
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
             ) {
-                // Full-width auto-playing looping preview banner (skeleton first, no controls/audio)
-                SmilesleepCardPreviewBanner(
-                    holderName = holderName,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Full-width auto-playing looping intro animation (skeleton first, no controls/audio)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f)
+                        .background(mono.pill),
+                ) {
+                    ShimmerSkeletonBox(modifier = Modifier.fillMaxSize())
+                    AnimatedCosmeticImage(
+                        source = WALLET_CARD_INTRO_ANIM_URL,
+                        contentDescription = "Smilesleep Credit Card animation preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
                 Column(
                     modifier = Modifier.padding(20.dp),

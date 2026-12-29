@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.WavingHand
@@ -73,9 +76,13 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.AppNotificationEntity
 import com.example.data.NotificationTarget
+import com.example.data.ProGift
+import com.example.data.WalletTransaction
 import com.example.ui.components.CachedLogoImage
 import com.example.ui.components.ShimmerSkeletonBox
+import com.example.ui.components.rememberMonoPalette
 import com.example.ui.theme.SmileTheme
+import com.example.util.SperxPricingHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +95,9 @@ private val SILENT_NOTIFICATION_TYPES = setOf("FAJR", "PRAYER", "PRAYER_ADHAN", 
 @Composable
 fun NotificationsScreen(
     notifications: List<AppNotificationEntity>,
+    walletTransactions: List<WalletTransaction> = emptyList(),
+    sentGifts: List<ProGift> = emptyList(),
+    receivedGifts: List<ProGift> = emptyList(),
     onNotificationClick: (AppNotificationEntity) -> Unit,
     onMarkAllRead: () -> Unit,
     onDeleteNotification: (AppNotificationEntity) -> Unit,
@@ -95,8 +105,9 @@ fun NotificationsScreen(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = General (default), 1 = Silent
+    val mono = rememberMonoPalette()
+    val primary = mono.ink
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = General, 1 = Silent, 2 = Transactions
     val generalNotifications = remember(notifications) {
         notifications.filter { it.type.uppercase(Locale.US) !in SILENT_NOTIFICATION_TYPES }
     }
@@ -106,6 +117,60 @@ fun NotificationsScreen(
     val visibleNotifications = if (selectedTab == 0) generalNotifications else silentNotifications
     val unreadGeneralCount = generalNotifications.count { !it.isRead }
     val anyUnreadCount = notifications.count { !it.isRead }
+
+    val txEntries = remember(walletTransactions, sentGifts, receivedGifts) {
+        buildList {
+            walletTransactions.forEach { tx ->
+                add(
+                    SilentTransactionRowData(
+                        key = "tx_${tx.id}",
+                        title = tx.title.ifBlank { if (tx.isTopUp) "Sperx Top Up" else "Purchase" },
+                        subtitle = buildString {
+                            if (tx.paymentMethodLabel.isNotBlank()) append(tx.paymentMethodLabel)
+                            if (tx.txCode.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append(tx.txCode)
+                            }
+                        }.ifBlank { "Wallet transaction" },
+                        amountLabel = if (tx.amountDelta >= 0L) {
+                            "+${SperxPricingHelper.formatSperx(tx.amountDelta)} Sperx"
+                        } else {
+                            "${SperxPricingHelper.formatSperx(tx.amountDelta)} Sperx"
+                        },
+                        isIncoming = tx.isTopUp,
+                        timestampMs = tx.createdAt,
+                        isGift = false,
+                    ),
+                )
+            }
+            sentGifts.forEach { g ->
+                add(
+                    SilentTransactionRowData(
+                        key = "gs_${g.id}",
+                        title = "Gift Sent • ${g.planLabel}",
+                        subtitle = "To ${g.recipientName}" + if (g.recipientHandle.isNotBlank()) " (@${g.recipientHandle})" else "",
+                        amountLabel = g.status.replaceFirstChar { it.uppercase() },
+                        isIncoming = false,
+                        timestampMs = g.createdAt,
+                        isGift = true,
+                    ),
+                )
+            }
+            receivedGifts.forEach { g ->
+                add(
+                    SilentTransactionRowData(
+                        key = "gr_${g.id}",
+                        title = "Gift Received • ${g.planLabel}",
+                        subtitle = "From ${g.senderName}" + if (g.senderHandle.isNotBlank()) " (@${g.senderHandle})" else "",
+                        amountLabel = if (g.isRedeemed) "Claimed" else "Ready",
+                        isIncoming = true,
+                        timestampMs = g.createdAt,
+                        isGift = true,
+                    ),
+                )
+            }
+        }.sortedByDescending { it.timestampMs }
+    }
 
     BackHandler { onDismiss() }
 
@@ -289,9 +354,44 @@ fun NotificationsScreen(
                     },
                     modifier = Modifier.testTag("notifications_tab_silent"),
                 )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = "Transactions",
+                                maxLines = 1,
+                                fontWeight = if (selectedTab == 2) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            )
+                            if (txEntries.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selectedTab == 2) primary else smile.mutedPill,
+                                ) {
+                                    Text(
+                                        text = "${txEntries.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selectedTab == 2) mono.accentFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("notifications_tab_transactions"),
+                )
             }
 
-            if (visibleNotifications.isEmpty()) {
+            if (selectedTab == 2) {
+                SilentTransactionsList(
+                    entries = txEntries,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (visibleNotifications.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -559,3 +659,144 @@ private fun formatRelativeTime(timestampMs: Long): String {
         else -> SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(timestampMs))
     }
 }
+
+private data class SilentTransactionRowData(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val amountLabel: String,
+    val isIncoming: Boolean,
+    val timestampMs: Long,
+    val isGift: Boolean,
+)
+
+@Composable
+private fun SilentTransactionsList(
+    entries: List<SilentTransactionRowData>,
+    modifier: Modifier = Modifier,
+) {
+    val mono = rememberMonoPalette()
+    if (entries.isEmpty()) {
+        Box(
+            modifier = modifier.padding(32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(mono.pill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = "No transactions",
+                            tint = mono.ink,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Text(
+                        text = "No transactions yet",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = mono.ink,
+                    )
+                    Text(
+                        text = "Top-ups, AI credit purchases, and gifts sent or received appear silently here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mono.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(entries, key = { it.key }) { item ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(mono.pill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                item.isGift -> Icons.Rounded.CardGiftcard
+                                item.isIncoming -> Icons.Rounded.ArrowDownward
+                                else -> Icons.Rounded.ArrowUpward
+                            },
+                            contentDescription = item.title,
+                            tint = mono.ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = mono.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = formatRelativeTime(item.timestampMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mono.muted,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (item.isIncoming) mono.accentBg else mono.pill,
+                    ) {
+                        Text(
+                            text = item.amountLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (item.isIncoming) mono.accentFg else mono.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -10,6 +10,7 @@ data class PaymentBadgeSpec(
     val label: String,
     val bgHex: Long,
     val fgHex: Long,
+    val iconUrl: String? = null,
 )
 
 data class CountryPricing(
@@ -30,17 +31,37 @@ data class CountryPricing(
 )
 
 object SubscriptionPricingHelper {
-    private val BADGE_BKASH = PaymentBadgeSpec("bkash", "bKash", 0xFFE2136E, 0xFFFFFFFF)
-    private val BADGE_NAGAD = PaymentBadgeSpec("nagad", "Nagad", 0xFFF6921E, 0xFFFFFFFF)
-    private val BADGE_ROCKET = PaymentBadgeSpec("rocket", "Rocket", 0xFF8C3494, 0xFFFFFFFF)
+    const val ICON_BKASH_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqdrO6Ni1nk5IFexAZGVLOfm06Q7ta8TWnCvyp"
+    const val ICON_PAY_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq64yZy60ctDLClpg57WVnIzUFZSmRX9Oajwfq"
+    const val ICON_NAGAD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqhPYk1T6fHcGxtLuykg1QNnlP4zpwBDAUWqR3"
+    const val ICON_VISA_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqHTYfH6qtvohC1dHYk3OMSRZzXDUPWric9gmV"
+    const val ICON_ROCKET_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqCVFy0HLgV2NK9pT0tZXOJ5WFos18zvBm74dR"
+    const val ICON_MASTERCARD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqf0qQ4EgjPMRyXtCLOSaN2HpsVxZI17iKoT0J"
+
+    private val BADGE_BKASH = PaymentBadgeSpec("bkash", "bKash", 0xFFE2136E, 0xFFFFFFFF, ICON_BKASH_URL)
+    private val BADGE_NAGAD = PaymentBadgeSpec("nagad", "Nagad", 0xFFF6921E, 0xFFFFFFFF, ICON_NAGAD_URL)
+    private val BADGE_ROCKET = PaymentBadgeSpec("rocket", "Rocket", 0xFF8C3494, 0xFFFFFFFF, ICON_ROCKET_URL)
     private val BADGE_UPI = PaymentBadgeSpec("upi", "UPI", 0xFF097939, 0xFFFFFFFF)
     private val BADGE_EASYPAISA = PaymentBadgeSpec("easypaisa", "Easypaisa", 0xFF00A859, 0xFFFFFFFF)
     private val BADGE_MADA = PaymentBadgeSpec("mada", "mada", 0xFF0085CA, 0xFFFFFFFF)
     private val BADGE_GOPAY = PaymentBadgeSpec("gopay", "GoPay", 0xFF00AED6, 0xFFFFFFFF)
-    private val BADGE_VISA = PaymentBadgeSpec("visa", "VISA", 0xFF1A1F71, 0xFFFFFFFF)
-    private val BADGE_MC = PaymentBadgeSpec("mc", "Mastercard", 0xFFEB001B, 0xFFFFFFFF)
+    private val BADGE_VISA = PaymentBadgeSpec("visa", "VISA", 0xFF1A1F71, 0xFFFFFFFF, ICON_VISA_URL)
+    private val BADGE_MC = PaymentBadgeSpec("mc", "Mastercard", 0xFFEB001B, 0xFFFFFFFF, ICON_MASTERCARD_URL)
     private val BADGE_AMEX = PaymentBadgeSpec("amex", "AMEX", 0xFF2E77BC, 0xFFFFFFFF)
-    private val BADGE_GPAY = PaymentBadgeSpec("gpay", "G Pay", 0xFF4285F4, 0xFFFFFFFF)
+    private val BADGE_GPAY = PaymentBadgeSpec("gpay", "G Pay", 0xFF4285F4, 0xFFFFFFFF, ICON_PAY_URL)
+
+    fun iconUrlForMethod(methodName: String): String? {
+        val m = methodName.lowercase(Locale.US)
+        return when {
+            m.contains("bkash") -> ICON_BKASH_URL
+            m.contains("nagad") -> ICON_NAGAD_URL
+            m.contains("rocket") -> ICON_ROCKET_URL
+            m.contains("visa") -> ICON_VISA_URL
+            m.contains("mastercard") || m.contains("master card") -> ICON_MASTERCARD_URL
+            m.contains("google pay") || m.contains("gpay") || m == "pay" -> ICON_PAY_URL
+            else -> null
+        }
+    }
 
     val SUPPORTED_COUNTRIES: List<CountryPricing> = listOf(
         CountryPricing(

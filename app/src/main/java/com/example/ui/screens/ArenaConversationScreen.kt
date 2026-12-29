@@ -630,7 +630,7 @@ fun ArenaConversationScreen(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(smile.blueSoft),
+                                .background(smile.mutedPill),
                             contentAlignment = Alignment.Center,
                         ) {
                             val coverUrl = activeEventRoom?.eventImageUrl.orEmpty()
@@ -741,7 +741,7 @@ fun ArenaConversationScreen(
                                 if (isRoboChat) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = smile.blueSoft,
+                                        color = smile.mutedPill,
                                     ) {
                                         Text(
                                             text = RoboModerator.ROBO_BADGE,
@@ -1015,7 +1015,7 @@ fun ArenaConversationScreen(
             val isHost = activeDuel.hostUid == myUid
             val otherName = if (isHost) activeDuel.guestName else activeDuel.hostName
             Surface(
-                color = smile.blueSoft,
+                color = smile.mutedPill,
                 border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1142,7 +1142,7 @@ fun ArenaConversationScreen(
         // Admin-Pinned Collapsible Lounge Announcement Banner
         if (isGlobal && loungeAnnouncement != null) {
             Surface(
-                color = smile.blueSoft,
+                color = smile.mutedPill,
                 border = BorderStroke(0.5.dp, primary.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3248,7 +3248,7 @@ private fun ArenaMessageBubble(
                     val mine = message.reactions[myUid] == emoji
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (mine) smile.blueSoft else smile.cardSurface,
+                        color = if (mine) smile.mutedPill else smile.cardSurface,
                         border = BorderStroke(0.8.dp, if (mine) primary else smile.divider),
                         shadowElevation = 1.dp,
                     ) {
@@ -3841,7 +3841,7 @@ private fun ArenaMediaPreviewDialog(
                 } else {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = smile.blueSoft,
+                        color = smile.mutedPill,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(

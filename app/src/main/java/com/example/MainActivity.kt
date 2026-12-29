@@ -451,6 +451,7 @@ private fun SmilesleepMainApp(
     val subscriptionPromptReason by vm.subscriptionPromptReason.collectAsStateWithLifecycle()
     val celebrationEvent by vm.celebrationEvent.collectAsStateWithLifecycle()
     val receivedProGifts by vm.receivedProGifts.collectAsStateWithLifecycle()
+    val sentProGifts by vm.sentProGifts.collectAsStateWithLifecycle()
     val giftSending by vm.giftSending.collectAsStateWithLifecycle()
     val showGiftFlow by vm.showGiftFlow.collectAsStateWithLifecycle()
     val activeGiftFlowRecipient by vm.activeGiftFlowRecipient.collectAsStateWithLifecycle()
@@ -1824,6 +1825,9 @@ private fun SmilesleepMainApp(
             ) {
                 NotificationsScreen(
                     notifications = notifications,
+                    walletTransactions = walletTransactions,
+                    sentGifts = sentProGifts,
+                    receivedGifts = receivedProGifts,
                     onNotificationClick = { notif ->
                         vm.markNotificationRead(notif.id)
                         showNotifications = false
@@ -2663,12 +2667,18 @@ private fun SmilesleepMainApp(
                 isSigningIn = isSigningIn,
                 myCreditOrders = myCreditOrders,
                 receivedGifts = receivedProGifts,
+                walletCard = walletCard,
                 initialFocusCards = openSubscriptionFocusCards,
                 promptReason = subscriptionPromptReason,
                 onSelectCountry = vm::setPreferredCountry,
                 onBeforeShowAd = { if (playback.isPlaying) vm.togglePlayPause() },
                 onWatchRewardedAdSuccess = vm::recordRewardedAdWatched,
                 onSubmitCreditTopUp = vm::submitCreditTopUpOrder,
+                onPurchaseCreditsWithWallet = vm::purchaseAiCreditsWithWallet,
+                onOpenWallet = {
+                    vm.dismissSubscriptionSheet()
+                    vm.openPaymentMethods()
+                },
                 onRedeemGiftCard = vm::redeemProGift,
                 onOpenSendGiftFlow = { vm.openGiftFlow(null) },
                 onDowngradeToFree = vm::downgradeToFreePlan,
@@ -2690,6 +2700,7 @@ private fun SmilesleepMainApp(
                 countryCode = entitlement.countryCode,
                 contacts = arenaContacts,
                 arenaDirectory = arenaDirectory,
+                sentGifts = sentProGifts,
                 walletCard = walletCard,
                 savedCards = savedPaymentCards,
                 isSending = giftSending,

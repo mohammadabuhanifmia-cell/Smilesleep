@@ -4414,6 +4414,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     fun payAndSendProGift(
         recipient: ArenaUserProfile,
         planType: String,
+        giftCategory: String = "pro",
+        giftAmount: Long = 0L,
         message: String,
         paymentSelection: GiftPaymentSelection,
         sperxCost: Long,
@@ -4424,6 +4426,10 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val user = Firebase.auth.currentUser
         if (user == null) {
             onDone(false, "Please sign in with Google first.")
+            return
+        }
+        if (giftCategory == "pro" && recipient.isPro) {
+            onDone(false, "${recipient.displayName} is already on a Pro plan.")
             return
         }
         val myProf = _arenaProfile.value
@@ -4437,9 +4443,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 // 1) Process payment according to selection
                 when (paymentSelection) {
                     is GiftPaymentSelection.SmilesleepCard -> {
+                        val giftLabel = when (giftCategory) {
+                            "ai_credits" -> "$giftAmount AI Credits Gift"
+                            "sperx" -> "$giftAmount Sperx Gift"
+                            else -> if (planType == "lifetime") "Lifetime Pro Gift" else "Monthly Pro Gift"
+                        }
                         val spendRes = walletRepo.spendForGift(
                             sperxCost = sperxCost,
-                            giftTitle = if (planType == "lifetime") "Lifetime Pro Gift" else "Monthly Pro Gift",
+                            giftTitle = giftLabel,
                             recipientName = recipient.displayName.ifBlank { "Friend" },
                             relatedGiftId = null,
                             currencyCode = currencyCode,
@@ -4475,6 +4486,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     recipientHandle = recipient.handle,
                     planType = planType,
                     message = message,
+                    giftCategory = giftCategory,
+                    giftAmount = giftAmount,
                 )
                 _giftSending.value = false
                 result.onSuccess {
@@ -4489,23 +4502,82 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun purchaseAiCreditsWithWallet(
+        credits: Long,
+        sperxCost: Long,
+        totalPaidLabel: String,
+        currencyCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        if (Firebase.auth.currentUser == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        val safeCredits = credits.coerceIn(1L, 10_000L)
+        viewModelScope.launch {
+            val spendRes = walletRepo.spendForGift(
+                sperxCost = sperxCost,
+                giftTitle = "$safeCredits AI Credits",
+                recipientName = "Your Account",
+                relatedGiftId = null,
+                currencyCode = currencyCode,
+                paidLabel = totalPaidLabel,
+            )
+            spendRes.onFailure { err ->
+                onDone(false, err.message ?: "Could not complete purchase.")
+                return@launch
+            }
+            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+            val updated = cur.copy(aiCredits = cur.aiCredits + safeCredits.toInt())
+            repo.saveLocalEntitlement(updated)
+            repo.syncEntitlementToCloud(updated)
+            onDone(true, "Added +$safeCredits AI Credits to your account!")
+        }
+    }
+
     fun autoActivateProGift(gift: ProGift) {
         if (gift.isRedeemed) return
         val user = Firebase.auth.currentUser ?: return
         viewModelScope.launch {
-            giftRepo.markGiftRedeemed(gift.id)
-            val now = System.currentTimeMillis()
-            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
-            val isLifetime = gift.planType == "lifetime"
-            val upgraded = cur.copy(
-                planType = if (isLifetime) "lifetime" else "monthly",
-                aiCredits = maxOf(cur.aiCredits, PRO_MONTHLY_AI_CREDITS),
-                proExpiresAtMs = if (isLifetime) 0L else maxOf(cur.proExpiresAtMs, now) + MONTH_MILLIS,
-                creditsResetAtMs = now + MONTH_MILLIS,
-                paymentMethod = "Gift Card from ${gift.senderName}",
-            )
-            repo.saveLocalEntitlement(upgraded)
-            repo.syncEntitlementToCloud(upgraded)
+            when (gift.giftCategory) {
+                "ai_credits" -> {
+                    val addCredits = gift.giftAmount.coerceAtLeast(10L).toInt()
+                    giftRepo.markGiftRedeemed(gift.id)
+                    val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+                    val updated = cur.copy(aiCredits = cur.aiCredits + addCredits)
+                    repo.saveLocalEntitlement(updated)
+                    repo.syncEntitlementToCloud(updated)
+                }
+                "sperx" -> {
+                    val addSperx = gift.giftAmount.coerceAtLeast(10L)
+                    val topRes = walletRepo.performTopUp(
+                        sperxAmount = addSperx,
+                        paymentMethodLabel = "Gift from ${gift.senderName}",
+                        totalPaidLabel = "$addSperx Sperx Gift",
+                        currencyCode = "SPX",
+                    )
+                    if (topRes.isSuccess) {
+                        giftRepo.markGiftRedeemed(gift.id)
+                    } else {
+                        showMessage("Create your Smilesleep Credit Card in Settings to claim your $addSperx Sperx gift.")
+                    }
+                }
+                else -> {
+                    giftRepo.markGiftRedeemed(gift.id)
+                    val now = System.currentTimeMillis()
+                    val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+                    val isLifetime = gift.planType == "lifetime"
+                    val upgraded = cur.copy(
+                        planType = if (isLifetime) "lifetime" else "monthly",
+                        aiCredits = maxOf(cur.aiCredits, PRO_MONTHLY_AI_CREDITS),
+                        proExpiresAtMs = if (isLifetime) 0L else maxOf(cur.proExpiresAtMs, now) + MONTH_MILLIS,
+                        creditsResetAtMs = now + MONTH_MILLIS,
+                        paymentMethod = "Gift Card from ${gift.senderName}",
+                    )
+                    repo.saveLocalEntitlement(upgraded)
+                    repo.syncEntitlementToCloud(upgraded)
+                }
+            }
         }
     }
 

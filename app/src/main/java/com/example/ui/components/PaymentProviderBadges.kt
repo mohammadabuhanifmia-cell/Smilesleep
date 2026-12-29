@@ -24,6 +24,15 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.ui.theme.SmileTheme
 import com.example.util.PaymentBadgeSpec
 
@@ -48,7 +57,15 @@ fun PaymentProviderLogoBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            PaymentBrandEmblem(badgeId = badge.id)
+            if (!badge.iconUrl.isNullOrBlank()) {
+                PaymentMethodIconBadge(
+                    url = badge.iconUrl,
+                    fallbackBadgeId = badge.id,
+                    size = 18.dp,
+                )
+            } else {
+                PaymentBrandEmblem(badgeId = badge.id)
+            }
 
             when (badge.id) {
                 "visa" -> {
@@ -282,3 +299,52 @@ private fun PaymentBrandEmblem(badgeId: String) {
         }
     }
 }
+
+@Composable
+fun PaymentMethodIconBadge(
+    url: String?,
+    fallbackBadgeId: String = "card",
+    size: Dp = 28.dp,
+    contentDescription: String = fallbackBadgeId,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    if (url.isNullOrBlank()) {
+        Box(
+            modifier = modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            PaymentBrandEmblem(badgeId = fallbackBadgeId)
+        }
+        return
+    }
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build(),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        loading = {
+            ShimmerSkeletonBox(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(6.dp)),
+            )
+        },
+        error = {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                PaymentBrandEmblem(badgeId = fallbackBadgeId)
+            }
+        },
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp)),
+    )
+}
+

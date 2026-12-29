@@ -28,11 +28,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -77,6 +80,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.data.AI_CREDIT_CARD_100_URL
+import com.example.data.AI_CREDIT_CARD_10_URL
+import com.example.data.AI_CREDIT_CARD_50_URL
 import com.example.data.ArenaContact
 import com.example.data.ArenaDirectoryMember
 import com.example.data.ArenaUserProfile
@@ -84,8 +90,13 @@ import com.example.data.PRO_GIFT_CARD_IMAGE_URL
 import com.example.data.PRO_GIFT_RECEIVE_ANIM_URL
 import com.example.data.PRO_GIFT_SENT_ANIM_URL
 import com.example.data.ProGift
+import com.example.data.SPERX_GIFT_CARD_100_URL
+import com.example.data.SPERX_GIFT_CARD_10_URL
+import com.example.data.SPERX_GIFT_CARD_50_URL
 import com.example.data.SavedPaymentCard
 import com.example.data.WalletCard
+import com.example.data.aiCreditImageForAmount
+import com.example.data.sperxGiftImageForAmount
 import com.example.util.SperxPricingHelper
 import com.example.util.SubscriptionPricingHelper
 import kotlinx.coroutines.delay
@@ -111,6 +122,7 @@ fun ProGiftFlowOverlay(
     countryCode: String,
     contacts: List<ArenaContact>,
     arenaDirectory: List<ArenaDirectoryMember>,
+    sentGifts: List<ProGift> = emptyList(),
     walletCard: WalletCard? = null,
     savedCards: List<SavedPaymentCard> = emptyList(),
     isSending: Boolean = false,
@@ -120,6 +132,8 @@ fun ProGiftFlowOverlay(
     onPayAndSendGift: (
         recipient: ArenaUserProfile,
         planType: String,
+        giftCategory: String,
+        giftAmount: Long,
         message: String,
         paymentSelection: GiftPaymentSelection,
         sperxCost: Long,
@@ -140,11 +154,17 @@ fun ProGiftFlowOverlay(
     var step by remember { mutableStateOf(GiftFlowStep.CATALOG) }
     var isCatalogLoading by remember { mutableStateOf(true) }
     var selectedRecipient by remember(initialRecipient?.userId) { mutableStateOf(initialRecipient) }
+    var selectedCategory by remember { mutableStateOf("pro") } // "pro", "ai_credits", "sperx"
+    var selectedBundleAmount by remember { mutableStateOf(50L) }
     var selectedPlanIdx by remember { mutableIntStateOf(0) } // 0 = monthly, 1 = lifetime
     var giftMessage by remember { mutableStateOf("") }
     var sentAnimDone by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
     var showWalletUnlock by remember { mutableStateOf(false) }
+
+    val proGiftedUids = remember(sentGifts) {
+        sentGifts.filter { it.giftCategory == "pro" }.map { it.recipientUid }.toSet()
+    }
 
     LaunchedEffect(Unit) {
         delay(550L)
@@ -212,7 +232,11 @@ fun ProGiftFlowOverlay(
                                 text = when (step) {
                                     GiftFlowStep.CATALOG -> "Send a Gift"
                                     GiftFlowStep.PICK_FRIEND -> "Find & Choose Friend"
-                                    GiftFlowStep.CONFIGURE_SEND -> "Gift Smilesleep Pro"
+                                    GiftFlowStep.CONFIGURE_SEND -> when (selectedCategory) {
+                                        "ai_credits" -> "Gift AI Credits"
+                                        "sperx" -> "Gift Sperx"
+                                        else -> "Gift Smilesleep Pro"
+                                    }
                                     GiftFlowStep.PAYMENT -> "Complete Payment"
                                     else -> "Gift"
                                 },
@@ -252,8 +276,22 @@ fun ProGiftFlowOverlay(
                                 mono = mono,
                                 monthlyPriceLabel = pricing.monthlyShort,
                                 lifetimePriceLabel = pricing.lifetimeShort,
+                                sperxRate = sperxRate,
                                 recipient = selectedRecipient,
                                 onSelectGiftPro = {
+                                    selectedCategory = "pro"
+                                    sendError = null
+                                    val blocked = selectedRecipient != null && (selectedRecipient!!.isPro || selectedRecipient!!.userId in proGiftedUids)
+                                    step = if (selectedRecipient == null || blocked) {
+                                        if (blocked) selectedRecipient = null
+                                        GiftFlowStep.PICK_FRIEND
+                                    } else {
+                                        GiftFlowStep.CONFIGURE_SEND
+                                    }
+                                },
+                                onSelectBundle = { category, amount ->
+                                    selectedCategory = category
+                                    selectedBundleAmount = amount.coerceIn(1L, 10_000L)
                                     sendError = null
                                     step = if (selectedRecipient == null) {
                                         GiftFlowStep.PICK_FRIEND
@@ -269,6 +307,8 @@ fun ProGiftFlowOverlay(
                         GiftFriendPickerContent(
                             mono = mono,
                             myUid = myUid,
+                            giftCategory = selectedCategory,
+                            proGiftedUids = proGiftedUids,
                             contacts = contacts,
                             arenaDirectory = arenaDirectory,
                             onFindMember = onFindMember,
@@ -301,14 +341,19 @@ fun ProGiftFlowOverlay(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     // Unboxed transparent gift card image (no background or clip box)
+                                    val heroUrl = when (selectedCategory) {
+                                        "ai_credits" -> aiCreditImageForAmount(selectedBundleAmount)
+                                        "sperx" -> sperxGiftImageForAmount(selectedBundleAmount)
+                                        else -> PRO_GIFT_CARD_IMAGE_URL
+                                    }
                                     SubcomposeAsyncImage(
                                         model = ImageRequest.Builder(context)
-                                            .data(PRO_GIFT_CARD_IMAGE_URL)
+                                            .data(heroUrl)
                                             .memoryCachePolicy(CachePolicy.ENABLED)
                                             .diskCachePolicy(CachePolicy.ENABLED)
                                             .crossfade(true)
                                             .build(),
-                                        contentDescription = "Pro Subscription Gift Card",
+                                        contentDescription = "Gift Card Preview",
                                         contentScale = ContentScale.Fit,
                                         loading = {
                                             ShimmerSkeletonBox(modifier = Modifier.fillMaxSize())
@@ -321,7 +366,11 @@ fun ProGiftFlowOverlay(
                                             color = mono.pill,
                                         ) {
                                             Text(
-                                                text = "PRO GIFT CARD",
+                                                text = when (selectedCategory) {
+                                                    "ai_credits" -> "AI CREDITS GIFT"
+                                                    "sperx" -> "SPERX GIFT"
+                                                    else -> "PRO GIFT CARD"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     letterSpacing = 0.6.sp,
@@ -332,12 +381,20 @@ fun ProGiftFlowOverlay(
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         Text(
-                                            text = "Smilesleep Pro",
+                                            text = when (selectedCategory) {
+                                                "ai_credits" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits"
+                                                "sperx" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx"
+                                                else -> "Smilesleep Pro"
+                                            },
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                             color = mono.ink,
                                         )
                                         Text(
-                                            text = "100 AI credits, custom themes, widgets & multi-alarms.",
+                                            text = when (selectedCategory) {
+                                                "ai_credits" -> "Credits are added directly to their account when opened."
+                                                "sperx" -> "Added directly to their Smilesleep Card balance when opened."
+                                                else -> "100 AI credits, custom themes, widgets & multi-alarms."
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = mono.muted,
                                             maxLines = 2,
@@ -418,31 +475,69 @@ fun ProGiftFlowOverlay(
                                 }
                             }
 
-                            // Plan selection
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Choose Pro plan",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = mono.ink,
-                                )
-                                GiftPlanOptionCard(
-                                    mono = mono,
-                                    title = "Monthly Pro (30 Days)",
-                                    subtitle = "100 AI credits + full Pro benefits for 1 month",
-                                    priceLabel = pricing.monthlyShort,
-                                    selected = selectedPlanIdx == 0,
-                                    onClick = { selectedPlanIdx = 0 },
-                                    testTag = "gift_plan_monthly",
-                                )
-                                GiftPlanOptionCard(
-                                    mono = mono,
-                                    title = "One-Time Pro (Lifetime)",
-                                    subtitle = "Permanent Pro unlock + recurring monthly perks",
-                                    priceLabel = pricing.lifetimeShort,
-                                    selected = selectedPlanIdx == 1,
-                                    onClick = { selectedPlanIdx = 1 },
-                                    testTag = "gift_plan_lifetime",
-                                )
+                            // Plan or bundle summary selection
+                            if (selectedCategory == "pro") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Choose Pro plan",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = mono.ink,
+                                    )
+                                    GiftPlanOptionCard(
+                                        mono = mono,
+                                        title = "Monthly Pro (30 Days)",
+                                        subtitle = "100 AI credits + full Pro benefits for 1 month",
+                                        priceLabel = pricing.monthlyShort,
+                                        selected = selectedPlanIdx == 0,
+                                        onClick = { selectedPlanIdx = 0 },
+                                        testTag = "gift_plan_monthly",
+                                    )
+                                    GiftPlanOptionCard(
+                                        mono = mono,
+                                        title = "One-Time Pro (Lifetime)",
+                                        subtitle = "Permanent Pro unlock + recurring monthly perks",
+                                        priceLabel = pricing.lifetimeShort,
+                                        selected = selectedPlanIdx == 1,
+                                        onClick = { selectedPlanIdx = 1 },
+                                        testTag = "gift_plan_lifetime",
+                                    )
+                                }
+                            } else {
+                                val priceStr = SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = mono.pill,
+                                    border = BorderStroke(1.dp, mono.divider),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = if (selectedCategory == "ai_credits") {
+                                                    "${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits"
+                                                } else {
+                                                    "${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = mono.ink,
+                                            )
+                                            Text(
+                                                text = "Cost: ${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = mono.muted,
+                                            )
+                                        }
+                                        Text(
+                                            text = priceStr,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = mono.ink,
+                                        )
+                                    }
+                                }
                             }
 
                             // Personal gift note
@@ -521,10 +616,30 @@ fun ProGiftFlowOverlay(
 
                     GiftFlowStep.PAYMENT -> {
                         val target = selectedRecipient
-                        val planType = if (selectedPlanIdx == 1) "lifetime" else "monthly"
-                        val planLabel = if (selectedPlanIdx == 1) "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
-                        val priceLabel = if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
-                        val sperxCost = SperxPricingHelper.giftSperxCost(planType)
+                        val planType = when (selectedCategory) {
+                            "ai_credits" -> "credits"
+                            "sperx" -> "sperx"
+                            else -> if (selectedPlanIdx == 1) "lifetime" else "monthly"
+                        }
+                        val planLabel = when (selectedCategory) {
+                            "ai_credits" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits"
+                            "sperx" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx"
+                            else -> if (selectedPlanIdx == 1) "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
+                        }
+                        val priceLabel = when (selectedCategory) {
+                            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+                            else -> if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
+                        }
+                        val sperxCost = when (selectedCategory) {
+                            "ai_credits", "sperx" -> selectedBundleAmount
+                            else -> SperxPricingHelper.giftSperxCost(planType)
+                        }
+                        val giftAmt = if (selectedCategory == "pro") 0L else selectedBundleAmount
+                        val subtitle = when (selectedCategory) {
+                            "ai_credits" -> "Smilesleep AI Credits Gift"
+                            "sperx" -> "Smilesleep Sperx Gift"
+                            else -> "Smilesleep Pro Gift"
+                        }
                         if (target != null) {
                             GiftPaymentStepContent(
                                 mono = mono,
@@ -536,6 +651,7 @@ fun ProGiftFlowOverlay(
                                 savedCards = savedCards,
                                 isProcessing = isSending,
                                 externalError = sendError,
+                                giftTitleSubtitle = subtitle,
                                 onOpenWalletSetup = onOpenWallet,
                                 onDeleteSavedCard = onDeleteSavedCard,
                                 onPayWithSelection = { selection ->
@@ -544,7 +660,7 @@ fun ProGiftFlowOverlay(
                                         showWalletUnlock = true
                                     } else {
                                         onPayAndSendGift(
-                                            target, planType, giftMessage, selection,
+                                            target, planType, selectedCategory, giftAmt, giftMessage, selection,
                                             sperxCost, priceLabel, sperxRate.currencyCode,
                                         ) { ok, msg ->
                                             if (ok) {
@@ -701,9 +817,20 @@ fun ProGiftFlowOverlay(
 
     if (showWalletUnlock && walletCard != null && selectedRecipient != null) {
         val target = selectedRecipient!!
-        val planType = if (selectedPlanIdx == 1) "lifetime" else "monthly"
-        val priceLabel = if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
-        val sperxCost = SperxPricingHelper.giftSperxCost(planType)
+        val planType = when (selectedCategory) {
+            "ai_credits" -> "credits"
+            "sperx" -> "sperx"
+            else -> if (selectedPlanIdx == 1) "lifetime" else "monthly"
+        }
+        val priceLabel = when (selectedCategory) {
+            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+            else -> if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
+        }
+        val sperxCost = when (selectedCategory) {
+            "ai_credits", "sperx" -> selectedBundleAmount
+            else -> SperxPricingHelper.giftSperxCost(planType)
+        }
+        val giftAmt = if (selectedCategory == "pro") 0L else selectedBundleAmount
         CardUnlockOverlay(
             walletCard = walletCard,
             title = "Confirm Gift Payment",
@@ -711,7 +838,7 @@ fun ProGiftFlowOverlay(
             onUnlocked = {
                 showWalletUnlock = false
                 onPayAndSendGift(
-                    target, planType, giftMessage, GiftPaymentSelection.SmilesleepCard,
+                    target, planType, selectedCategory, giftAmt, giftMessage, GiftPaymentSelection.SmilesleepCard,
                     sperxCost, priceLabel, sperxRate.currencyCode,
                 ) { ok, msg ->
                     if (ok) {
@@ -766,15 +893,40 @@ private fun GiftCatalogSkeleton(mono: MonoPalette) {
     }
 }
 
+private data class GiftBundleCardSpec(
+    val amount: Long,
+    val title: String,
+    val badge: String,
+    val imageUrl: String,
+)
+
 @Composable
 private fun GiftCatalogContent(
     mono: MonoPalette,
     monthlyPriceLabel: String,
     lifetimePriceLabel: String,
+    sperxRate: com.example.util.SperxCurrencyRate,
     recipient: ArenaUserProfile?,
     onSelectGiftPro: () -> Unit,
+    onSelectBundle: (category: String, amount: Long) -> Unit,
 ) {
     val context = LocalContext.current
+    var customCreditInput by remember { mutableStateOf("") }
+    var customSperxInput by remember { mutableStateOf("") }
+    val creditBundles = remember {
+        listOf(
+            GiftBundleCardSpec(10L, "10 AI Credits", "Starter", AI_CREDIT_CARD_10_URL),
+            GiftBundleCardSpec(50L, "50 AI Credits", "Popular", AI_CREDIT_CARD_50_URL),
+            GiftBundleCardSpec(100L, "100 AI Credits", "Best Value", AI_CREDIT_CARD_100_URL),
+        )
+    }
+    val sperxBundles = remember {
+        listOf(
+            GiftBundleCardSpec(10L, "10 Sperx", "Starter", SPERX_GIFT_CARD_10_URL),
+            GiftBundleCardSpec(50L, "50 Sperx", "Popular", SPERX_GIFT_CARD_50_URL),
+            GiftBundleCardSpec(100L, "100 Sperx", "Best Value", SPERX_GIFT_CARD_100_URL),
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -930,18 +1082,192 @@ private fun GiftCatalogContent(
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = mono.pill,
-            modifier = Modifier.fillMaxWidth(),
+        // AI Credits Gift Bundle Section
+        GiftBundleSectionCard(
+            mono = mono,
+            title = "AI Credits Gift",
+            subtitle = "Send 10, 50, 100, or a custom amount of AI Credits (1 Credit = 1 Sperx).",
+            badgeText = "AI BUNDLE",
+            bundles = creditBundles,
+            sperxRate = sperxRate,
+            customValue = customCreditInput,
+            onCustomChange = { customCreditInput = it.filter { c -> c.isDigit() }.take(5) },
+            customPlaceholder = "Custom credits (e.g. 25)",
+            onPickPreset = { amt -> onSelectBundle("ai_credits", amt) },
+            onSendCustom = { amt -> onSelectBundle("ai_credits", amt) },
+            testTagPrefix = "gift_credits",
+        )
+
+        // Sperx Gift Bundle Section
+        GiftBundleSectionCard(
+            mono = mono,
+            title = "Sperx Gift",
+            subtitle = "Top up a friend's Smilesleep Credit Card with 10, 50, 100, or custom Sperx.",
+            badgeText = "WALLET GIFT",
+            bundles = sperxBundles,
+            sperxRate = sperxRate,
+            customValue = customSperxInput,
+            onCustomChange = { customSperxInput = it.filter { c -> c.isDigit() }.take(5) },
+            customPlaceholder = "Custom Sperx (e.g. 250)",
+            onPickPreset = { amt -> onSelectBundle("sperx", amt) },
+            onSendCustom = { amt -> onSelectBundle("sperx", amt) },
+            testTagPrefix = "gift_sperx",
+        )
+    }
+}
+
+@Composable
+private fun GiftBundleSectionCard(
+    mono: MonoPalette,
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    bundles: List<GiftBundleCardSpec>,
+    sperxRate: com.example.util.SperxCurrencyRate,
+    customValue: String,
+    onCustomChange: (String) -> Unit,
+    customPlaceholder: String,
+    onPickPreset: (Long) -> Unit,
+    onSendCustom: (Long) -> Unit,
+    testTagPrefix: String,
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "More gifts and bundles are coming soon.",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = mono.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(14.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = RoundedCornerShape(50), color = mono.pill) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp,
+                        ),
+                        color = mono.ink,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Text(
+                    text = "Can gift to Pro too",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mono.muted,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = mono.ink,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mono.muted,
+                )
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+            ) {
+                items(bundles, key = { "${testTagPrefix}_${it.amount}" }) { item ->
+                    val priceLabel = SperxPricingHelper.formatTotal(item.amount, sperxRate)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = mono.card,
+                        border = BorderStroke(1.dp, mono.divider),
+                        modifier = Modifier
+                            .width(156.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onPickPreset(item.amount) }
+                            .testTag("${testTagPrefix}_card_${item.amount}"),
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 10f)
+                                    .background(mono.pill),
+                            ) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(item.imageUrl)
+                                        .crossfade(true)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .build(),
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    loading = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
+                                    error = { ShimmerSkeletonBox(modifier = Modifier.fillMaxSize()) },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = mono.ink,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "${item.amount} Sperx • $priceLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mono.muted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = customValue,
+                    onValueChange = onCustomChange,
+                    placeholder = { Text(customPlaceholder, fontSize = 13.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${testTagPrefix}_custom_input"),
+                )
+                val parsed = customValue.toLongOrNull() ?: 0L
+                Button(
+                    enabled = parsed > 0L,
+                    onClick = { onSendCustom(parsed) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = mono.accentBg,
+                        contentColor = mono.accentFg,
+                        disabledContainerColor = mono.pill,
+                        disabledContentColor = mono.muted,
+                    ),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("${testTagPrefix}_custom_send_button"),
+                ) {
+                    Text("Gift", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -1000,6 +1326,8 @@ private fun GiftPlanOptionCard(
 private fun GiftFriendPickerContent(
     mono: MonoPalette,
     myUid: String,
+    giftCategory: String,
+    proGiftedUids: Set<String>,
     contacts: List<ArenaContact>,
     arenaDirectory: List<ArenaDirectoryMember>,
     onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
@@ -1114,14 +1442,16 @@ private fun GiftFriendPickerContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filteredDirectory, key = { it.userId }) { member ->
+                        val hasPro = member.isPro || member.userId in proGiftedUids
+                        val blockedForGift = giftCategory == "pro" && hasPro
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = mono.card,
+                            color = if (blockedForGift) mono.pill.copy(alpha = 0.7f) else mono.card,
                             border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable { onSelectFriend(member) }
+                                .clickable(enabled = !blockedForGift) { onSelectFriend(member) }
                                 .testTag("gift_friend_item_${member.userId}"),
                         ) {
                             Row(
@@ -1134,29 +1464,58 @@ private fun GiftFriendPickerContent(
                                 ArenaAvatar(
                                     displayName = member.displayName,
                                     avatarBase64 = member.avatarBase64,
-                                    isPro = member.isPro,
+                                    isPro = hasPro,
                                     size = 44.dp,
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = member.displayName,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (blockedForGift) mono.muted else mono.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (hasPro) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF111111),
+                                            ) {
+                                                Text(
+                                                    text = "PRO",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 9.sp,
+                                                        letterSpacing = 0.6.sp,
+                                                    ),
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = member.displayName,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = mono.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "@${member.handle.ifBlank { "member" }}",
+                                        text = if (blockedForGift) {
+                                            "@${member.handle.ifBlank { "member" }} • Already Pro"
+                                        } else {
+                                            "@${member.handle.ifBlank { "member" }}"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = mono.muted,
                                         maxLines = 1,
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Choose ${member.displayName}",
-                                    tint = mono.muted,
-                                )
+                                if (!blockedForGift) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Choose ${member.displayName}",
+                                        tint = mono.muted,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1213,14 +1572,16 @@ private fun GiftFriendPickerContent(
             }
 
             foundProfile?.let { match ->
+                val hasPro = match.isPro || match.userId in proGiftedUids
+                val blockedForGift = giftCategory == "pro" && hasPro
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = mono.card,
-                    border = BorderStroke(1.5.dp, mono.ink),
+                    color = if (blockedForGift) mono.pill else mono.card,
+                    border = BorderStroke(1.5.dp, if (blockedForGift) mono.divider else mono.ink),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable { onSelectFriend(match) }
+                        .clickable(enabled = !blockedForGift) { onSelectFriend(match) }
                         .testTag("gift_found_member_card"),
                 ) {
                     Row(
@@ -1231,31 +1592,55 @@ private fun GiftFriendPickerContent(
                         ArenaAvatar(
                             displayName = match.displayName,
                             avatarBase64 = match.avatarBase64,
-                            isPro = match.isPro,
+                            isPro = hasPro,
                             size = 48.dp,
                         )
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = match.displayName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = if (blockedForGift) mono.muted else mono.ink,
+                                )
+                                if (hasPro) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFF111111),
+                                    ) {
+                                        Text(
+                                            text = "PRO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp,
+                                                letterSpacing = 0.6.sp,
+                                            ),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = match.displayName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = mono.ink,
-                            )
-                            Text(
-                                text = "@${match.handle}",
+                                text = if (blockedForGift) "@${match.handle} • Already Pro" else "@${match.handle}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = mono.muted,
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = mono.accentBg,
-                        ) {
-                            Text(
-                                text = "Select",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = mono.accentFg,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
+                        if (!blockedForGift) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = mono.accentBg,
+                            ) {
+                                Text(
+                                    text = "Select",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.accentFg,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1428,7 +1813,11 @@ fun ProGiftRevealOverlay(
                     )
 
                     Text(
-                        text = "You got Pro Plan!",
+                        text = when (gift.giftCategory) {
+                            "ai_credits" -> "You got ${gift.planLabel}!"
+                            "sperx" -> "You got ${gift.planLabel}!"
+                            else -> "You got Pro Plan!"
+                        },
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = mono.ink,
                         textAlign = TextAlign.Center,
@@ -1445,7 +1834,11 @@ fun ProGiftRevealOverlay(
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
                             Text(
-                                text = "${gift.planLabel} is now active",
+                                text = when (gift.giftCategory) {
+                                    "ai_credits" -> "${gift.planLabel} added to your account"
+                                    "sperx" -> "${gift.planLabel} added to your card balance"
+                                    else -> "${gift.planLabel} is now active"
+                                },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFF16A34A),
                             )

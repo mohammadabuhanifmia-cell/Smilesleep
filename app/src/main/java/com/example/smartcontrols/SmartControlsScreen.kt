@@ -127,6 +127,7 @@ fun SmartControlsScreen(
     val focusConfig by FocusModePrefs.config.collectAsStateWithLifecycle()
     val appLockConfig by AppLockPrefs.config.collectAsStateWithLifecycle()
     val vaultConfig by SmartVaultPrefs.config.collectAsStateWithLifecycle()
+    val restrictConfig by PhoneRestrictionPrefs.config.collectAsStateWithLifecycle()
     val serviceRunning by SmartControlsService.serviceRunning.collectAsStateWithLifecycle()
     var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
     var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
@@ -137,6 +138,7 @@ fun SmartControlsScreen(
         FocusModePrefs.load(context)
         AppLockPrefs.load(context)
         SmartVaultPrefs.load(context)
+        PhoneRestrictionPrefs.load(context)
         ExploreModuleManager.load(context)
         SmartControlsService.syncFromPrefs(context)
         val observer = LifecycleEventObserver { _, event ->
@@ -147,6 +149,7 @@ fun SmartControlsScreen(
                 FocusModePrefs.load(context)
                 AppLockPrefs.load(context)
                 SmartVaultPrefs.load(context)
+                PhoneRestrictionPrefs.load(context)
                 SmartControlsService.syncFromPrefs(context)
             }
         }
@@ -167,6 +170,7 @@ fun SmartControlsScreen(
     var showFocusModeSheet by remember { mutableStateOf(false) }
     var showAppLockSheet by remember { mutableStateOf(false) }
     var showFilesHiderSheet by remember { mutableStateOf(false) }
+    var showPhoneRestrictionSheet by remember { mutableStateOf(false) }
 
     val catalog = SMART_CONTROLS_CATALOG
     val filteredControls = remember(catalog, searchQuery) {
@@ -189,6 +193,7 @@ fun SmartControlsScreen(
             "focus_mode" -> showFocusModeSheet = true
             "app_lock" -> showAppLockSheet = true
             "smart_files_hider" -> showFilesHiderSheet = true
+            "phone_restriction" -> showPhoneRestrictionSheet = true
             else -> if (item.settingsIntentAction != null) {
                 runCatching {
                     context.startActivity(buildSafeSettingsIntent(item.settingsIntentAction))
@@ -635,6 +640,11 @@ fun SmartControlsScreen(
                                 appLockConfig.hasSecret -> "Ready" to false
                                 else -> "Setup" to false
                             }
+                            "phone_restriction" -> when {
+                                PhoneRestrictionPrefs.isRestrictionActiveNow(context) -> "Active" to true
+                                restrictConfig.scheduleEnabled || restrictConfig.prayerAutoLockEnabled -> "Ready" to true
+                                else -> "Off" to false
+                            }
                             else -> null
                         }
 
@@ -796,6 +806,16 @@ fun SmartControlsScreen(
                 AppLockPrefs.load(context)
                 hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
                 hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+            },
+        )
+    }
+
+    if (showPhoneRestrictionSheet) {
+        PhoneRestrictionSheet(
+            onDismiss = {
+                showPhoneRestrictionSheet = false
+                PhoneRestrictionPrefs.load(context)
+                SmartControlsService.syncFromPrefs(context)
             },
         )
     }

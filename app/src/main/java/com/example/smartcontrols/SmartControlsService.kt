@@ -70,6 +70,7 @@ class SmartControlsService : Service(), SensorEventListener {
     private val gravityEst = FloatArray(3)
     private var gravityInitialized = false
     private var lastVaultGuardLaunchElapsedMs: Long = 0L
+    private var lastRestrictionLaunchElapsedMs: Long = 0L
     private var lastVaultGuardTargetPkg: String = ""
 
     @Volatile
@@ -191,7 +192,8 @@ class SmartControlsService : Service(), SensorEventListener {
         return appLockCfg.isReadyToLock ||
             (vaultCfg.stealthGuardEnabled && vaultCfg.hiddenAppPackages.isNotEmpty()) ||
             (focusCfg.isEffectivelyActive() && focusCfg.showWarningOverlay) ||
-            (tapCfg.enabled && tapCfg.smartVideoProtection)
+            (tapCfg.enabled && tapCfg.smartVideoProtection) ||
+            PhoneRestrictionPrefs.hasAnyTriggerConfigured(this)
     }
 
     private fun startMonitorLoopIfNeeded() {
@@ -246,6 +248,29 @@ class SmartControlsService : Service(), SensorEventListener {
         if (unlockedPackage.isNotEmpty() && rawPkg != unlockedPackage) {
             if (isLauncherPackage(rawPkg) || rawPkg != unlockedPackage) {
                 unlockedPackage = ""
+            }
+        }
+
+        // -1) Phone Restriction Mode (schedule, 15-min prayer auto-lock, or manual session)
+        if (PhoneRestrictionPrefs.isRestrictionActiveNow(this, now)) {
+            val lowerPkg = rawPkg.lowercase(Locale.US)
+            val allowedDuringRestriction = lowerPkg.contains("dialer") ||
+                lowerPkg.contains("telecom") ||
+                lowerPkg.contains("incallui") ||
+                lowerPkg.contains("phone") ||
+                lowerPkg.contains("camera") ||
+                lowerPkg.contains("mms") ||
+                lowerPkg.contains("messaging") ||
+                lowerPkg.contains("sms") ||
+                lowerPkg == "com.whatsapp" ||
+                lowerPkg == "com.whatsapp.w4b"
+            if (!allowedDuringRestriction) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if ((nowElapsed - lastRestrictionLaunchElapsedMs) >= 1_000L) {
+                    lastRestrictionLaunchElapsedMs = nowElapsed
+                    PhoneRestrictionActivity.launch(this)
+                    return
+                }
             }
         }
 
@@ -775,7 +800,8 @@ class SmartControlsService : Service(), SensorEventListener {
             val vault = SmartVaultPrefs.get(context).let { it.stealthGuardEnabled && it.hiddenAppPackages.isNotEmpty() }
             val focus = FocusModePrefs.get(context).isEffectivelyActive()
             val tap = SmartScreenOffPrefs.get(context)
-            return appLock || vault || focus || tap.enabled || tap.doubleTapTurnOnEnabled
+            val restrict = PhoneRestrictionPrefs.hasAnyTriggerConfigured(context)
+            return appLock || vault || focus || tap.enabled || tap.doubleTapTurnOnEnabled || restrict
         }
 
         fun syncFromPrefs(context: Context) {

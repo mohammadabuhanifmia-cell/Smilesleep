@@ -168,6 +168,16 @@
             android:theme="@style/Theme.MyApplication"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".smartcontrols.PhoneRestrictionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MyApplication"
+            android:turnScreenOn="true" />
+
         <service
             android:name=".audio.SmilesleepPlaybackService"
             android:exported="true"

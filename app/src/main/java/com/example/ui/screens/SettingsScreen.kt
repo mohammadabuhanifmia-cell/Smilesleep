@@ -297,7 +297,7 @@ fun SettingsScreen(
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.AccountCircle,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = smile.blueSoft,
+                    iconBg = smile.mutedPill,
                     title = "Account & Personal Routine",
                     subtitle = accountSummary,
                     expanded = expandedGroup == "account",
@@ -321,7 +321,7 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(smile.blueSoft),
+                                        .background(smile.mutedPill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -384,7 +384,7 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(smile.blueSoft),
+                                        .background(smile.mutedPill),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -602,13 +602,13 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF08286E)),
+                                    .background(if (smile.isNight) Color.White else Color(0xFF111111)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.CreditCard,
                                     contentDescription = "Payment Methods",
-                                    tint = Color(0xFFF7DC91),
+                                    tint = if (smile.isNight) Color(0xFF111111) else Color.White,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -704,7 +704,7 @@ fun SettingsScreen(
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.WorkspacePremium,
                     iconTint = if (isPro) MaterialTheme.colorScheme.primary else smile.amberIcon,
-                    iconBg = if (isPro) smile.blueSoft else smile.amberSoft,
+                    iconBg = if (isPro) smile.mutedPill else smile.amberSoft,
                     title = "Subscription & Credits",
                     subtitle = if (isPro) "Pro Active • ${entitlement.aiCredits} AI credits" else "Free Plan • ${entitlement.aiCredits}/$FREE_AI_CREDITS AI credits",
                     expanded = expandedGroup == "subscription",
@@ -719,7 +719,7 @@ fun SettingsScreen(
                     Box(modifier = Modifier.padding(top = 10.dp)) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = if (isPro) smile.blueSoft else smile.cardSurface,
+                        color = if (isPro) smile.mutedPill else smile.cardSurface,
                     border = BorderStroke(
                         width = 1.dp,
                         color = if (isPro) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else smile.divider,
@@ -863,7 +863,7 @@ fun SettingsScreen(
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.Palette,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = smile.blueSoft,
+                    iconBg = smile.mutedPill,
                     title = "Appearance & Home Screen",
                     subtitle = "$modeName • $paletteName • Icon & Widgets",
                     expanded = expandedGroup == "appearance",
@@ -932,7 +932,7 @@ fun SettingsScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (isPro) smile.blueSoft else smile.amberSoft,
+                            color = if (isPro) smile.mutedPill else smile.amberSoft,
                         ) {
                             Text(
                                 text = if (isPro) "PRO UNLOCKED" else "PRO",
@@ -959,7 +959,7 @@ fun SettingsScreen(
                             val swatchColor = if (smile.isNight) Color(palette.darkPrimaryHex) else Color(palette.lightPrimaryHex)
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (selected) smile.blueSoft else smile.mutedPill,
+                                color = if (selected) smile.mutedPill else smile.mutedPill,
                                 border = BorderStroke(
                                     width = if (selected) 1.5.dp else 1.dp,
                                     color = if (selected) MaterialTheme.colorScheme.primary else smile.divider,
@@ -1103,7 +1103,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(smile.blueSoft),
+                                .background(smile.mutedPill),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -1181,7 +1181,7 @@ fun SettingsScreen(
                         title = "Quick Sleep & Alarm Widget",
                         subtitle = "Shows next wake alarm & 1-tap sleep launch",
                         isPro = isPro,
-                        iconBg = smile.blueSoft,
+                        iconBg = smile.mutedPill,
                         iconTint = MaterialTheme.colorScheme.primary,
                         onAction = {
                             if (!isPro) {
@@ -1494,7 +1494,7 @@ fun SettingsScreen(
                 SettingsAccordionHeader(
                     icon = Icons.Rounded.Memory,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = smile.blueSoft,
+                    iconBg = smile.mutedPill,
                     title = "Smile Offline Assistant Models",
                     subtitle = offlineAiSummary,
                     expanded = expandedGroup == "offline_ai",
@@ -1571,7 +1571,7 @@ fun SettingsScreen(
 
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = smile.blueSoft.copy(alpha = 0.7f),
+                                    color = smile.mutedPill.copy(alpha = 0.7f),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -1774,7 +1774,7 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(50),
                                     color = when (clawEngineState) {
                                         is EngineState.Ready -> smile.successSoft
-                                        is EngineState.Loading -> smile.blueSoft
+                                        is EngineState.Loading -> smile.mutedPill
                                         is EngineState.Error -> smile.coralSoft
                                         EngineState.Unloaded -> smile.mutedPill
                                     },
@@ -1982,7 +1982,7 @@ fun SettingsScreen(
                                             clawDownloadState.modelId == variant.id
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
-                                            color = if (isActive) smile.blueSoft else smile.mutedPill.copy(alpha = 0.65f),
+                                            color = if (isActive) smile.mutedPill else smile.mutedPill.copy(alpha = 0.65f),
                                             border = BorderStroke(
                                                 width = if (isActive) 1.4.dp else 1.dp,
                                                 color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else smile.divider,
@@ -2047,7 +2047,7 @@ fun SettingsScreen(
                                                         if (variant.isRecommended) {
                                                             Surface(
                                                                 shape = RoundedCornerShape(50),
-                                                                color = smile.blueSoft,
+                                                                color = smile.mutedPill,
                                                             ) {
                                                                 Text(
                                                                     text = "Recommended",
@@ -2241,7 +2241,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
-                                .background(smile.blueSoft),
+                                .background(smile.mutedPill),
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -2282,7 +2282,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(20.dp),
                     color = when {
                         isReady -> smile.successSoft
-                        highlightUpdate -> smile.blueSoft
+                        highlightUpdate -> smile.mutedPill
                         else -> smile.cardSurface
                     },
                     border = BorderStroke(
@@ -2826,7 +2826,7 @@ private fun PreSleepTaskCoverThumb(source: String?) {
         modifier = Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(smile.blueSoft),
+            .background(smile.mutedPill),
         contentAlignment = Alignment.Center,
     ) {
         when {

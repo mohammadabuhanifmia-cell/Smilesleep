@@ -251,30 +251,7 @@ fun SubscriptionSheet(
                             color = mono.ink,
                         )
                         if (isPro) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = smile.successSoft,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Verified,
-                                        contentDescription = null,
-                                        tint = smile.successIcon,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(
-                                        text = "PRO",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = smile.successIcon,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
+                            ProSvgBadge(height = 18.dp)
                         }
                     }
                     Text(
@@ -937,20 +914,7 @@ private fun SubscribedActiveView(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(mono.accentBg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WorkspacePremium,
-                        contentDescription = null,
-                        tint = mono.accentFg,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                ProSubscribedSvgIcon(size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1273,6 +1237,7 @@ private fun CreditTopUpFormContent(
 
     var selectedPresetCredits by remember { mutableStateOf<Long?>(50L) }
     var customAmountText by remember { mutableStateOf("") }
+    var quantity by remember { mutableIntStateOf(1) }
     // 0 = Smilesleep Credit Card, 1 = Online Payment (local methods / cards)
     var checkoutChannel by remember { mutableIntStateOf(0) }
     var walletVerified by remember { mutableStateOf(false) }
@@ -1281,10 +1246,11 @@ private fun CreditTopUpFormContent(
     var feedback by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
-    val effectiveCredits = remember(selectedPresetCredits, customAmountText) {
+    val baseCredits = remember(selectedPresetCredits, customAmountText) {
         val custom = customAmountText.filter { it.isDigit() }.toLongOrNull()
         if (custom != null && custom > 0L) custom.coerceAtMost(10_000L) else (selectedPresetCredits ?: 10L)
     }
+    val effectiveCredits = (baseCredits * quantity).coerceAtMost(100_000L)
     // 1 AI Credit = 1 Sperx
     val sperxCost = effectiveCredits
     val localTotalLabel = SperxPricingHelper.formatTotal(sperxCost, sperxRate)
@@ -1410,6 +1376,15 @@ private fun CreditTopUpFormContent(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("credit_custom_amount_input"),
+    )
+
+    QuantityStepperRow(
+        quantity = quantity,
+        onQuantityChange = { quantity = it },
+        unitSummary = "${SperxPricingHelper.formatSperx(baseCredits)} Credits",
+        totalSummary = "${SperxPricingHelper.formatSperx(effectiveCredits)} Credits",
+        testTagPrefix = "credit_qty",
+        modifier = Modifier.fillMaxWidth(),
     )
 
     // Summary row: 1 AI Credit = 1 Sperx

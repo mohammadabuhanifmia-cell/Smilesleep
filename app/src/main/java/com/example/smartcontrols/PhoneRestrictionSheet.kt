@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.rememberMonoPalette
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,6 +249,82 @@ fun PhoneRestrictionSheet(
                         ),
                         modifier = Modifier.testTag("phone_restrict_prayer_switch"),
                     )
+                }
+
+                // Local Prayer Times & 15-min restriction windows
+                val (prayerLocation, fardEntries) = remember(context, cfg.prayerAutoLockEnabled) {
+                    PhoneRestrictionPrefs.todayFardPrayerEntries(context)
+                }
+                val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+                if (fardEntries.isNotEmpty()) {
+                    HorizontalDivider(color = mono.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Today's Prayer Windows",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
+                            )
+                            Text(
+                                text = prayerLocation,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mono.muted,
+                                maxLines = 1,
+                            )
+                        }
+                        val nowMs = System.currentTimeMillis()
+                        fardEntries.forEach { entry ->
+                            val startStr = timeFmt.format(Date(entry.triggerMillis))
+                            val endMs = entry.triggerMillis + PhoneRestrictionPrefs.PRAYER_LOCK_DURATION_MS
+                            val endStr = timeFmt.format(Date(endMs))
+                            val isActiveNow = cfg.prayerAutoLockEnabled && nowMs in entry.triggerMillis until endMs
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isActiveNow) mono.accentBg else mono.pill,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.prayer.englishName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isActiveNow) mono.accentFg else mono.ink,
+                                        )
+                                        Text(
+                                            text = if (isActiveNow) {
+                                                "Restricting now until $endStr"
+                                            } else {
+                                                "Locks 15 min: $startStr → $endStr"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isActiveNow) mono.accentFg.copy(alpha = 0.8f) else mono.muted,
+                                        )
+                                    }
+                                    Text(
+                                        text = startStr,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = if (isActiveNow) mono.accentFg else mono.ink,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

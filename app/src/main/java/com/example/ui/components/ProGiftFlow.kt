@@ -156,6 +156,7 @@ fun ProGiftFlowOverlay(
     var selectedRecipient by remember(initialRecipient?.userId) { mutableStateOf(initialRecipient) }
     var selectedCategory by remember { mutableStateOf("pro") } // "pro", "ai_credits", "sperx"
     var selectedBundleAmount by remember { mutableStateOf(50L) }
+    var selectedQuantity by remember { mutableIntStateOf(1) }
     var selectedPlanIdx by remember { mutableIntStateOf(0) } // 0 = monthly, 1 = lifetime
     var giftMessage by remember { mutableStateOf("") }
     var sentAnimDone by remember { mutableStateOf(false) }
@@ -503,7 +504,17 @@ fun ProGiftFlowOverlay(
                                     )
                                 }
                             } else {
-                                val priceStr = SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+                                val totalGiftAmount = (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
+                                val priceStr = SperxPricingHelper.formatTotal(totalGiftAmount, sperxRate)
+                                val unitWord = if (selectedCategory == "ai_credits") "AI Credits" else "Sperx"
+                                QuantityStepperRow(
+                                    quantity = selectedQuantity,
+                                    onQuantityChange = { selectedQuantity = it },
+                                    unitSummary = "${SperxPricingHelper.formatSperx(selectedBundleAmount)} $unitWord",
+                                    totalSummary = "${SperxPricingHelper.formatSperx(totalGiftAmount)} $unitWord",
+                                    testTagPrefix = "gift_qty",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = mono.pill,
@@ -517,16 +528,16 @@ fun ProGiftFlowOverlay(
                                     ) {
                                         Column {
                                             Text(
-                                                text = if (selectedCategory == "ai_credits") {
-                                                    "${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits"
+                                                text = if (selectedQuantity > 1) {
+                                                    "${selectedQuantity}x ${SperxPricingHelper.formatSperx(selectedBundleAmount)} $unitWord"
                                                 } else {
-                                                    "${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx"
+                                                    "${SperxPricingHelper.formatSperx(totalGiftAmount)} $unitWord"
                                                 },
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = mono.ink,
                                             )
                                             Text(
-                                                text = "Cost: ${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx",
+                                                text = "Total: ${SperxPricingHelper.formatSperx(totalGiftAmount)} $unitWord • Cost: ${SperxPricingHelper.formatSperx(totalGiftAmount)} Sperx",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = mono.muted,
                                             )
@@ -581,8 +592,33 @@ fun ProGiftFlowOverlay(
                                 }
                             }
 
+                            val recipientAlreadyPro = selectedCategory == "pro" &&
+                                recipient != null &&
+                                (recipient.isPro || recipient.userId in proGiftedUids)
+                            if (recipientAlreadyPro) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = mono.pill,
+                                    border = BorderStroke(1.dp, mono.divider),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ProSvgBadge(height = 16.dp)
+                                        Text(
+                                            text = "${recipient?.displayName ?: "This user"} is already Pro. Choose AI Credits or Sperx gift instead.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = mono.ink,
+                                        )
+                                    }
+                                }
+                            }
+
                             Button(
-                                enabled = recipient != null && !isSending,
+                                enabled = recipient != null && !recipientAlreadyPro && !isSending,
                                 onClick = {
                                     sendError = null
                                     step = GiftFlowStep.PAYMENT
@@ -616,25 +652,26 @@ fun ProGiftFlowOverlay(
 
                     GiftFlowStep.PAYMENT -> {
                         val target = selectedRecipient
+                        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
                         val planType = when (selectedCategory) {
                             "ai_credits" -> "credits"
                             "sperx" -> "sperx"
                             else -> if (selectedPlanIdx == 1) "lifetime" else "monthly"
                         }
                         val planLabel = when (selectedCategory) {
-                            "ai_credits" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits"
-                            "sperx" -> "${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx"
+                            "ai_credits" -> if (selectedQuantity > 1) "${selectedQuantity}x ${SperxPricingHelper.formatSperx(selectedBundleAmount)} AI Credits (${SperxPricingHelper.formatSperx(totalGiftAmount)})" else "${SperxPricingHelper.formatSperx(totalGiftAmount)} AI Credits"
+                            "sperx" -> if (selectedQuantity > 1) "${selectedQuantity}x ${SperxPricingHelper.formatSperx(selectedBundleAmount)} Sperx (${SperxPricingHelper.formatSperx(totalGiftAmount)})" else "${SperxPricingHelper.formatSperx(totalGiftAmount)} Sperx"
                             else -> if (selectedPlanIdx == 1) "One-Time Pro (Lifetime)" else "Monthly Pro (30 Days)"
                         }
                         val priceLabel = when (selectedCategory) {
-                            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+                            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(totalGiftAmount, sperxRate)
                             else -> if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
                         }
                         val sperxCost = when (selectedCategory) {
-                            "ai_credits", "sperx" -> selectedBundleAmount
+                            "ai_credits", "sperx" -> totalGiftAmount
                             else -> SperxPricingHelper.giftSperxCost(planType)
                         }
-                        val giftAmt = if (selectedCategory == "pro") 0L else selectedBundleAmount
+                        val giftAmt = totalGiftAmount
                         val subtitle = when (selectedCategory) {
                             "ai_credits" -> "Smilesleep AI Credits Gift"
                             "sperx" -> "Smilesleep Sperx Gift"
@@ -822,15 +859,16 @@ fun ProGiftFlowOverlay(
             "sperx" -> "sperx"
             else -> if (selectedPlanIdx == 1) "lifetime" else "monthly"
         }
+        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
         val priceLabel = when (selectedCategory) {
-            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(selectedBundleAmount, sperxRate)
+            "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(totalGiftAmount, sperxRate)
             else -> if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
         }
         val sperxCost = when (selectedCategory) {
-            "ai_credits", "sperx" -> selectedBundleAmount
+            "ai_credits", "sperx" -> totalGiftAmount
             else -> SperxPricingHelper.giftSperxCost(planType)
         }
-        val giftAmt = if (selectedCategory == "pro") 0L else selectedBundleAmount
+        val giftAmt = totalGiftAmount
         CardUnlockOverlay(
             walletCard = walletCard,
             title = "Confirm Gift Payment",
@@ -1481,21 +1519,7 @@ private fun GiftFriendPickerContent(
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         if (hasPro) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = Color(0xFF111111),
-                                            ) {
-                                                Text(
-                                                    text = "PRO",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 9.sp,
-                                                        letterSpacing = 0.6.sp,
-                                                    ),
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
+                                            ProSvgBadge(height = 16.dp)
                                         }
                                     }
                                     Text(
@@ -1606,21 +1630,7 @@ private fun GiftFriendPickerContent(
                                     color = if (blockedForGift) mono.muted else mono.ink,
                                 )
                                 if (hasPro) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFF111111),
-                                    ) {
-                                        Text(
-                                            text = "PRO",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 9.sp,
-                                                letterSpacing = 0.6.sp,
-                                            ),
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
+                                    ProSvgBadge(height = 16.dp)
                                 }
                             }
                             Text(
@@ -1894,11 +1904,25 @@ fun ProGiftRevealOverlay(
                             .height(52.dp)
                             .testTag("gift_reveal_done_button"),
                     ) {
-                        Text("Enjoy Pro!", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text(
+                            text = when (gift.giftCategory) {
+                                "sperx" -> "Collect Sperx"
+                                "ai_credits" -> "Collect Credits"
+                                else -> "Enjoy Pro!"
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                        )
                     }
 
                     OutlinedButton(
-                        onClick = onOpenCardsInSubscription,
+                        onClick = {
+                            if (gift.giftCategory == "sperx" || gift.giftCategory == "ai_credits") {
+                                onDismiss()
+                            } else {
+                                onOpenCardsInSubscription()
+                            }
+                        },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, mono.divider),
                         modifier = Modifier
@@ -1906,7 +1930,15 @@ fun ProGiftRevealOverlay(
                             .height(48.dp)
                             .testTag("gift_reveal_redeem_button"),
                     ) {
-                        Text("View Subscription", color = mono.ink, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = when (gift.giftCategory) {
+                                "sperx" -> "Done"
+                                "ai_credits" -> "Done"
+                                else -> "View Subscription"
+                            },
+                            color = mono.ink,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
 

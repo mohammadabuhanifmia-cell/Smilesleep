@@ -217,58 +217,86 @@ fun SmilesleepCardVerifySection(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF16A34A).copy(alpha = 0.14f)),
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(mono.pill),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Card connected",
-                                        tint = Color(0xFF16A34A),
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    SmilesleepCardSvgIcon(size = 24.dp)
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Text(
+                                            text = "Card ****${walletCard.last4}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = mono.ink,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Verified",
+                                            tint = Color(0xFF16A34A),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
                                     Text(
-                                        text = "Connected with ****${walletCard.last4}",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = mono.ink,
-                                    )
-                                    Text(
-                                        text = "Verified Smilesleep Credit Card",
+                                        text = "Verified Smilesleep Card",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = mono.muted,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
-                            TextButton(
-                                onClick = {
-                                    SmilesleepWalletLinkStore.clearLink(context)
-                                    isVerified = false
-                                    cardNumberInput = ""
-                                    expiryInput = ""
-                                    cvvInput = ""
-                                    errorText = null
-                                },
-                                modifier = Modifier.testTag("wallet_verify_disconnect_button"),
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = mono.pill,
+                                border = BorderStroke(1.dp, mono.divider),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        SmilesleepWalletLinkStore.clearLink(context)
+                                        isVerified = false
+                                        cardNumberInput = ""
+                                        expiryInput = ""
+                                        cvvInput = ""
+                                        errorText = null
+                                    }
+                                    .testTag("wallet_verify_disconnect_button"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LinkOff,
-                                    contentDescription = "Disconnect card",
-                                    tint = mono.muted,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Change", color = mono.muted, fontSize = 12.sp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LinkOff,
+                                        contentDescription = "Change card",
+                                        tint = mono.ink,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Change",
+                                        color = mono.ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
 

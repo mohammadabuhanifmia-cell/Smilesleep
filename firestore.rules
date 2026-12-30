@@ -508,6 +508,18 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      match /screen_time_days/{dayKey} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && incoming().keys().hasAll(['dayKey', 'totalMillis', 'updatedAtMs'])
+          && incoming().keys().hasOnly(['dayKey', 'totalMillis', 'appCount', 'topApps', 'updatedAtMs'])
+          && incoming().dayKey == dayKey
+          && incoming().totalMillis is number && incoming().totalMillis >= 0 && incoming().totalMillis <= 86400000
+          && incoming().updatedAtMs is number;
+        allow delete: if isOwner(userId);
+      }
+
       match /private_keys/{provider} {
         allow get, list: if isOwner(userId);
         allow create, update: if isOwner(userId)

@@ -393,24 +393,10 @@ fun SmilesleepTopBar(
                     )
                     if (isProActive) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary,
+                        ProSvgBadge(
+                            height = 18.dp,
                             modifier = Modifier.testTag("topbar_pro_badge"),
-                        ) {
-                            Text(
-                                text = "PRO",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.5.sp,
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
+                        )
                     }
                     Spacer(modifier = Modifier.width(2.dp))
                     Icon(

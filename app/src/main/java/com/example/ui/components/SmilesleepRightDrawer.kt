@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -91,6 +92,7 @@ fun SmilesleepRightDrawer(
     onOpenNightlyReads: () -> Unit,
     onOpenPrayerAdhan: () -> Unit,
     onOpenSleepAnalytics: () -> Unit = {},
+    onOpenScreenTime: () -> Unit = {},
     onOpenSkyLanterns: () -> Unit = {},
     onOpenExploreHub: () -> Unit = {},
     onOpenCredits: () -> Unit,
@@ -207,23 +209,7 @@ fun SmilesleepRightDrawer(
                                     )
                                 }
                                 if (arenaProfile?.isPro == true || isProActive) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = accentBg,
-                                    ) {
-                                        Text(
-                                            text = "PRO",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.sp,
-                                                letterSpacing = 0.6.sp,
-                                            ),
-                                            color = accentFg,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
+                                    ProSvgBadge(height = 18.dp)
                                 }
                             }
 
@@ -251,47 +237,83 @@ fun SmilesleepRightDrawer(
                                 )
                             }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = pill,
-                                border = BorderStroke(1.dp, divider),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        onDismiss()
-                                        onOpenSleepAnalytics()
-                                    }
-                                    .testTag("drawer_sleep_analytics_btn"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
+                                Surface(
+                                    shape = CircleShape,
+                                    color = pill,
+                                    border = BorderStroke(1.dp, divider),
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenSleepAnalytics()
+                                        }
+                                        .testTag("drawer_sleep_analytics_btn"),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoGraph,
-                                        contentDescription = "Open Sleep Analytics",
-                                        tint = ink,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = "Sleep Analytics",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = muted,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoGraph,
+                                            contentDescription = "Open Sleep Analytics",
+                                            tint = ink,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Sleep Analytics",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentBg,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenScreenTime()
+                                        }
+                                        .testTag("drawer_screen_time_btn"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.HourglassBottom,
+                                            contentDescription = "Open Screen Time Tracker",
+                                            tint = accentFg,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Screen Time",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = accentFg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }

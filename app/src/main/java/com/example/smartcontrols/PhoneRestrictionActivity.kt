@@ -249,13 +249,18 @@ private fun PhoneRestrictionScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val isPrayerWindow = reasonLabel.contains("Prayer", ignoreCase = true)
             Surface(
                 shape = RoundedCornerShape(50),
                 color = Color.White.copy(alpha = 0.10f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
             ) {
                 Text(
-                    text = reasonLabel.ifBlank { "Phone Restriction" }.uppercase(Locale.US),
+                    text = if (isPrayerWindow) {
+                        "PRAYER RESTRICTION • ${reasonLabel.replace(" Prayer Time", "", ignoreCase = true).uppercase(Locale.US)}"
+                    } else {
+                        reasonLabel.ifBlank { "Phone Restriction" }.uppercase(Locale.US)
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.4.sp,
@@ -274,7 +279,7 @@ private fun PhoneRestrictionScreen(
                 color = Color.White,
             )
             Text(
-                text = "Enjoy life without your phone",
+                text = if (isPrayerWindow) "Time for Salah — your phone is paused for 15 minutes" else "Enjoy life without your phone",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,

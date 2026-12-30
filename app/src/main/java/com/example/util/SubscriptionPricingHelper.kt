@@ -37,6 +37,10 @@ object SubscriptionPricingHelper {
     const val ICON_VISA_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqHTYfH6qtvohC1dHYk3OMSRZzXDUPWric9gmV"
     const val ICON_ROCKET_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqCVFy0HLgV2NK9pT0tZXOJ5WFos18zvBm74dR"
     const val ICON_MASTERCARD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqf0qQ4EgjPMRyXtCLOSaN2HpsVxZI17iKoT0J"
+    const val ICON_SMILESLEEP_CARD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqhH8mys6fHcGxtLuykg1QNnlP4zpwBDAUWqR3"
+    const val PRO_BADGE_SVG_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqo1c3teDI9gpPCKZY2vnb3oVdhOiW7LmEeGQj"
+    const val PRO_SUBSCRIBED_ICON_SVG_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq87BcsIX3JHnGuyUwQ91lBfoW5vit0a2eYRm7"
+    const val SCREEN_TIME_ILLUSTRATION_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqZVgoFW1NgzMR61tIupXaGxl7VbZfKsQCYwOF"
 
     private val BADGE_BKASH = PaymentBadgeSpec("bkash", "bKash", 0xFFE2136E, 0xFFFFFFFF, ICON_BKASH_URL)
     private val BADGE_NAGAD = PaymentBadgeSpec("nagad", "Nagad", 0xFFF6921E, 0xFFFFFFFF, ICON_NAGAD_URL)
@@ -53,12 +57,14 @@ object SubscriptionPricingHelper {
     fun iconUrlForMethod(methodName: String): String? {
         val m = methodName.lowercase(Locale.US)
         return when {
+            m.contains("smilesleep") -> ICON_SMILESLEEP_CARD_URL
             m.contains("bkash") -> ICON_BKASH_URL
             m.contains("nagad") -> ICON_NAGAD_URL
             m.contains("rocket") -> ICON_ROCKET_URL
             m.contains("visa") -> ICON_VISA_URL
             m.contains("mastercard") || m.contains("master card") -> ICON_MASTERCARD_URL
             m.contains("google pay") || m.contains("gpay") || m == "pay" -> ICON_PAY_URL
+            m.contains("credit / debit") || m.contains("credit/debit") -> ICON_VISA_URL
             else -> null
         }
     }

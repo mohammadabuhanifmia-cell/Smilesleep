@@ -387,23 +387,38 @@ fun ArenaProfileStudioDialog(
                                                 .padding(if (selectedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) 10.dp else 0.dp),
                                         )
                                         // Badge top-right
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = if (item.isProOnly) Color(0xFF0F0F0F) else Color(0xFF16A34A),
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(8.dp),
-                                        ) {
+                                        if (item.isProOnly) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 if (locked) {
-                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                                                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
+                                                        Icon(
+                                                            Icons.Rounded.Lock,
+                                                            contentDescription = "Locked",
+                                                            tint = Color.White,
+                                                            modifier = Modifier
+                                                                .padding(4.dp)
+                                                                .size(10.dp),
+                                                        )
+                                                    }
                                                 }
+                                                ProSvgBadge(height = 17.dp)
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0xFF16A34A),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp),
+                                            ) {
                                                 Text(
-                                                    text = if (item.isProOnly) "PRO" else "FREE",
+                                                    text = "FREE",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.ExtraBold,
                                                         fontSize = 9.5.sp,
@@ -411,6 +426,7 @@ fun ArenaProfileStudioDialog(
                                                     color = Color.White,
                                                     maxLines = 1,
                                                     softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 )
                                             }
                                         }

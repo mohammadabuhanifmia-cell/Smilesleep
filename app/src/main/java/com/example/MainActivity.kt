@@ -141,6 +141,7 @@ import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PrayerAdhanScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkyLanternsScreen
+import com.example.screentime.ScreenTimeTrackerScreen
 import com.example.ui.screens.SleepAnalyticsScreen
 import com.example.ui.screens.SleepModeScreen
 import com.example.ui.screens.SmilesleepAiScreen
@@ -562,6 +563,7 @@ private fun SmilesleepMainApp(
     var showRightNavDrawer by remember { mutableStateOf(false) }
     var showDreamGuard by remember { mutableStateOf(false) }
     var showSleepAnalytics by remember { mutableStateOf(false) }
+    var showScreenTime by remember { mutableStateOf(false) }
     var showSleepMode by remember { mutableStateOf(false) }
     var showSkyLanterns by remember { mutableStateOf(false) }
     var showServerSwitcher by remember { mutableStateOf(false) }
@@ -2187,6 +2189,7 @@ private fun SmilesleepMainApp(
                 onOpenSleepMode = { showSleepMode = true },
                 onOpenDreamGuard = { showDreamGuard = true },
                 onOpenSleepAnalytics = { showSleepAnalytics = true },
+                onOpenScreenTime = { showScreenTime = true },
                 onOpenSkyLanterns = { showSkyLanterns = true },
                 onOpenExploreHub = { showExploreHub = true },
                 onOpenAi = { showAiAssistant = true },
@@ -2269,6 +2272,21 @@ private fun SmilesleepMainApp(
                         currentTab = AppDestination.ARENA
                     },
                     onDismiss = { showSleepAnalytics = false },
+                )
+            }
+
+            // Native Screen Time Tracker Overlay (cloud-synced daily usage + app limits)
+            AnimatedVisibility(
+                visible = showScreenTime,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                ScreenTimeTrackerScreen(
+                    displayName = currentUser?.displayName ?: prefs.userDisplayName,
+                    myProfile = arenaProfile,
+                    isProActive = entitlement.isProActive(),
+                    isSignedIn = currentUser != null,
+                    onDismiss = { showScreenTime = false },
                 )
             }
 
@@ -2478,6 +2496,7 @@ private fun SmilesleepMainApp(
                 !showRightNavDrawer &&
                 !showDreamGuard &&
                 !showSleepAnalytics &&
+                !showScreenTime &&
                 !showSkyLanterns &&
                 !showAppIcons &&
                 !showAiAssistant &&
@@ -2533,7 +2552,7 @@ private fun SmilesleepMainApp(
                 !showSplash && isSignedIn && arenaProfileLoaded && effectiveHomeServer.isBlank()
 
             // Track visited pages for the one-time in-app feedback survey (after 4+ distinct pages)
-            LaunchedEffect(currentTab, showSleepMode, showPrayerAdhan, showSkyLanterns, showDreamGuard, showAiAssistant, showSleepAnalytics) {
+            LaunchedEffect(currentTab, showSleepMode, showPrayerAdhan, showSkyLanterns, showDreamGuard, showAiAssistant, showSleepAnalytics, showScreenTime) {
                 if (showSplash || needsInitialHomeServer || isCheckingServerSetup) return@LaunchedEffect
                 when {
                     showSleepMode -> vm.recordAppPageVisit("sleep_mode")
@@ -2542,6 +2561,7 @@ private fun SmilesleepMainApp(
                     showDreamGuard -> vm.recordAppPageVisit("dream_guard")
                     showAiAssistant -> vm.recordAppPageVisit("smilesleep_ai")
                     showSleepAnalytics -> vm.recordAppPageVisit("sleep_analytics")
+                    showScreenTime -> vm.recordAppPageVisit("screen_time")
                     currentTab != AppDestination.HOME -> vm.recordAppPageVisit(currentTab.route)
                 }
             }

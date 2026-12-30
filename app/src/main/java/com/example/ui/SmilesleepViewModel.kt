@@ -4428,7 +4428,11 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             onDone(false, "Please sign in with Google first.")
             return
         }
-        if (giftCategory == "pro" && recipient.isPro) {
+        val liveDirRecipient = _arenaDirectory.value.firstOrNull { it.userId == recipient.userId }
+        val alreadyProSent = _sentProGifts.value.any {
+            it.recipientUid == recipient.userId && it.giftCategory == "pro"
+        }
+        if (giftCategory == "pro" && (recipient.isPro || liveDirRecipient?.isPro == true || alreadyProSent)) {
             onDone(false, "${recipient.displayName} is already on a Pro plan.")
             return
         }

@@ -161,11 +161,11 @@ fun GiftPaymentStepContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = mono.accentBg,
+                    color = mono.pill,
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = mono.accentFg, modifier = Modifier.size(22.dp))
+                        SmilesleepCardSvgIcon(size = 28.dp)
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {

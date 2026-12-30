@@ -318,6 +318,8 @@ fun PaymentMethodsOverlay(
                     if (card != null) {
                         CardUnlockOverlay(
                             walletCard = card,
+                            title = "Enter Credit Card Dashboard",
+                            subtitle = "Verify your identity to access your card & Sperx balance",
                             onUnlocked = { step = PaymentMethodStep.DASHBOARD },
                             onCancel = { step = PaymentMethodStep.LIST },
                         )

@@ -76,7 +76,7 @@ class AlarmRingingService : Service() {
     private var currentFadeSec: Int = 0
     private var currentAlarmVolumePercent: Int = 90
     private var currentSnoozeMin: Int = 9
-    private var currentVibrate: Boolean = true
+    private var currentVibrate: Boolean = false
     private var currentIsAiReminder: Boolean = false
     private var currentReminderBody: String = ""
     private var currentIsPrayerAdhan: Boolean = false
@@ -146,7 +146,7 @@ class AlarmRingingService : Service() {
                 val targetGain = (currentAlarmVolumePercent / 100f).coerceIn(0.25f, 1f)
                 runCatching { mediaPlayer?.setVolume(targetGain, targetGain) }
                 runCatching { chimeTrack?.setVolume(targetGain) }
-                if (currentVibrate) startVibration()
+                runCatching { vibrator?.cancel() }
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE_RINGING -> {
@@ -177,7 +177,7 @@ class AlarmRingingService : Service() {
                 currentRingtoneUri = intent?.getStringExtra(AlarmScheduler.EXTRA_RINGTONE_URI) ?: "chime:sunrise"
                 currentFadeSec = intent?.getIntExtra(AlarmScheduler.EXTRA_FADE_IN_SEC, 0) ?: 0
                 currentSnoozeMin = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MIN, 9) ?: 9
-                currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
+                currentVibrate = false
                 currentIsAiReminder = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_AI_REMINDER, false) ?: false
                 currentReminderBody = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_BODY).orEmpty()
                 currentIsPrayerAdhan = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_PRAYER_ADHAN, false) ?: false
@@ -244,7 +244,7 @@ class AlarmRingingService : Service() {
                     applySystemAlarmVolume(currentAlarmVolumePercent)
                     startAlarmSound()
                 }
-                if (currentVibrate) startVibration()
+                runCatching { vibrator?.cancel() }
                 if (currentIsPrayerAdhan) schedulePrayerAutoClose(maxDurationMs = 95_000L)
                 scheduleMaxRingSafetyTimeout()
 
@@ -641,9 +641,10 @@ class AlarmRingingService : Service() {
             .setContentIntent(fullScreenPi)
 
         if (currentIsPrayerAdhan) {
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", stopPi)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Turn Off", stopPi)
         } else if (currentHasChallenge) {
             builder.addAction(android.R.drawable.ic_lock_idle_alarm, "Open Mission", fullScreenPi)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Turn Off", stopPi)
         } else {
             builder.addAction(
                 android.R.drawable.ic_media_pause,
@@ -652,7 +653,7 @@ class AlarmRingingService : Service() {
             )
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                if (currentIsAiReminder) "Dismiss" else "Stop",
+                if (currentIsAiReminder) "Dismiss" else "Turn Off",
                 stopPi,
             )
         }
@@ -669,7 +670,7 @@ class AlarmRingingService : Service() {
             ).apply {
                 description = getString(R.string.channel_alarm_desc)
                 setBypassDnd(true)
-                enableVibration(true)
+                enableVibration(false)
                 setSound(null, null)
             }
             nm.createNotificationChannel(ch)
@@ -687,7 +688,7 @@ class AlarmRingingService : Service() {
     }
 
     companion object {
-        const val CHANNEL_ID = "smilesleep_alarms"
+        const val CHANNEL_ID = "smilesleep_alarms_v2"
         const val NOTIF_ID = 2001
         const val NOTIF_ID_AI_REMINDER = 2002
         const val NOTIF_ID_PRAYER_ADHAN = 2003

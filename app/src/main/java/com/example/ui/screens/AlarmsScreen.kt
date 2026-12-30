@@ -1209,7 +1209,7 @@ internal fun AlarmEditorDialog(
                     ringtoneTitle = ringtoneTitle,
                     fadeInSeconds = fadeInSeconds,
                     snoozeMinutes = snoozeMinutes,
-                    vibrate = vibrate,
+                    vibrate = false,
                 ),
                 challengeConfig,
                 pendingNewPin,
@@ -1382,19 +1382,6 @@ internal fun AlarmEditorDialog(
                     ),
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Vibrate", style = MaterialTheme.typography.titleSmall, color = p.ink)
-            Switch(
-                checked = vibrate,
-                onCheckedChange = { vibrate = it },
-                colors = monoSwitchColors(p),
-            )
         }
 
         Surface(

@@ -1,7 +1,12 @@
 package com.example.smartcontrols
 
 import android.content.Context
+import com.example.util.AsrSchool
+import com.example.util.PrayerCalcMethod
+import com.example.util.PrayerEntry
+import com.example.util.DailyPrayerSchedule
 import com.example.util.PrayerTimeCalculator
+import com.example.widget.WidgetSyncHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,7 +131,7 @@ object PhoneRestrictionPrefs {
 
         // 2) Prayer Auto-Restriction (15 min from arrival of any fard prayer)
         if (cfg.prayerAutoLockEnabled) {
-            val schedule = runCatching { PrayerTimeCalculator.computeSchedule(nowMs = nowMs) }.getOrNull()
+            val schedule = computeLocalPrayerSchedule(context, nowMs)
             val hit = schedule?.entries?.firstOrNull { entry ->
                 entry.prayer.isFard &&
                     nowMs >= entry.triggerMillis &&
@@ -173,6 +178,27 @@ object PhoneRestrictionPrefs {
     fun hasAnyTriggerConfigured(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val cfg = get(context)
         return cfg.scheduleEnabled || cfg.prayerAutoLockEnabled || cfg.isManualActive(nowMs)
+    }
+
+    fun computeLocalPrayerSchedule(context: Context, nowMs: Long = System.currentTimeMillis()): DailyPrayerSchedule? {
+        val snap = runCatching { WidgetSyncHelper.readSnapshot(context) }.getOrNull()
+        return runCatching {
+            PrayerTimeCalculator.computeSchedule(
+                nowMs = nowMs,
+                latitude = snap?.latitude,
+                longitude = snap?.longitude,
+                cityName = snap?.cityName,
+                method = PrayerCalcMethod.fromId(snap?.calcMethodId),
+                asrSchool = AsrSchool.fromId(snap?.asrSchoolId),
+            )
+        }.getOrNull()
+    }
+
+    fun todayFardPrayerEntries(context: Context, nowMs: Long = System.currentTimeMillis()): Pair<String, List<PrayerEntry>> {
+        val schedule = computeLocalPrayerSchedule(context, nowMs)
+        val location = schedule?.locationLabel?.takeIf { it.isNotBlank() } ?: "Local Time"
+        val entries = schedule?.entries?.filter { it.prayer.isFard }.orEmpty()
+        return location to entries
     }
 
     private fun persist(context: Context, cfg: PhoneRestrictionConfig) {

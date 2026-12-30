@@ -886,27 +886,43 @@ private fun WallpaperStoreTile(
                         ),
                     ),
             )
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (isProOnly) primary else smile.successIcon,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(9.dp),
-            ) {
+            if (isProOnly) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (locked) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                contentDescription = "Locked",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(11.dp),
+                            )
+                        }
                     }
+                    ProSvgBadge(height = 17.dp)
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = smile.successIcon,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(9.dp),
+                ) {
                     Text(
-                        text = if (isProOnly) "PRO" else "FREE",
+                        text = "FREE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 9.sp),
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
             }

@@ -102,43 +102,10 @@ fun ArenaProBadgePill(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    val gold = Color(0xFFFACC15)
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = Color(0xFF18181B),
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = gold.copy(alpha = 0.55f),
-        ),
+    ProSvgBadge(
+        height = if (compact) 15.dp else 18.dp,
         modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = if (compact) 7.dp else 9.dp,
-                vertical = if (compact) 2.dp else 3.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = gold,
-                modifier = Modifier.size(if (compact) 9.dp else 11.dp),
-            )
-            Text(
-                text = "PRO",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (compact) 9.sp else 10.sp,
-                    letterSpacing = 0.6.sp,
-                ),
-                color = gold,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
+    )
 }
 
 @Composable

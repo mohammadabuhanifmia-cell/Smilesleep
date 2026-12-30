@@ -104,13 +104,15 @@ fun SperxTopUpScreen(
 
     var selectedAmount by remember { mutableLongStateOf(50L) }
     var customInput by remember { mutableStateOf("50") }
+    var quantity by remember { androidx.compose.runtime.mutableIntStateOf(1) }
     var showMethodSheet by remember { mutableStateOf(false) }
     var selectedMethod by remember(rate.countryCode) {
         mutableStateOf(rate.checkoutMethods.firstOrNull() ?: "Credit / Debit Card")
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val activeAmount = customInput.toLongOrNull()?.coerceIn(0L, 100_000L) ?: 0L
+    val baseAmount = customInput.toLongOrNull()?.coerceIn(0L, 100_000L) ?: 0L
+    val activeAmount = (baseAmount * quantity).coerceIn(0L, 500_000L)
     val totalFormatted = remember(activeAmount, rate) {
         SperxPricingHelper.formatTotal(activeAmount, rate)
     }
@@ -325,6 +327,17 @@ fun SperxTopUpScreen(
                             .fillMaxWidth()
                             .testTag("topup_custom_input"),
                     )
+
+                    if (baseAmount > 0L) {
+                        QuantityStepperRow(
+                            quantity = quantity,
+                            onQuantityChange = { quantity = it },
+                            unitSummary = "${SperxPricingHelper.formatSperx(baseAmount)} Sperx",
+                            totalSummary = "${SperxPricingHelper.formatSperx(activeAmount)} Sperx",
+                            testTagPrefix = "topup_qty",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
 
                 // Live summary
@@ -465,15 +478,28 @@ fun SperxTopUpScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = if (method.contains("Card", ignoreCase = true)) {
-                                    Icons.Rounded.CreditCard
-                                } else {
-                                    Icons.Rounded.AccountBalanceWallet
-                                },
-                                contentDescription = null,
-                                tint = mono.ink,
-                            )
+                            if (method.contains("Smilesleep", ignoreCase = true)) {
+                                SmilesleepCardSvgIcon(size = 30.dp)
+                            } else {
+                                val iconUrl = com.example.util.SubscriptionPricingHelper.iconUrlForMethod(method)
+                                val fallbackId = when {
+                                    method.contains("bKash", ignoreCase = true) -> "bkash"
+                                    method.contains("Nagad", ignoreCase = true) -> "nagad"
+                                    method.contains("Rocket", ignoreCase = true) -> "rocket"
+                                    method.contains("Google Pay", ignoreCase = true) -> "gpay"
+                                    method.contains("UPI", ignoreCase = true) -> "upi"
+                                    method.contains("Easypaisa", ignoreCase = true) -> "easypaisa"
+                                    method.contains("mada", ignoreCase = true) -> "mada"
+                                    method.contains("GoPay", ignoreCase = true) -> "gopay"
+                                    else -> "visa"
+                                }
+                                PaymentMethodIconBadge(
+                                    url = iconUrl,
+                                    fallbackBadgeId = fallbackId,
+                                    size = 30.dp,
+                                    contentDescription = method,
+                                )
+                            }
                             Text(
                                 text = method,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),

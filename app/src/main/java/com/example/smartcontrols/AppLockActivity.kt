@@ -249,12 +249,13 @@ class AppLockActivity : FragmentActivity() {
 }
 
 @Composable
-private fun AppLockScreenContent(
+fun AppLockScreenContent(
     config: AppLockConfig,
     appLabel: String,
     appIconBitmap: androidx.compose.ui.graphics.ImageBitmap?,
     isTestMode: Boolean,
     isVaultMode: Boolean = false,
+    subtitleOverride: String? = null,
     onVerifySecret: (String) -> Boolean,
     onWrongAttempt: () -> Unit,
     onVerifySecurityAnswer: (String) -> Boolean,
@@ -655,6 +656,7 @@ private fun AppLockScreenContent(
                     )
                     Text(
                         text = when {
+                            !subtitleOverride.isNullOrBlank() -> subtitleOverride
                             isVaultMode -> "Unlock Vault • Enter your ${config.lockType.label}"
                             isTestMode -> "Preview mode • Enter your ${config.lockType.label}"
                             else -> "Enter your ${config.lockType.label} to unlock"

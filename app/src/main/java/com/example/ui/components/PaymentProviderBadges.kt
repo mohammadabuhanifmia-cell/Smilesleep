@@ -4,12 +4,21 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,12 +38,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import coil.compose.SubcomposeAsyncImage
+import coil.decode.SvgDecoder
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.ui.theme.SmileTheme
 import com.example.util.PaymentBadgeSpec
+import com.example.util.SubscriptionPricingHelper
 
 @Composable
 fun PaymentProviderLogoBadge(
@@ -346,5 +358,212 @@ fun PaymentMethodIconBadge(
             .size(size)
             .clip(RoundedCornerShape(6.dp)),
     )
+}
+
+@Composable
+fun ProSvgBadge(
+    height: Dp = 18.dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(SubscriptionPricingHelper.PRO_BADGE_SVG_URL)
+            .decoderFactory(SvgDecoder.Factory())
+            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build(),
+        contentDescription = "PRO",
+        contentScale = ContentScale.Fit,
+        error = {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF111111),
+            ) {
+                Text(
+                    text = "PRO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 9.sp,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        },
+        modifier = modifier.height(height),
+    )
+}
+
+@Composable
+fun ProSubscribedSvgIcon(
+    size: Dp = 46.dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(SubscriptionPricingHelper.PRO_SUBSCRIBED_ICON_SVG_URL)
+            .decoderFactory(SvgDecoder.Factory())
+            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build(),
+        contentDescription = "Subscribed to Pro",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size),
+    )
+}
+
+@Composable
+fun SmilesleepCardSvgIcon(
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(SubscriptionPricingHelper.ICON_SMILESLEEP_CARD_URL)
+            .decoderFactory(SvgDecoder.Factory())
+            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build(),
+        contentDescription = "Smilesleep Credit Card",
+        contentScale = ContentScale.Fit,
+        loading = {
+            ShimmerSkeletonBox(
+                modifier = Modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        },
+        modifier = modifier.size(size),
+    )
+}
+
+@Composable
+fun QuantityStepperRow(
+    quantity: Int,
+    onQuantityChange: (Int) -> Unit,
+    label: String = "Quantity",
+    unitSummary: String? = null,
+    totalSummary: String? = null,
+    testTagPrefix: String = "qty",
+    minQty: Int = 1,
+    maxQty: Int = 20,
+    modifier: Modifier = Modifier,
+) {
+    val smile = SmileTheme.colors
+    val cardBg = if (smile.isNight) Color(0xFF141821) else Color(0xFFF6F7F9)
+    val borderColor = if (smile.isNight) Color.White.copy(alpha = 0.12f) else Color(0xFFE3E6EC)
+    val ink = if (smile.isNight) Color.White else Color(0xFF111318)
+    val muted = if (smile.isNight) Color.White.copy(alpha = 0.6f) else Color(0xFF6B7280)
+    val btnBg = if (smile.isNight) Color.White else Color(0xFF111318)
+    val btnFg = if (smile.isNight) Color(0xFF111318) else Color.White
+
+    val subtitleText = when {
+        quantity > 1 && !unitSummary.isNullOrBlank() && !totalSummary.isNullOrBlank() ->
+            "${quantity}× $unitSummary = $totalSummary"
+        !unitSummary.isNullOrBlank() -> unitSummary
+        !totalSummary.isNullOrBlank() -> totalSummary
+        else -> null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier.testTag("${testTagPrefix}_row"),
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ink,
+                    maxLines = 1,
+                )
+                if (!subtitleText.isNullOrBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                IconButton(
+                    onClick = { if (quantity > minQty) onQuantityChange(quantity - 1) },
+                    enabled = quantity > minQty,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("${testTagPrefix}_minus"),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (quantity > minQty) btnBg else borderColor,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "Decrease quantity",
+                                tint = if (quantity > minQty) btnFg else muted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = quantity.toString(),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = ink,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .testTag("${testTagPrefix}_value"),
+                )
+                IconButton(
+                    onClick = { if (quantity < maxQty) onQuantityChange(quantity + 1) },
+                    enabled = quantity < maxQty,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("${testTagPrefix}_plus"),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (quantity < maxQty) btnBg else borderColor,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Increase quantity",
+                                tint = if (quantity < maxQty) btnFg else muted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 

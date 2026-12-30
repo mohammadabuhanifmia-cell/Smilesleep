@@ -6,6 +6,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import okhttp3.OkHttpClient
@@ -47,6 +48,8 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .okHttpClient(imageHttpClient)
             .components {
+                // Support SVG icons/badges globally
+                add(SvgDecoder.Factory())
                 // Prioritize APNG (disguised .png with acTL), Animated WebP, and GIF native decoders
                 add(ApngAndAwebpCoilDecoder.Factory())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

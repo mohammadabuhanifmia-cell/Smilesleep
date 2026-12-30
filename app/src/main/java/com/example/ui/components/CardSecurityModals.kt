@@ -76,6 +76,7 @@ import com.example.smartcontrols.AppLockCameraHelper
 import com.example.smartcontrols.AppLockFaceEnrollDialog
 import com.example.smartcontrols.AppLockFingerprintSetupDialog
 import com.example.smartcontrols.AppLockPrefs
+import com.example.smartcontrols.AppLockScreenContent
 import com.example.smartcontrols.AppLockSecretSetupDialog
 import com.example.smartcontrols.AppLockType
 import com.example.smartcontrols.DeviceBiometricHelper
@@ -439,60 +440,34 @@ fun CardSecuritySetupOverlay(
 }
 
 /**
- * Full-screen Card Lock / Unlock window matching AppLockActivity's visual polish.
- * Gates entry to the Smilesleep Card Dashboard and optional gift card purchases.
+ * Full-screen Card Lock / Unlock window reusing the EXACT AppLockScreenContent window
+ * (identical Apple Face ID capsule, live Face Unlock with Fill-Light, hardware Fingerprint,
+ * wallpaper, and PIN/Password pad).
  */
 @Composable
 fun CardUnlockOverlay(
     walletCard: WalletCard,
-    title: String = "Smilesleep Card",
-    subtitle: String = "Verify to access your card & balance",
+    title: String = "Enter Credit Card Dashboard",
+    subtitle: String = "Verify your identity to access your card & Sperx balance",
     onUnlocked: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
-    val isPassword = walletCard.lockType == "password"
-
-    var pinValue by remember { mutableStateOf("") }
-    var passwordValue by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val deviceBioReady = remember(context, walletCard.fingerprintEnabled) {
-        walletCard.fingerprintEnabled && DeviceBiometricHelper.getStatus(context) == DeviceBiometricStatus.READY
+    val baseConfig = remember { AppLockPrefs.load(context) }
+    val effectiveLockType = if (walletCard.lockType.equals("password", ignoreCase = true)) {
+        AppLockType.PASSWORD
+    } else {
+        AppLockType.PIN
     }
-
-    fun triggerFingerprint() {
-        val act = context as? FragmentActivity ?: return
-        DeviceBiometricHelper.showDeviceBiometricPrompt(
-            activity = act,
-            title = "Unlock $title",
-            subtitle = "Use your phone fingerprint to unlock",
-            onSuccess = {
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                onUnlocked()
-            },
-            onError = { msg -> errorMessage = msg },
+    val hasFaceEnrolled = remember(context) {
+        AppLockPrefs.loadFaceTemplates(context).isNotEmpty()
+    }
+    val effectiveConfig = remember(baseConfig, walletCard, effectiveLockType, hasFaceEnrolled) {
+        baseConfig.copy(
+            lockType = effectiveLockType,
+            faceUnlockEnabled = (walletCard.faceEnabled || baseConfig.faceUnlockEnabled) && hasFaceEnrolled,
+            fingerprintUnlockEnabled = walletCard.fingerprintEnabled || baseConfig.fingerprintUnlockEnabled,
         )
-    }
-
-    LaunchedEffect(deviceBioReady) {
-        if (deviceBioReady) {
-            delay(200L)
-            triggerFingerprint()
-        }
-    }
-
-    fun verify(candidate: String) {
-        if (FirestoreWalletRepository.verifySecret(walletCard, candidate)) {
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onUnlocked()
-        } else {
-            errorMessage = "Incorrect ${if (isPassword) "password" else "PIN"}. Please try again."
-            pinValue = ""
-            passwordValue = ""
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-        }
     }
 
     BackHandler { onCancel() }
@@ -500,185 +475,23 @@ fun CardUnlockOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A0F1E), Color(0xFF030712)),
-                ),
-            )
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 18.dp)
             .testTag("card_unlock_overlay"),
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                    modifier = Modifier.size(62.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                )
-                if (!errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFEF4444),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-
-            if (isPassword) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedTextField(
-                        value = passwordValue,
-                        onValueChange = { passwordValue = it; errorMessage = null },
-                        label = { Text("Card password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (passwordValue.isNotBlank()) verify(passwordValue) }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        onClick = { verify(passwordValue) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0F0F0F)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp),
-                    ) {
-                        Text("Unlock", fontWeight = FontWeight.Bold)
-                    }
-                }
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.widthIn(max = 340.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.height(28.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(pinValue.length.coerceAtLeast(4).coerceAtMost(6)) { idx ->
-                            val filled = idx < pinValue.length
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(if (filled) Color.White else Color.White.copy(alpha = 0.28f)),
-                            )
-                        }
-                    }
-
-                    val rows = listOf(
-                        listOf("1", "2", "3"),
-                        listOf("4", "5", "6"),
-                        listOf("7", "8", "9"),
-                        listOf("BACK", "0", "OK"),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        rows.forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                row.forEach { key ->
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (key == "OK") Color.White else Color.White.copy(alpha = 0.14f),
-                                        modifier = Modifier
-                                            .size(66.dp)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                when (key) {
-                                                    "BACK" -> if (pinValue.isNotEmpty()) pinValue = pinValue.dropLast(1)
-                                                    "OK" -> if (pinValue.length >= 4) verify(pinValue) else errorMessage = "Enter at least 4 digits."
-                                                    else -> if (pinValue.length < 6) {
-                                                        pinValue += key
-                                                        errorMessage = null
-                                                    }
-                                                }
-                                            }
-                                            .testTag("card_pin_key_$key"),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            when (key) {
-                                                "BACK" -> Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace", tint = Color.White, modifier = Modifier.size(22.dp))
-                                                "OK" -> Text("OK", fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F0F0F))
-                                                else -> Text(key, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = onCancel,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Close", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.SemiBold)
-                }
-                if (deviceBioReady) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { triggerFingerprint() }
-                            .testTag("card_unlock_fingerprint_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Fingerprint, contentDescription = "Fingerprint", tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text("Fingerprint", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-        }
+        AppLockScreenContent(
+            config = effectiveConfig,
+            appLabel = title,
+            appIconBitmap = null,
+            isTestMode = true,
+            isVaultMode = false,
+            subtitleOverride = subtitle,
+            onVerifySecret = { entered ->
+                FirestoreWalletRepository.verifySecret(walletCard, entered)
+            },
+            onWrongAttempt = { /* no intruder capture for wallet card */ },
+            onVerifySecurityAnswer = { false },
+            onUnlocked = onUnlocked,
+            onCancel = onCancel,
+        )
     }
 }
+

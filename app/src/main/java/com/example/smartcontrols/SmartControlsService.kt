@@ -193,7 +193,8 @@ class SmartControlsService : Service(), SensorEventListener {
             (vaultCfg.stealthGuardEnabled && vaultCfg.hiddenAppPackages.isNotEmpty()) ||
             (focusCfg.isEffectivelyActive() && focusCfg.showWarningOverlay) ||
             (tapCfg.enabled && tapCfg.smartVideoProtection) ||
-            PhoneRestrictionPrefs.hasAnyTriggerConfigured(this)
+            PhoneRestrictionPrefs.hasAnyTriggerConfigured(this) ||
+            com.example.screentime.ScreenTimeRepository.hasAnyLimitConfigured(this)
     }
 
     private fun startMonitorLoopIfNeeded() {
@@ -336,6 +337,27 @@ class SmartControlsService : Service(), SensorEventListener {
                     putExtra(FocusBlockActivity.EXTRA_BLOCKED_APP_NAME, appLabel)
                 }
                 runCatching { startActivity(blockIntent) }
+                return
+            }
+        }
+
+        // 3) Per-app Screen Time Limit enforcement
+        val exceeded = com.example.screentime.ScreenTimeRepository.checkIfPackageExceededLimit(this, rawPkg)
+        if (exceeded != null) {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val isSameRecent = rawPkg == lastBlockedPackage &&
+                (nowElapsed - lastBlockLaunchElapsedMs) < 1_500L
+            if (!isSameRecent) {
+                lastBlockedPackage = rawPkg
+                lastBlockLaunchElapsedMs = nowElapsed
+                val appLabel = com.example.screentime.ScreenTimeRepository.resolveAppName(this, rawPkg)
+                com.example.screentime.ScreenTimeLimitActivity.launch(
+                    context = this,
+                    packageName = rawPkg,
+                    appName = appLabel,
+                    limitMinutes = exceeded.first,
+                    usedMillis = exceeded.second,
+                )
             }
         }
     }
@@ -801,7 +823,8 @@ class SmartControlsService : Service(), SensorEventListener {
             val focus = FocusModePrefs.get(context).isEffectivelyActive()
             val tap = SmartScreenOffPrefs.get(context)
             val restrict = PhoneRestrictionPrefs.hasAnyTriggerConfigured(context)
-            return appLock || vault || focus || tap.enabled || tap.doubleTapTurnOnEnabled || restrict
+            val screenTimeLimits = com.example.screentime.ScreenTimeRepository.hasAnyLimitConfigured(context)
+            return appLock || vault || focus || tap.enabled || tap.doubleTapTurnOnEnabled || restrict || screenTimeLimits
         }
 
         fun syncFromPrefs(context: Context) {

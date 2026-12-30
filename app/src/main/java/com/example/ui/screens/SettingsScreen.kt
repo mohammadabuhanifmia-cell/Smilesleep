@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.UserPreferences
+import com.example.ui.components.SmilesleepCardSvgIcon
 import com.example.ui.components.rememberMonoPalette
 import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
@@ -602,15 +603,10 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (smile.isNight) Color.White else Color(0xFF111111)),
+                                    .background(smile.mutedPill),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CreditCard,
-                                    contentDescription = "Payment Methods",
-                                    tint = if (smile.isNight) Color(0xFF111111) else Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                SmilesleepCardSvgIcon(size = 24.dp)
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

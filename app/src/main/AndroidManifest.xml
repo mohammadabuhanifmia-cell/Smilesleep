@@ -306,6 +306,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.MyApplication" />
 
+        <activity
+            android:name=".screentime.ScreenTimeLimitActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MyApplication" />
+
         <service
             android:name=".smartcontrols.SmartControlsService"
             android:exported="false" />

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,26 +23,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.HourglassBottom
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,9 +73,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -91,6 +96,9 @@ import com.example.ui.components.ShimmerSkeletonBox
 import com.example.ui.components.rememberMonoPalette
 import com.example.util.SubscriptionPricingHelper
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun ScreenTimeTrackerScreen(
@@ -109,19 +117,19 @@ fun ScreenTimeTrackerScreen(
 
     var hasAccess by remember { mutableStateOf(ScreenTimeRepository.hasUsageStatsAccess(context)) }
     val todayKey = remember { ScreenTimeRepository.todayKey() }
-    val calendarKeys = remember { (0..13).map { ScreenTimeRepository.dayKeyForOffset(it) } }
     var selectedDayKey by remember { mutableStateOf(todayKey) }
 
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoadingApps by remember { mutableStateOf(hasAccess) }
     var todayRecord by remember { mutableStateOf(ScreenTimeDayRecord(todayKey, 0L)) }
     var selectedRecord by remember { mutableStateOf(ScreenTimeDayRecord(todayKey, 0L)) }
-    var cloudSummaries by remember { mutableStateOf<List<ScreenTimeCloudDaySummary>>(emptyList()) }
+    var cloudSummaries by remember { mutableStateOf(ScreenTimeRepository.loadLocalHistorySummaries(context)) }
     var cloudSynced by remember { mutableStateOf(false) }
 
+    var showCalendarDialog by remember { mutableStateOf(false) }
     var limitTargetApp by remember { mutableStateOf<AppUsageEntry?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // Re-check usage access when returning from Android Settings
+    // Re-check permission immediately when returning from Android Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -136,48 +144,54 @@ fun ScreenTimeTrackerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(hasAccess, refreshTick) {
-        isLoading = true
-        if (hasAccess) {
-            val today = ScreenTimeRepository.loadDayUsage(context, todayKey)
-            todayRecord = today
-            if (selectedDayKey == todayKey) {
-                selectedRecord = today
-            }
-            if (isSignedIn && today.totalMillis > 0L) {
-                ScreenTimeRepository.syncDayToFirestore(today)
+    // 1) Load local UsageStats IMMEDIATELY so apps appear right away — never wait on Firestore!
+    LaunchedEffect(hasAccess, selectedDayKey, refreshTick) {
+        if (!hasAccess) {
+            isLoadingApps = false
+            return@LaunchedEffect
+        }
+        isLoadingApps = selectedRecord.dayKey != selectedDayKey || selectedRecord.topApps.isEmpty()
+        val localRecord = ScreenTimeRepository.loadDayUsage(context, selectedDayKey)
+        if (selectedDayKey == todayKey) {
+            todayRecord = localRecord
+        }
+        selectedRecord = localRecord
+        isLoadingApps = false
+
+        // 2) Sync to Firestore & refresh history silently in the background
+        if (isSignedIn && localRecord.totalMillis > 0L) {
+            launch {
+                ScreenTimeRepository.syncDayToFirestore(localRecord)
                 cloudSynced = true
             }
         }
-        cloudSummaries = ScreenTimeRepository.fetchCloudDayHistory(context)
-        isLoading = false
+        if (selectedDayKey != todayKey && localRecord.topApps.isEmpty()) {
+            launch {
+                val cloudDetail = ScreenTimeRepository.fetchCloudDayDetail(context, selectedDayKey)
+                if (cloudDetail != null && cloudDetail.topApps.isNotEmpty() && selectedDayKey == cloudDetail.dayKey) {
+                    selectedRecord = cloudDetail
+                }
+            }
+        }
     }
 
-    LaunchedEffect(selectedDayKey, hasAccess, refreshTick) {
-        if (selectedDayKey == todayKey) {
-            if (hasAccess) {
-                selectedRecord = todayRecord
-            }
-            return@LaunchedEffect
+    // Ensure todayRecord is also populated if user switched days
+    LaunchedEffect(hasAccess, refreshTick) {
+        if (hasAccess && selectedDayKey != todayKey) {
+            todayRecord = ScreenTimeRepository.loadDayUsage(context, todayKey)
         }
-        isLoading = true
-        val local = if (hasAccess) ScreenTimeRepository.loadDayUsage(context, selectedDayKey) else null
-        if (local != null && local.totalMillis > 0L) {
-            selectedRecord = local
-            if (isSignedIn) {
-                ScreenTimeRepository.syncDayToFirestore(local)
-            }
+        if (isSignedIn) {
+            cloudSummaries = ScreenTimeRepository.fetchCloudDayHistory(context)
         } else {
-            val cloud = ScreenTimeRepository.fetchCloudDayDetail(context, selectedDayKey)
-            selectedRecord = cloud ?: local ?: ScreenTimeDayRecord(selectedDayKey, 0L)
+            cloudSummaries = ScreenTimeRepository.loadLocalHistorySummaries(context)
         }
-        isLoading = false
     }
 
-    val summaryByDay = remember(cloudSummaries, todayRecord) {
+    val summaryByDay = remember(cloudSummaries, todayRecord, selectedRecord) {
         buildMap {
             cloudSummaries.forEach { put(it.dayKey, it.totalMillis) }
             if (todayRecord.totalMillis > 0L) put(todayKey, todayRecord.totalMillis)
+            if (selectedRecord.totalMillis > 0L) put(selectedRecord.dayKey, selectedRecord.totalMillis)
         }
     }
     val allTimeAvgMs = remember(summaryByDay) {
@@ -186,79 +200,51 @@ fun ScreenTimeTrackerScreen(
     }
 
     val resolvedName = displayName.ifBlank { myProfile?.displayName?.ifBlank { "Friend" } ?: "Friend" }
-    val cardSurface = if (mono.isNight) Color(0xFF101319).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.90f)
-    val cardBorder = if (mono.isNight) Color.White.copy(alpha = 0.14f) else Color(0xFF111827).copy(alpha = 0.08f)
+
+    val pageBg = if (mono.isNight) Color(0xFF0B0D11) else Color(0xFFF6F7F9)
+    val cardBg = if (mono.isNight) Color(0xFF141820) else Color.White
+    val cardBorder = if (mono.isNight) Color.White.copy(alpha = 0.08f) else Color(0xFFE7EAF0)
+    val ink = if (mono.isNight) Color.White else Color(0xFF111318)
+    val muted = if (mono.isNight) Color.White.copy(alpha = 0.58f) else Color(0xFF6B7280)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(pageBg)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("screen_time_tracker_screen"),
     ) {
-        // Cloud-sky wallpaper with clean full-bleed framing + soft scrim for legibility
-        Image(
-            painter = painterResource(id = R.drawable.bg_screen_time_clouds),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = if (mono.isNight) {
-                            listOf(
-                                Color(0xFF0A1220).copy(alpha = 0.62f),
-                                Color(0xFF090D16).copy(alpha = 0.82f),
-                                Color(0xFF090B10).copy(alpha = 0.92f),
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFEFF8FF).copy(alpha = 0.25f),
-                                Color(0xFFF6FAFF).copy(alpha = 0.55f),
-                                Color(0xFFF8FAFC).copy(alpha = 0.82f),
-                            )
-                        },
-                    ),
-                ),
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
-            // Top bar
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Clean solid top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .background(cardBg)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
-                            .background(cardSurface)
                             .testTag("screen_time_back_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = mono.ink,
+                            tint = ink,
                         )
                     }
                     Column {
                         Text(
                             text = "Screen Time",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = mono.ink,
+                            color = ink,
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -267,15 +253,15 @@ fun ScreenTimeTrackerScreen(
                             if (cloudSynced && isSignedIn) {
                                 Icon(
                                     imageVector = Icons.Rounded.CloudDone,
-                                    contentDescription = "Synced to cloud",
-                                    tint = mono.ink.copy(alpha = 0.7f),
+                                    contentDescription = "Synced",
+                                    tint = Color(0xFF16A34A),
                                     modifier = Modifier.size(13.dp),
                                 )
                             }
                             Text(
-                                text = if (isSignedIn) "Cloud synced daily tracker" else "Device usage tracker",
+                                text = if (isSignedIn) "Synced with your account" else "Local device usage",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = mono.ink.copy(alpha = 0.72f),
+                                color = muted,
                             )
                         }
                     }
@@ -284,123 +270,197 @@ fun ScreenTimeTrackerScreen(
                     onClick = { refreshTick++ },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .background(cardSurface)
                         .testTag("screen_time_refresh_btn"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh screen time",
-                        tint = mono.ink,
+                        tint = ink,
                     )
                 }
             }
+            HorizontalDivider(color = cardBorder)
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Hero card: Profile + Today's screen time + All-time average + Boy-looking-at-phone illustration
+                // Framed sky hero card (crisp, natural, zero text clashing with clouds)
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = cardSurface,
+                        color = cardBg,
                         border = BorderStroke(1.dp, cardBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Top scenic header band with clean clouds wallpaper + avatar + boy illustration
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(148.dp),
                             ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.bg_screen_time_clouds),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color(0xFF0B1F3A).copy(alpha = 0.08f),
+                                                    Color(0xFF0B1F3A).copy(alpha = 0.36f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    ArenaAvatar(
-                                        displayName = resolvedName,
-                                        avatarBase64 = myProfile?.avatarBase64,
-                                        isPro = isProActive,
-                                        size = 44.dp,
-                                    )
-                                    Column {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            Text(
-                                                text = resolvedName,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = mono.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                            ArenaAvatar(
+                                                displayName = resolvedName,
+                                                avatarBase64 = myProfile?.avatarBase64,
+                                                isPro = isProActive,
+                                                size = 42.dp,
                                             )
-                                            if (isProActive) {
-                                                ProSvgBadge(height = 16.dp)
+                                            Column {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = resolvedName,
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (isProActive) {
+                                                        ProSvgBadge(height = 15.dp)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = ScreenTimeRepository.formatDayLabelLong(selectedDayKey),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.9f),
+                                                )
                                             }
                                         }
                                         Text(
-                                            text = ScreenTimeRepository.formatDayLabelLong(selectedDayKey),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = mono.muted,
+                                            text = ScreenTimeRepository.formatDurationCompact(todayRecord.totalMillis),
+                                            style = MaterialTheme.typography.displaySmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = Color.White,
                                         )
                                     }
-                                }
 
-                                // User-requested illustration: boy looking at phone
-                                SubcomposeAsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(SubscriptionPricingHelper.SCREEN_TIME_ILLUSTRATION_URL)
-                                        .decoderFactory(SvgDecoder.Factory())
-                                        .crossfade(true)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .build(),
-                                    contentDescription = "Screen time illustration",
-                                    contentScale = ContentScale.Fit,
-                                    loading = {
-                                        ShimmerSkeletonBox(
-                                            modifier = Modifier
-                                                .size(72.dp)
-                                                .clip(RoundedCornerShape(16.dp)),
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .size(78.dp)
-                                        .clip(RoundedCornerShape(16.dp)),
-                                )
+                                    SubcomposeAsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(SubscriptionPricingHelper.SCREEN_TIME_ILLUSTRATION_URL)
+                                            .decoderFactory(SvgDecoder.Factory())
+                                            .crossfade(true)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .build(),
+                                        contentDescription = "Boy checking phone screen time",
+                                        contentScale = ContentScale.Fit,
+                                        loading = {
+                                            ShimmerSkeletonBox(
+                                                modifier = Modifier
+                                                    .size(92.dp)
+                                                    .clip(RoundedCornerShape(16.dp)),
+                                            )
+                                        },
+                                        modifier = Modifier.size(102.dp),
+                                    )
+                                }
                             }
 
+                            // Clean white/dark metric footer bar
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                ScreenTimeStatTile(
-                                    label = "Today",
-                                    value = ScreenTimeRepository.formatDurationCompact(todayRecord.totalMillis),
-                                    sub = if (todayRecord.topApps.isNotEmpty()) "${todayRecord.topApps.size} apps used" else "No data yet",
-                                    highlighted = true,
-                                    modifier = Modifier.weight(1f),
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "TODAY",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                        ),
+                                        color = muted,
+                                    )
+                                    Text(
+                                        text = ScreenTimeRepository.formatDurationCompact(todayRecord.totalMillis),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = ink,
+                                    )
+                                    Text(
+                                        text = "${todayRecord.topApps.size} apps used",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = muted,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(48.dp)
+                                        .background(cardBorder),
                                 )
-                                ScreenTimeStatTile(
-                                    label = "All-Time Avg",
-                                    value = ScreenTimeRepository.formatDurationCompact(allTimeAvgMs),
-                                    sub = "${summaryByDay.count { it.value > 0L }} tracked days",
-                                    highlighted = false,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "ALL-TIME AVG",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                        ),
+                                        color = muted,
+                                    )
+                                    Text(
+                                        text = ScreenTimeRepository.formatDurationCompact(allTimeAvgMs),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = ink,
+                                    )
+                                    Text(
+                                        text = "${summaryByDay.count { it.value > 0L }} tracked days",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = muted,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Permission prompt if Usage Stats Access not granted
+                // Usage Access permission card (when not yet granted)
                 if (!hasAccess) {
                     item {
                         Surface(
@@ -423,13 +483,13 @@ fun ScreenTimeTrackerScreen(
                                         modifier = Modifier.size(22.dp),
                                     )
                                     Text(
-                                        text = "Enable Usage Access",
+                                        text = "Allow Usage Access",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = if (mono.isNight) Color(0xFF111318) else Color.White,
                                     )
                                 }
                                 Text(
-                                    text = "Grant Usage Access so Smilesleep can read your real screen time, show app icons, sync daily history, and enforce your app limits.",
+                                    text = "Smilesleep needs Usage Access to read accurate daily app times, save your history, and enforce your app limits.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = (if (mono.isNight) Color(0xFF111318) else Color.White).copy(alpha = 0.78f),
                                 )
@@ -452,103 +512,99 @@ fun ScreenTimeTrackerScreen(
                     }
                 }
 
-                // Calendar strip: Today & previous 13 days
+                // Full Calendar Picker Button Row
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Daily Calendar",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = mono.ink,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cardBg,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { showCalendarDialog = true }
+                            .testTag("screen_time_open_calendar_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            items(calendarKeys, key = { it }) { key ->
-                                val (dow, dayNum) = remember(key) { ScreenTimeRepository.formatDayLabelShort(key) }
-                                val isSelected = key == selectedDayKey
-                                val dayMs = summaryByDay[key] ?: 0L
-                                val hasData = dayMs > 0L
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = when {
-                                        isSelected -> mono.accentBg
-                                        else -> cardSurface
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) mono.accentBg else cardBorder,
-                                    ),
-                                    modifier = Modifier
-                                        .width(62.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable { selectedDayKey = key }
-                                        .testTag("screen_time_day_$key"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (mono.isNight) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6),
+                                    modifier = Modifier.size(40.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = if (key == todayKey) "NOW" else dow.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.sp,
-                                            ),
-                                            color = if (isSelected) mono.accentFg.copy(alpha = 0.8f) else mono.muted,
-                                            maxLines = 1,
-                                        )
-                                        Text(
-                                            text = dayNum,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = if (isSelected) mono.accentFg else mono.ink,
-                                        )
-                                        Text(
-                                            text = if (hasData) ScreenTimeRepository.formatDurationCompact(dayMs) else "—",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = if (isSelected) mono.accentFg.copy(alpha = 0.85f) else mono.muted,
-                                            maxLines = 1,
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CalendarMonth,
+                                            contentDescription = "Open full calendar",
+                                            tint = ink,
+                                            modifier = Modifier.size(22.dp),
                                         )
                                     }
                                 }
+                                Column {
+                                    Text(
+                                        text = "Daily Calendar",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = ink,
+                                    )
+                                    Text(
+                                        text = ScreenTimeRepository.formatDayLabelLong(selectedDayKey),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = muted,
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Browse",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = ink,
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = ink,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }
                 }
 
-                // Selected Day App Usage Header
+                // Selected Day Header
                 item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
                             Text(
-                                text = "${ScreenTimeRepository.formatDayLabelLong(selectedDayKey)} Breakdown",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = mono.ink,
+                                text = "Most Used Apps",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ink,
                             )
                             Text(
-                                text = "Most used apps first • Tap Limit to restrict",
+                                text = "${ScreenTimeRepository.formatDayLabelLong(selectedDayKey)} • Tap Limit to set daily cap",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = mono.muted,
+                                color = muted,
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = cardSurface,
-                            border = BorderStroke(1.dp, cardBorder),
+                            color = if (mono.isNight) Color.White else Color(0xFF111318),
                         ) {
                             Text(
                                 text = ScreenTimeRepository.formatDurationCompact(selectedRecord.totalMillis),
@@ -556,55 +612,60 @@ fun ScreenTimeTrackerScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = mono.ink,
+                                color = if (mono.isNight) Color(0xFF111318) else Color.White,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
                     }
                 }
 
-                // Loading / Empty / Sorted App List
-                if (isLoading) {
+                // Sorted App List (instant — never blocked by cloud sync!)
+                if (isLoadingApps) {
                     item {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 28.dp),
+                                .padding(vertical = 32.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(color = mono.ink, strokeWidth = 2.5.dp)
+                            CircularProgressIndicator(color = ink, strokeWidth = 2.5.dp)
                         }
                     }
                 } else if (selectedRecord.topApps.isEmpty()) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = cardSurface,
+                            color = cardBg,
                             border = BorderStroke(1.dp, cardBorder),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(24.dp),
+                                    .padding(28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.HourglassBottom,
                                     contentDescription = null,
-                                    tint = mono.muted,
+                                    tint = muted,
                                     modifier = Modifier.size(32.dp),
                                 )
                                 Text(
-                                    text = if (hasAccess) "No app usage recorded for this day" else "Waiting for usage access",
+                                    text = if (hasAccess) "No app usage for this day" else "Waiting for Usage Access",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = mono.ink,
+                                    color = ink,
                                 )
                                 Text(
-                                    text = if (hasAccess) "As you use apps, they'll appear here sorted by duration." else "Enable Usage Access above to load real app statistics.",
+                                    text = if (hasAccess) {
+                                        "Pick another day from the calendar or refresh after using apps."
+                                    } else {
+                                        "Grant Usage Access above to load real screen time."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = mono.muted,
+                                    color = muted,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -615,20 +676,14 @@ fun ScreenTimeTrackerScreen(
                         AppUsageRowCard(
                             entry = entry,
                             maxUsageMs = maxUsage,
-                            cardSurface = cardSurface,
+                            cardBg = cardBg,
                             cardBorder = cardBorder,
+                            ink = ink,
+                            muted = muted,
+                            isNight = mono.isNight,
                             onClickLimit = { limitTargetApp = entry },
                         )
                     }
-                }
-
-                // Digital Wellbeing Advice Section
-                item {
-                    DigitalWellbeingAdviceSection(
-                        todayTotalMs = todayRecord.totalMillis,
-                        cardSurface = cardSurface,
-                        cardBorder = cardBorder,
-                    )
                 }
 
                 item { Spacer(Modifier.height(24.dp)) }
@@ -636,7 +691,21 @@ fun ScreenTimeTrackerScreen(
         }
     }
 
-    // Per-App Screen Time Limit Dialog
+    // Full Interactive Monthly Calendar Dialog
+    if (showCalendarDialog) {
+        FullScreenTimeCalendarDialog(
+            selectedDayKey = selectedDayKey,
+            todayKey = todayKey,
+            summaryByDay = summaryByDay,
+            onSelectDay = { key ->
+                selectedDayKey = key
+                showCalendarDialog = false
+            },
+            onDismiss = { showCalendarDialog = false },
+        )
+    }
+
+    // Per-App Daily Screen Time Limit Dialog
     limitTargetApp?.let { target ->
         AppLimitDialog(
             entry = target,
@@ -663,47 +732,218 @@ fun ScreenTimeTrackerScreen(
 }
 
 @Composable
-private fun ScreenTimeStatTile(
-    label: String,
-    value: String,
-    sub: String,
-    highlighted: Boolean,
-    modifier: Modifier = Modifier,
+private fun FullScreenTimeCalendarDialog(
+    selectedDayKey: String,
+    todayKey: String,
+    summaryByDay: Map<String, Long>,
+    onSelectDay: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val mono = rememberMonoPalette()
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (highlighted) mono.accentBg else mono.pill,
-        modifier = modifier,
+    val initCal = remember(selectedDayKey) { ScreenTimeRepository.parseDayKeyToCal(selectedDayKey) }
+    var displayYear by remember { mutableIntStateOf(initCal.get(Calendar.YEAR)) }
+    var displayMonth by remember { mutableIntStateOf(initCal.get(Calendar.MONTH)) }
+
+    val monthTitle = remember(displayYear, displayMonth) {
+        val c = Calendar.getInstance().apply {
+            set(Calendar.YEAR, displayYear)
+            set(Calendar.MONTH, displayMonth)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        SimpleDateFormat("MMMM yyyy", Locale.US).format(c.time)
+    }
+    val firstDayOffset = remember(displayYear, displayMonth) {
+        val c = Calendar.getInstance().apply {
+            set(Calendar.YEAR, displayYear)
+            set(Calendar.MONTH, displayMonth)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        (c.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
+    }
+    val daysInMonth = remember(displayYear, displayMonth) {
+        val c = Calendar.getInstance().apply {
+            set(Calendar.YEAR, displayYear)
+            set(Calendar.MONTH, displayMonth)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        c.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+    val totalCells = ((firstDayOffset + daysInMonth + 6) / 7) * 7
+    val weeks = totalCells / 7
+    val dowLabels = remember { listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = mono.card,
+            border = BorderStroke(1.dp, mono.divider),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .testTag("screen_time_full_calendar_dialog"),
         ) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                ),
-                color = if (highlighted) mono.accentFg.copy(alpha = 0.78f) else mono.muted,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (highlighted) mono.accentFg else mono.ink,
-                maxLines = 1,
-            )
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlighted) mono.accentFg.copy(alpha = 0.72f) else mono.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Select Date",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = mono.ink,
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close calendar", tint = mono.ink)
+                    }
+                }
+
+                // Month switcher
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (displayMonth == 0) {
+                                displayMonth = 11
+                                displayYear--
+                            } else {
+                                displayMonth--
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous month", tint = mono.ink)
+                    }
+                    Text(
+                        text = monthTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = mono.ink,
+                    )
+                    IconButton(
+                        onClick = {
+                            val nowCal = Calendar.getInstance()
+                            val isCurrentOrFuture = displayYear > nowCal.get(Calendar.YEAR) ||
+                                (displayYear == nowCal.get(Calendar.YEAR) && displayMonth >= nowCal.get(Calendar.MONTH))
+                            if (!isCurrentOrFuture) {
+                                if (displayMonth == 11) {
+                                    displayMonth = 0
+                                    displayYear++
+                                } else {
+                                    displayMonth++
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month", tint = mono.ink)
+                    }
+                }
+
+                // Day of week header
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    dowLabels.forEach { d ->
+                        Text(
+                            text = d,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = mono.muted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // Full month grid
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (week in 0 until weeks) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (dow in 0 until 7) {
+                                val cellIndex = week * 7 + dow
+                                val dayNum = cellIndex - firstDayOffset + 1
+                                if (dayNum !in 1..daysInMonth) {
+                                    Spacer(modifier = Modifier.weight(1f).aspectRatio(0.92f))
+                                } else {
+                                    val key = ScreenTimeRepository.dayKeyForDate(displayYear, displayMonth, dayNum)
+                                    val isFuture = key > todayKey
+                                    val isSelected = key == selectedDayKey
+                                    val isToday = key == todayKey
+                                    val usageMs = summaryByDay[key] ?: 0L
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = when {
+                                            isSelected -> mono.accentBg
+                                            usageMs > 0L -> mono.pill
+                                            else -> Color.Transparent
+                                        },
+                                        border = if (isToday && !isSelected) BorderStroke(1.5.dp, mono.ink) else null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(0.92f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(enabled = !isFuture) { onSelectDay(key) },
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            Text(
+                                                text = dayNum.toString(),
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontWeight = if (isSelected || isToday) FontWeight.ExtraBold else FontWeight.Medium,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = when {
+                                                    isSelected -> mono.accentFg
+                                                    isFuture -> mono.muted.copy(alpha = 0.35f)
+                                                    else -> mono.ink
+                                                },
+                                            )
+                                            if (usageMs > 0L) {
+                                                Text(
+                                                    text = ScreenTimeRepository.formatDurationCompact(usageMs)
+                                                        .replace(" ", ""),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFeatureSettings = "tnum",
+                                                    ),
+                                                    color = if (isSelected) mono.accentFg.copy(alpha = 0.85f) else mono.muted,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick Jump to Today
+                Button(
+                    onClick = { onSelectDay(todayKey) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = mono.pill,
+                        contentColor = mono.ink,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Text("Jump to Today", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -712,12 +952,14 @@ private fun ScreenTimeStatTile(
 private fun AppUsageRowCard(
     entry: AppUsageEntry,
     maxUsageMs: Long,
-    cardSurface: Color,
+    cardBg: Color,
     cardBorder: Color,
+    ink: Color,
+    muted: Color,
+    isNight: Boolean,
     onClickLimit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val mono = rememberMonoPalette()
     val iconBitmap = remember(entry.packageName) {
         runCatching {
             ScreenTimeRepository.resolveAppIcon(context, entry.packageName)?.toBitmap(96, 96)?.asImageBitmap()
@@ -725,10 +967,15 @@ private fun AppUsageRowCard(
     }
     val fraction = (entry.usageMillis.toFloat() / maxUsageMs.toFloat()).coerceIn(0.03f, 1f)
     val overLimit = entry.isOverLimit
+    val barColor = when {
+        overLimit -> Color(0xFFDC2626)
+        isNight -> Color.White
+        else -> Color(0xFF111318)
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = cardSurface,
+        color = cardBg,
         border = BorderStroke(1.dp, if (overLimit) Color(0xFFDC2626).copy(alpha = 0.55f) else cardBorder),
         modifier = Modifier
             .fillMaxWidth()
@@ -745,7 +992,7 @@ private fun AppUsageRowCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = mono.pill,
+                    color = if (isNight) Color.White.copy(alpha = 0.08f) else Color(0xFFF3F4F6),
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -754,15 +1001,15 @@ private fun AppUsageRowCard(
                                 bitmap = iconBitmap,
                                 contentDescription = entry.appName,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(RoundedCornerShape(8.dp)),
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Android,
                                 contentDescription = null,
-                                tint = mono.ink,
-                                modifier = Modifier.size(24.dp),
+                                tint = ink,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -772,7 +1019,7 @@ private fun AppUsageRowCard(
                     Text(
                         text = entry.appName,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = mono.ink,
+                        color = ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -786,13 +1033,13 @@ private fun AppUsageRowCard(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFeatureSettings = "tnum",
                             ),
-                            color = if (overLimit) Color(0xFFDC2626) else mono.ink,
+                            color = if (overLimit) Color(0xFFDC2626) else ink,
                         )
                         if (entry.limitMinutes > 0) {
                             Text(
-                                text = "• Limit ${ScreenTimeRepository.formatDurationCompact(entry.limitMinutes * 60_000L)}",
+                                text = "• Cap ${ScreenTimeRepository.formatDurationCompact(entry.limitMinutes * 60_000L)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (overLimit) Color(0xFFDC2626) else mono.muted,
+                                color = if (overLimit) Color(0xFFDC2626) else muted,
                                 maxLines = 1,
                             )
                         }
@@ -801,7 +1048,7 @@ private fun AppUsageRowCard(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (entry.limitMinutes > 0) mono.accentBg else mono.pill,
+                    color = if (entry.limitMinutes > 0) barColor else (if (isNight) Color.White.copy(alpha = 0.08f) else Color(0xFFF3F4F6)),
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -813,16 +1060,19 @@ private fun AppUsageRowCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        val fg = if (entry.limitMinutes > 0) {
+                            if (overLimit || !isNight) Color.White else Color(0xFF111318)
+                        } else ink
                         Icon(
                             imageVector = if (entry.limitMinutes > 0) Icons.Rounded.Block else Icons.Rounded.AccessTime,
                             contentDescription = "Set limit for ${entry.appName}",
-                            tint = if (entry.limitMinutes > 0) mono.accentFg else mono.ink,
+                            tint = fg,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = if (entry.limitMinutes > 0) "${entry.limitMinutes}m" else "Limit",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (entry.limitMinutes > 0) mono.accentFg else mono.ink,
+                            color = fg,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -830,86 +1080,20 @@ private fun AppUsageRowCard(
                 }
             }
 
-            // Proportional usage bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(mono.divider),
+                    .background(cardBorder),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(fraction)
                         .height(6.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (overLimit) Color(0xFFDC2626) else mono.accentBg),
+                        .background(barColor),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DigitalWellbeingAdviceSection(
-    todayTotalMs: Long,
-    cardSurface: Color,
-    cardBorder: Color,
-) {
-    val mono = rememberMonoPalette()
-    val hoursToday = todayTotalMs / 3_600_000.0
-    val tips = remember(hoursToday > 3.5) {
-        buildList {
-            if (hoursToday > 4.0) {
-                add(Triple(Icons.Rounded.HourglassBottom, "High usage today", "You've passed 4 hours on screen today. Try setting a 30–45 minute limit on your top social app."))
-            }
-            add(Triple(Icons.Rounded.Bedtime, "Wind down before sleep", "Put the phone away 45 minutes before bed so melatonin rises naturally for deeper sleep."))
-            add(Triple(Icons.Rounded.Visibility, "Follow the 20-20-20 rule", "Every 20 minutes, look at something 20 feet away for 20 seconds to relax your eyes."))
-            add(Triple(Icons.Rounded.Lightbulb, "Keep mornings screen-free", "Wait at least 15 minutes after waking before checking notifications to protect your focus."))
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Digital Wellbeing Advice",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-            color = mono.ink,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        tips.forEach { (icon, title, desc) ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cardSurface,
-                border = BorderStroke(1.dp, cardBorder),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = mono.pill,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(icon, contentDescription = null, tint = mono.ink, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = mono.ink,
-                        )
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mono.muted,
-                        )
-                    }
-                }
             }
         }
     }
@@ -928,7 +1112,7 @@ private fun AppLimitDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = mono.bg,
+        containerColor = mono.card,
         title = {
             Text(
                 text = "Daily Limit • ${entry.appName}",
@@ -941,7 +1125,7 @@ private fun AppLimitDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "When you reach this daily limit, Smilesleep blocks ${entry.appName} with a reminder screen.",
+                    text = "When you hit this daily cap, Smilesleep pauses ${entry.appName} with a reminder screen.",
                     style = MaterialTheme.typography.bodySmall,
                     color = mono.muted,
                 )

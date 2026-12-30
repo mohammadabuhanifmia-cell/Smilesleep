@@ -112,6 +112,9 @@ fun ArenaProfileSetupDialog(
     isMandatoryFirstSetup: Boolean,
     cosmetics: List<ArenaCosmeticItem> = emptyList(),
     cosmeticsLoaded: Boolean = true,
+    ownedCosmeticIds: Set<String> = emptySet(),
+    sperxBalance: Long = 0L,
+    onPurchaseCosmetic: (ArenaCosmeticItem, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
     userXp: Long = 0L,
     userLevel: Int = 1,
     userStreakDays: Int = 0,
@@ -968,6 +971,8 @@ fun ArenaProfileSetupDialog(
             isProActive = isProActive,
             cosmetics = cosmetics,
             cosmeticsLoaded = cosmeticsLoaded,
+            ownedCosmeticIds = ownedCosmeticIds,
+            sperxBalance = sperxBalance,
             initialEquipped = ArenaEquippedCosmetics(
                 nameplateId = nameplateId,
                 nameplateUrl = nameplateUrl,
@@ -978,6 +983,7 @@ fun ArenaProfileSetupDialog(
                 profileEffectId = profileEffectId,
                 profileEffectUrl = profileEffectUrl,
             ),
+            onPurchaseCosmetic = onPurchaseCosmetic,
             onOpenSubscription = onOpenSubscription,
             onApply = { eq ->
                 nameplateId = eq.nameplateId

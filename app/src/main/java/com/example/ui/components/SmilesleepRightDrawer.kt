@@ -281,7 +281,8 @@ fun SmilesleepRightDrawer(
 
                                 Surface(
                                     shape = CircleShape,
-                                    color = accentBg,
+                                    color = pill,
+                                    border = BorderStroke(1.dp, divider),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -299,17 +300,17 @@ fun SmilesleepRightDrawer(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.HourglassBottom,
+                                        coil.compose.AsyncImage(
+                                            model = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqXSQr6Q2R3xJz4R7NAQf6wiCevdoKshnaVIFg",
                                             contentDescription = "Open Screen Time Tracker",
-                                            tint = accentFg,
-                                            modifier = Modifier.size(16.dp),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            modifier = Modifier.size(20.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = "Screen Time",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = accentFg,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = ink,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

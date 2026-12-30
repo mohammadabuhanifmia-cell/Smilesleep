@@ -189,6 +189,7 @@ data class ArenaCosmeticDoc(
     val category: String = ArenaCosmeticCategory.AVATAR_DECORATION.id,
     val imageUrl: String = "",
     val isProOnly: Boolean = false,
+    val sperxPrice: Int = 0,
     val createdBy: String = "",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
@@ -199,6 +200,7 @@ data class ArenaCosmeticDoc(
         category = category,
         imageUrl = imageUrl,
         isProOnly = isProOnly,
+        sperxPrice = sperxPrice.coerceAtLeast(0),
         createdBy = createdBy,
         createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
     )
@@ -511,6 +513,7 @@ class FirestoreArenaRepository(context: Context) {
             imageUrl = getString("imageUrl").orEmpty(),
             // Fixes Kotlin JavaBean stripping ("proOnly" vs "isProOnly") permanently!
             isProOnly = boolAny("isProOnly", "proOnly"),
+            sperxPrice = (getLong("sperxPrice") ?: 0L).toInt().coerceIn(0, 100_000),
             createdBy = getString("createdBy").orEmpty(),
             createdAt = tsMillis("createdAt", now),
         )
@@ -1666,11 +1669,13 @@ class FirestoreArenaRepository(context: Context) {
         categoryId: String,
         imageUrl: String,
         isProOnly: Boolean,
+        sperxPrice: Int = 0,
     ): Result<ArenaCosmeticItem> = try {
         val uid = requireUid()
         val cleanTitle = title.trim().take(80)
         val cleanUrl = imageUrl.trim()
         val validCat = ArenaCosmeticCategory.byId(categoryId).id
+        val safePrice = sperxPrice.coerceIn(0, 100_000)
         require(cleanTitle.isNotEmpty()) { "Enter a collectible title." }
         require(com.example.ui.components.CosmeticMediaSupport.isValidCosmeticSource(cleanUrl)) {
             "Enter a valid https:// animation URL or upload an image from your phone."
@@ -1681,6 +1686,7 @@ class FirestoreArenaRepository(context: Context) {
             "category" to validCat,
             "imageUrl" to cleanUrl,
             "isProOnly" to isProOnly,
+            "sperxPrice" to safePrice,
             "createdBy" to uid,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -1693,6 +1699,7 @@ class FirestoreArenaRepository(context: Context) {
                 category = validCat,
                 imageUrl = cleanUrl,
                 isProOnly = isProOnly,
+                sperxPrice = safePrice,
                 createdBy = uid,
                 createdAt = System.currentTimeMillis(),
             ),
@@ -1709,11 +1716,13 @@ class FirestoreArenaRepository(context: Context) {
         categoryId: String,
         imageUrl: String,
         isProOnly: Boolean,
+        sperxPrice: Int = 0,
     ): Result<Unit> = try {
         requireUid()
         val cleanTitle = title.trim().take(80)
         val cleanUrl = imageUrl.trim()
         val validCat = ArenaCosmeticCategory.byId(categoryId).id
+        val safePrice = sperxPrice.coerceIn(0, 100_000)
         require(cleanTitle.isNotEmpty()) { "Enter a collectible title." }
         require(com.example.ui.components.CosmeticMediaSupport.isValidCosmeticSource(cleanUrl)) {
             "Enter a valid https:// animation URL or upload an image from your phone."
@@ -1724,6 +1733,7 @@ class FirestoreArenaRepository(context: Context) {
                 "category" to validCat,
                 "imageUrl" to cleanUrl,
                 "isProOnly" to isProOnly,
+                "sperxPrice" to safePrice,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
@@ -1741,6 +1751,40 @@ class FirestoreArenaRepository(context: Context) {
         throw e
     } catch (e: Exception) {
         Result.failure(mapError(e, "Failed to delete collectible."))
+    }
+
+    fun observeOwnedCosmeticIds(userId: String): Flow<Result<Set<String>>> =
+        db.collection("users").document(userId).collection("owned_cosmetics")
+            .snapshots()
+            .map { snap ->
+                Result.success(snap.documents.map { it.id }.toSet())
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(Result.failure(mapError(err, "Unable to load owned collectibles.")))
+            }
+
+    suspend fun markCosmeticOwned(
+        userId: String,
+        itemId: String,
+        title: String,
+        sperxPrice: Int,
+    ): Result<Unit> = try {
+        val payload = mapOf(
+            "itemId" to itemId,
+            "title" to title.trim().take(100),
+            "sperxPrice" to sperxPrice.coerceIn(0, 100_000),
+            "purchasedAtMs" to System.currentTimeMillis(),
+        )
+        db.collection("users").document(userId).collection("owned_cosmetics")
+            .document(itemId)
+            .set(payload)
+            .await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Failed to record collectible ownership."))
     }
 
     // --- Chat Rooms & Messages ---

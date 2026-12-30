@@ -162,6 +162,8 @@ fun ProGiftFlowOverlay(
     var sentAnimDone by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
     var showWalletUnlock by remember { mutableStateOf(false) }
+    var verifyPhase by remember { mutableStateOf(PaymentVerificationPhase.IDLE) }
+    var verifyError by remember { mutableStateOf<String?>(null) }
 
     val proGiftedUids = remember(sentGifts) {
         sentGifts.filter { it.giftCategory == "pro" }.map { it.recipientUid }.toSet()
@@ -504,7 +506,7 @@ fun ProGiftFlowOverlay(
                                     )
                                 }
                             } else {
-                                val totalGiftAmount = (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
+                                val totalGiftAmount = (selectedBundleAmount * selectedQuantity).coerceAtMost(100_000L)
                                 val priceStr = SperxPricingHelper.formatTotal(totalGiftAmount, sperxRate)
                                 val unitWord = if (selectedCategory == "ai_credits") "AI Credits" else "Sperx"
                                 QuantityStepperRow(
@@ -652,7 +654,7 @@ fun ProGiftFlowOverlay(
 
                     GiftFlowStep.PAYMENT -> {
                         val target = selectedRecipient
-                        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
+                        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(100_000L)
                         val planType = when (selectedCategory) {
                             "ai_credits" -> "credits"
                             "sperx" -> "sperx"
@@ -696,14 +698,18 @@ fun ProGiftFlowOverlay(
                                     if (selection is GiftPaymentSelection.SmilesleepCard && walletCard != null) {
                                         showWalletUnlock = true
                                     } else {
+                                        verifyError = null
+                                        verifyPhase = PaymentVerificationPhase.VERIFYING
                                         onPayAndSendGift(
                                             target, planType, selectedCategory, giftAmt, giftMessage, selection,
                                             sperxCost, priceLabel, sperxRate.currencyCode,
                                         ) { ok, msg ->
                                             if (ok) {
-                                                step = GiftFlowStep.PAY_SUCCESS
+                                                verifyPhase = PaymentVerificationPhase.SUCCESS
                                             } else {
+                                                verifyError = msg
                                                 sendError = msg
+                                                verifyPhase = PaymentVerificationPhase.ERROR
                                             }
                                         }
                                     }
@@ -859,7 +865,7 @@ fun ProGiftFlowOverlay(
             "sperx" -> "sperx"
             else -> if (selectedPlanIdx == 1) "lifetime" else "monthly"
         }
-        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(500_000L)
+        val totalGiftAmount = if (selectedCategory == "pro") 0L else (selectedBundleAmount * selectedQuantity).coerceAtMost(100_000L)
         val priceLabel = when (selectedCategory) {
             "ai_credits", "sperx" -> SperxPricingHelper.formatTotal(totalGiftAmount, sperxRate)
             else -> if (selectedPlanIdx == 1) pricing.lifetimeShort else pricing.monthlyShort
@@ -875,20 +881,42 @@ fun ProGiftFlowOverlay(
             subtitle = "Pay ${SperxPricingHelper.formatSperx(sperxCost)} Sperx from your Smilesleep Card",
             onUnlocked = {
                 showWalletUnlock = false
+                verifyError = null
+                verifyPhase = PaymentVerificationPhase.VERIFYING
                 onPayAndSendGift(
                     target, planType, selectedCategory, giftAmt, giftMessage, GiftPaymentSelection.SmilesleepCard,
                     sperxCost, priceLabel, sperxRate.currencyCode,
                 ) { ok, msg ->
                     if (ok) {
-                        step = GiftFlowStep.PAY_SUCCESS
+                        verifyPhase = PaymentVerificationPhase.SUCCESS
                     } else {
+                        verifyError = msg
                         sendError = msg
+                        verifyPhase = PaymentVerificationPhase.ERROR
                     }
                 }
             },
             onCancel = { showWalletUnlock = false },
         )
     }
+
+    PaymentVerificationModal(
+        phase = verifyPhase,
+        title = "Verifying Payment",
+        subtitle = "Checking your payment and preparing your gift...",
+        successTitle = "Payment Successful!",
+        successSubtitle = "Your gift has been verified and is on its way.",
+        errorMessage = verifyError,
+        primaryButtonText = "Send Gift Now",
+        onDismiss = {
+            val wasSuccess = verifyPhase == PaymentVerificationPhase.SUCCESS
+            verifyPhase = PaymentVerificationPhase.IDLE
+            if (wasSuccess) {
+                sentAnimDone = false
+                step = GiftFlowStep.SENDING_ANIM
+            }
+        },
+    )
 }
 
 @Composable

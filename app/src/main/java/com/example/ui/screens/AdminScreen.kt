@@ -188,8 +188,8 @@ fun AdminScreen(
     onDeleteCreditOrder: (CreditTopUpOrder) -> Unit = {},
     onPublishArenaEvent: (title: String, subtitle: String, category: String, rewardLabel: String, coverImageUrl: String?, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onDeleteArenaEvent: (ArenaEventBanner) -> Unit = {},
-    onPublishArenaCosmetic: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false, "Unavailable") },
-    onUpdateArenaCosmetic: (itemId: String, title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onPublishArenaCosmetic: (title: String, categoryId: String, imageUrl: String, sperxPrice: Int, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, cb -> cb(false, "Unavailable") },
+    onUpdateArenaCosmetic: (itemId: String, title: String, categoryId: String, imageUrl: String, sperxPrice: Int, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onDeleteArenaCosmetic: (ArenaCosmeticItem) -> Unit = {},
     onPublishHomeBanner: (title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onUpdateHomeBanner: (bannerId: String, title: String, content: String, imageUrl: String, buttonText: String, actionRoute: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
@@ -2841,8 +2841,8 @@ private fun AdminArenaEventsSection(
 @Composable
 private fun AdminArenaCosmeticsSection(
     cosmetics: List<ArenaCosmeticItem>,
-    onPublish: (title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
-    onUpdate: (itemId: String, title: String, categoryId: String, imageUrl: String, isProOnly: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
+    onPublish: (title: String, categoryId: String, imageUrl: String, sperxPrice: Int, onDone: (Boolean, String) -> Unit) -> Unit,
+    onUpdate: (itemId: String, title: String, categoryId: String, imageUrl: String, sperxPrice: Int, onDone: (Boolean, String) -> Unit) -> Unit,
     onDelete: (ArenaCosmeticItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -2857,7 +2857,7 @@ private fun AdminArenaCosmeticsSection(
     var uploadedDataUri by remember { mutableStateOf<String?>(null) }
     var uploadedSummary by remember { mutableStateOf<String?>(null) }
     var isReadingFile by remember { mutableStateOf(false) }
-    var isProOnly by remember { mutableStateOf(false) }
+    var sperxPriceText by remember { mutableStateOf("0") }
     var isPublishing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
@@ -3061,7 +3061,7 @@ private fun AdminArenaCosmeticsSection(
                                     imageUrl = ""
                                     uploadedDataUri = null
                                     uploadedSummary = null
-                                    isProOnly = false
+                                    sperxPriceText = "0"
                                     statusMessage = null
                                 },
                             ) { Text("Cancel") }
@@ -3069,11 +3069,12 @@ private fun AdminArenaCosmeticsSection(
                     }
 
                     // Live layered preview focused strictly on the selected tab
+                    val previewPrice = sperxPriceText.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
                     ArenaLayeredProfileHeader(
                         displayName = title.ifBlank { "Preview Member" },
                         handle = "smilesleep",
                         avatarBase64 = null,
-                        isPro = isProOnly,
+                        isPro = false,
                         ringStyleId = "classic",
                         animStyleId = "none",
                         nameplateUrl = if (selectedCategory == ArenaCosmeticCategory.NAMEPLATE) cleanPreviewUrl else null,
@@ -3081,7 +3082,7 @@ private fun AdminArenaCosmeticsSection(
                         avatarDecorationUrl = if (selectedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) cleanPreviewUrl else null,
                         profileEffectUrl = if (selectedCategory == ArenaCosmeticCategory.PROFILE_EFFECT) cleanPreviewUrl else null,
                         avatarSize = 72.dp,
-                        badgeNote = "${selectedCategory.label} • ${if (isProOnly) "PRO ONLY" else "FREE"}",
+                        badgeNote = "${selectedCategory.label} • ${if (previewPrice > 0) "$previewPrice SPERX" else "FREE"}",
                     )
 
                     Text(
@@ -3244,28 +3245,91 @@ private fun AdminArenaCosmeticsSection(
                         color = smile.mutedPill.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(
+                        val parsedPrice = sperxPriceText.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isProOnly) "Pro Exclusive Collectible" else "Free for All Members",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                    contentDescription = "Sperx coin",
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                Text(
-                                    text = if (isProOnly) "Requires active Smilesleep Pro to equip." else "Every signed-in user can equip this item.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (parsedPrice == 0) "Free Collectible (0 Sperx)" else "$parsedPrice Sperx",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = if (parsedPrice == 0) {
+                                            "Enter 0 for free, or 1–1000+ to price in Sperx."
+                                        } else {
+                                            "Members preview first, then unlock with Sperx."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                            Switch(
-                                checked = isProOnly,
-                                onCheckedChange = { isProOnly = it },
-                                modifier = Modifier.testTag("admin_cosmetic_pro_switch"),
+                            OutlinedTextField(
+                                value = sperxPriceText,
+                                onValueChange = { raw ->
+                                    val digitsOnly = raw.filter { it.isDigit() }.take(6)
+                                    sperxPriceText = digitsOnly
+                                },
+                                label = { Text("Sperx Price (0 = Free)") },
+                                leadingIcon = {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_cosmetic_sperx_price_input"),
                             )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(0, 50, 150, 300, 500, 1000).forEach { preset ->
+                                    val selected = parsedPrice == preset
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selected) primary else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, if (selected) primary else smile.divider),
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { sperxPriceText = preset.toString() },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                        ) {
+                                            Text(
+                                                text = if (preset == 0) "Free" else "$preset",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -3286,6 +3350,7 @@ private fun AdminArenaCosmeticsSection(
                     Button(
                         onClick = {
                             val cleanSource = activeSource
+                            val finalPrice = sperxPriceText.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
                             when {
                                 title.isBlank() -> {
                                     statusIsError = true
@@ -3309,7 +3374,7 @@ private fun AdminArenaCosmeticsSection(
                                             imageUrl = ""
                                             uploadedDataUri = null
                                             uploadedSummary = null
-                                            isProOnly = false
+                                            sperxPriceText = "0"
                                         }
                                     }
                                     if (targetEdit != null) {
@@ -3318,7 +3383,7 @@ private fun AdminArenaCosmeticsSection(
                                             title.trim(),
                                             selectedCategory.id,
                                             cleanSource,
-                                            isProOnly,
+                                            finalPrice,
                                             callback,
                                         )
                                     } else {
@@ -3326,7 +3391,7 @@ private fun AdminArenaCosmeticsSection(
                                             title.trim(),
                                             selectedCategory.id,
                                             cleanSource,
-                                            isProOnly,
+                                            finalPrice,
                                             callback,
                                         )
                                     }
@@ -3442,16 +3507,28 @@ private fun AdminArenaCosmeticsSection(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = (if (item.isProOnly) primary else smile.successIcon).copy(alpha = 0.16f),
+                                    color = if (item.sperxPrice > 0) Color(0xFFFEF3C7) else smile.successIcon.copy(alpha = 0.16f),
                                 ) {
-                                    Text(
-                                        text = if (item.isProOnly) "PRO" else "FREE",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (item.isProOnly) primary else smile.successIcon,
+                                    Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        if (item.sperxPrice > 0) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = if (item.sperxPrice > 0) "${item.sperxPrice}" else "FREE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (item.sperxPrice > 0) Color(0xFF92400E) else smile.successIcon,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
@@ -3480,7 +3557,7 @@ private fun AdminArenaCosmeticsSection(
                                 editingItem = item
                                 title = item.title
                                 selectedCategory = item.parsedCategory
-                                isProOnly = item.isProOnly
+                                sperxPriceText = item.sperxPrice.toString()
                                 if (CosmeticMediaSupport.isDataUri(item.imageUrl)) {
                                     uploadedDataUri = item.imageUrl
                                     uploadedSummary = "Existing uploaded animation"

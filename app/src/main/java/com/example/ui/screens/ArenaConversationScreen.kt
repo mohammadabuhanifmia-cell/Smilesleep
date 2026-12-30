@@ -74,6 +74,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Shortcut
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -303,8 +311,6 @@ fun ArenaConversationScreen(
     onPickCustomGalleryUri: (Uri) -> Unit = {},
     onOpenSendGift: (ArenaUserProfile?) -> Unit = {},
 ) {
-    BackHandler { onBack() }
-
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -313,6 +319,25 @@ fun ArenaConversationScreen(
     val wallpaper = remember(wallpaperId) { ArenaWallpaperStyle.byId(wallpaperId) }
     val listState = remember(chatId) { androidx.compose.foundation.lazy.LazyListState() }
     val coroutineScope = rememberCoroutineScope()
+
+    var selectedMessage by remember(chatId) { mutableStateOf<ArenaMessage?>(null) }
+    var showSelectionMoreMenu by remember { mutableStateOf(false) }
+    var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+    val starPrefs = remember(context) {
+        context.getSharedPreferences("smilesleep_starred_msgs", Context.MODE_PRIVATE)
+    }
+    var starredMsgIds by remember(chatId) {
+        mutableStateOf(starPrefs.getStringSet("stars_$chatId", emptySet())?.toSet() ?: emptySet())
+    }
+
+    BackHandler {
+        if (selectedMessage != null) {
+            selectedMessage = null
+            showSelectionMoreMenu = false
+        } else {
+            onBack()
+        }
+    }
 
     var inputText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ArenaMessage?>(null) }
@@ -584,13 +609,168 @@ fun ArenaConversationScreen(
                 .fillMaxSize()
                 .imePadding(),
         ) {
-        // Calm WhatsApp-style Top App Bar
+        // Calm WhatsApp-style Top App Bar (switches to contextual action bar when a message is selected)
         Surface(
             color = smile.cardSurface,
             shadowElevation = 2.dp,
             border = BorderStroke(0.5.dp, smile.divider),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            val activeSelection = selectedMessage
+            if (activeSelection != null) {
+                val isStarred = activeSelection.id in starredMsgIds
+                val isOwnSelected = activeSelection.senderUid == myUid
+                val hasDownloadableMedia = (activeSelection.messageType == "IMAGE" || activeSelection.messageType == "FILE") &&
+                    (!activeSelection.mediaBase64.isNullOrBlank() || !activeSelection.mediaUrl.isNullOrBlank())
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .testTag("arena_selection_action_bar"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            selectedMessage = null
+                            showSelectionMoreMenu = false
+                        },
+                        modifier = Modifier.testTag("arena_selection_close"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Clear selection",
+                        )
+                    }
+                    Text(
+                        text = "1",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (!activeSelection.deletedForEveryone) {
+                        IconButton(
+                            onClick = {
+                                editingMessage = null
+                                replyingTo = activeSelection
+                                selectedMessage = null
+                            },
+                            modifier = Modifier.testTag("arena_selection_reply"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                contentDescription = "Reply",
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val next = if (isStarred) starredMsgIds - activeSelection.id else starredMsgIds + activeSelection.id
+                                starredMsgIds = next
+                                starPrefs.edit().putStringSet("stars_$chatId", next).apply()
+                                onCopyFeedback(if (isStarred) "Star removed" else "Message starred")
+                                selectedMessage = null
+                            },
+                            modifier = Modifier.testTag("arena_selection_star"),
+                        ) {
+                            Icon(
+                                imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = if (isStarred) "Unstar message" else "Star message",
+                                tint = if (isStarred) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showDeleteSelectedDialog = true },
+                        modifier = Modifier.testTag("arena_selection_delete"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete message",
+                        )
+                    }
+                    if (!activeSelection.deletedForEveryone) {
+                        IconButton(
+                            onClick = {
+                                forwardTargetMsg = activeSelection
+                                selectedMessage = null
+                            },
+                            modifier = Modifier.testTag("arena_selection_forward"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Shortcut,
+                                contentDescription = "Forward",
+                            )
+                        }
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showSelectionMoreMenu = true },
+                            modifier = Modifier.testTag("arena_selection_more"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More message options",
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showSelectionMoreMenu,
+                            onDismissRequest = { showSelectionMoreMenu = false },
+                        ) {
+                            if (activeSelection.text.isNotBlank() && !activeSelection.deletedForEveryone) {
+                                DropdownMenuItem(
+                                    text = { Text("Copy") },
+                                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Message", activeSelection.text))
+                                        onCopyFeedback("Message copied")
+                                        showSelectionMoreMenu = false
+                                        selectedMessage = null
+                                    },
+                                )
+                            }
+                            if (isOwnSelected && !activeSelection.deletedForEveryone && activeSelection.messageType == "TEXT") {
+                                DropdownMenuItem(
+                                    text = { Text("Edit") },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        replyingTo = null
+                                        editingMessage = activeSelection
+                                        inputText = activeSelection.text
+                                        showSelectionMoreMenu = false
+                                        selectedMessage = null
+                                    },
+                                )
+                            }
+                            if (hasDownloadableMedia) {
+                                DropdownMenuItem(
+                                    text = { Text("Save Media") },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        val target = activeSelection
+                                        showSelectionMoreMenu = false
+                                        selectedMessage = null
+                                        coroutineScope.launch {
+                                            saveArenaMediaToDevice(context, target, onCopyFeedback)
+                                        }
+                                    },
+                                )
+                            }
+                            if (!isOwnSelected && !activeSelection.deletedForEveryone) {
+                                DropdownMenuItem(
+                                    text = { Text("Report", color = Color(0xFFDC2626)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        reportTargetMsg = activeSelection
+                                        showSelectionMoreMenu = false
+                                        selectedMessage = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -879,6 +1059,7 @@ fun ArenaConversationScreen(
                         tint = primary,
                     )
                 }
+            }
             }
         }
 
@@ -1331,13 +1512,17 @@ fun ArenaConversationScreen(
                                     senderNameplateUrl = resolvedPlate,
                                     senderIsOnline = resolvedOnline,
                                     isNewHighlight = highlightedMsgIds[msg.id] == true,
+                                    isSelected = selectedMessage?.id == msg.id,
                                     onSwipeReply = {
                                         if (!msg.deletedForEveryone) {
                                             editingMessage = null
                                             replyingTo = msg
                                         }
                                     },
-                                    onLongOrClick = { actionTargetMsg = msg },
+                                    onLongOrClick = {
+                                        showSelectionMoreMenu = false
+                                        selectedMessage = if (selectedMessage?.id == msg.id) null else msg
+                                    },
                                     onSenderClick = {
                                         if (RoboModerator.isRoboUid(msg.senderUid)) {
                                             showRoboProfileDialog = true
@@ -1444,6 +1629,77 @@ fun ArenaConversationScreen(
                             tint = primary,
                             modifier = Modifier.size(24.dp),
                         )
+                    }
+                }
+            }
+
+            // WhatsApp-style floating emoji reaction pill bar when a message is selected
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selectedMessage != null && selectedMessage?.deletedForEveryone == false,
+                enter = fadeIn(tween(150)) + expandVertically(tween(160)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                val quickReactions = remember { listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🎉") }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = smile.cardSurface,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(0.6.dp, smile.divider),
+                    modifier = Modifier.testTag("arena_floating_reaction_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 460.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        quickReactions.forEach { emoji ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        selectedMessage?.let { onToggleReaction(it, emoji) }
+                                        selectedMessage = null
+                                    },
+                            ) {
+                                Text(text = emoji, fontSize = 22.sp)
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    actionTargetMsg = selectedMessage
+                                    selectedMessage = null
+                                }
+                                .testTag("arena_reaction_more_button"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(smile.mutedPill),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "More reactions and actions",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2039,6 +2295,55 @@ fun ArenaConversationScreen(
         )
     }
 
+    if (showDeleteSelectedDialog) {
+        val target = selectedMessage
+        if (target != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteSelectedDialog = false },
+                containerColor = smile.cardSurface,
+                title = { Text("Delete message?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        if (target.senderUid == myUid && !target.deletedForEveryone) {
+                            "Choose whether to remove this message only for you or for everyone in this chat."
+                        } else {
+                            "This message will be removed from your view."
+                        },
+                    )
+                },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (target.senderUid == myUid && !target.deletedForEveryone) {
+                            TextButton(
+                                onClick = {
+                                    onDeleteForEveryone(target.id)
+                                    showDeleteSelectedDialog = false
+                                    selectedMessage = null
+                                },
+                            ) {
+                                Text("Delete for everyone", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                onDeleteForMe(target.id)
+                                showDeleteSelectedDialog = false
+                                selectedMessage = null
+                            },
+                        ) {
+                            Text("Delete for me", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteSelectedDialog = false }) { Text("Cancel") }
+                },
+            )
+        } else {
+            showDeleteSelectedDialog = false
+        }
+    }
+
     actionTargetMsg?.let { target ->
         ArenaMessageActionSheet(
             message = target,
@@ -2438,6 +2743,7 @@ private fun ArenaMessageBubble(
     senderNameplateUrl: String? = message.senderNameplateUrl,
     senderIsOnline: Boolean = false,
     isNewHighlight: Boolean = false,
+    isSelected: Boolean = false,
     onSwipeReply: () -> Unit = {},
     onLongOrClick: () -> Unit,
     onSenderClick: () -> Unit,
@@ -2453,8 +2759,12 @@ private fun ArenaMessageBubble(
     val ownBubbleBg = if (smile.isNight) Color(0xFF005C4B) else Color(0xFFD9FDD3)
     val peerBubbleBg = if (smile.isNight) Color(0xFF202C33) else Color.White
     val highlightColor by animateColorAsState(
-        targetValue = if (isNewHighlight) Color(0x4422C55E) else Color.Transparent,
-        animationSpec = tween(durationMillis = if (isNewHighlight) 240 else 1100),
+        targetValue = when {
+            isSelected -> if (smile.isNight) Color(0x4425D366) else Color(0x3316A34A)
+            isNewHighlight -> Color(0x4422C55E)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = if (isNewHighlight || isSelected) 180 else 700),
         label = "new_msg_green_pulse",
     )
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }

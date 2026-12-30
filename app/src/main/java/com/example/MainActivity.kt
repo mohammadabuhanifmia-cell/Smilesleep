@@ -475,6 +475,7 @@ private fun SmilesleepMainApp(
     val arenaEvents by vm.arenaEvents.collectAsStateWithLifecycle()
     val arenaCosmetics by vm.arenaCosmetics.collectAsStateWithLifecycle()
     val arenaCosmeticsLoaded by vm.arenaCosmeticsLoaded.collectAsStateWithLifecycle()
+    val ownedCosmeticIds by vm.ownedCosmeticIds.collectAsStateWithLifecycle()
     val arenaDirectory by vm.arenaDirectory.collectAsStateWithLifecycle()
     val arenaDirectoryLoaded by vm.arenaDirectoryLoaded.collectAsStateWithLifecycle()
     val peerProfilesCache by vm.peerProfilesCache.collectAsStateWithLifecycle()
@@ -1392,6 +1393,9 @@ private fun SmilesleepMainApp(
                                 isBusy = arenaBusy,
                                 cosmetics = arenaCosmetics,
                                 cosmeticsLoaded = arenaCosmeticsLoaded,
+                                ownedCosmeticIds = ownedCosmeticIds,
+                                sperxBalance = walletCard?.sperxBalance ?: 0L,
+                                onPurchaseCosmetic = vm::purchaseArenaCosmetic,
                                 arenaDirectory = arenaDirectory,
                                 arenaDirectoryLoaded = arenaDirectoryLoaded,
                                 peerProfilesCache = peerProfilesCache,
@@ -1635,6 +1639,8 @@ private fun SmilesleepMainApp(
                                     downloadedBytes = downloadedBytes,
                                     userDisplayName = currentUser?.displayName,
                                     userEmail = currentUser?.email,
+                                    userAvatarBase64 = arenaProfile?.avatarBase64,
+                                    userPhotoUrl = currentUser?.photoUrl?.toString(),
                                     isSignedIn = currentUser != null,
                                     isAdminUser = isAdminUser,
                                     isSigningIn = isSigningIn,

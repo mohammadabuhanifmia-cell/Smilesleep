@@ -799,15 +799,20 @@ class SmilesleepRepository(
         categoryId: String,
         imageUrl: String,
         isProOnly: Boolean,
-    ) = cloudArena.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly)
+        sperxPrice: Int = 0,
+    ) = cloudArena.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly, sperxPrice)
     suspend fun updateArenaCosmetic(
         itemId: String,
         title: String,
         categoryId: String,
         imageUrl: String,
         isProOnly: Boolean,
-    ) = cloudArena.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly)
+        sperxPrice: Int = 0,
+    ) = cloudArena.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly, sperxPrice)
     suspend fun deleteArenaCosmetic(itemId: String) = cloudArena.deleteArenaCosmetic(itemId)
+    fun observeOwnedCosmeticIds(userId: String) = cloudArena.observeOwnedCosmeticIds(userId)
+    suspend fun markCosmeticOwned(userId: String, itemId: String, title: String, sperxPrice: Int) =
+        cloudArena.markCosmeticOwned(userId, itemId, title, sperxPrice)
 
     suspend fun appendXpHistory(entry: XpHistoryEntry) = preferencesStore.appendXpHistory(entry)
     suspend fun markEventJoined(eventId: String) = preferencesStore.markEventJoined(eventId)

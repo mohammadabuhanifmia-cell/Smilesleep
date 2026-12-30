@@ -483,6 +483,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var arenaContactsListenerJob: Job? = null
     private var arenaEventsListenerJob: Job? = null
     private var arenaCosmeticsListenerJob: Job? = null
+    private var ownedCosmeticsListenerJob: Job? = null
     private var arenaDirectoryListenerJob: Job? = null
     private var homeBannersListenerJob: Job? = null
     private var arenaOutboxRetryJob: Job? = null
@@ -599,6 +600,9 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _arenaCosmeticsLoaded = MutableStateFlow(false)
     val arenaCosmeticsLoaded: StateFlow<Boolean> = _arenaCosmeticsLoaded.asStateFlow()
+
+    private val _ownedCosmeticIds = MutableStateFlow<Set<String>>(emptySet())
+    val ownedCosmeticIds: StateFlow<Set<String>> = _ownedCosmeticIds.asStateFlow()
 
     private val _arenaDirectory = MutableStateFlow<List<ArenaDirectoryMember>>(emptyList())
     val arenaDirectory: StateFlow<List<ArenaDirectoryMember>> = _arenaDirectory.asStateFlow()
@@ -2571,6 +2575,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        ownedCosmeticsListenerJob = viewModelScope.launch {
+            repo.observeOwnedCosmeticIds(user.uid).collect { res ->
+                res.onSuccess { _ownedCosmeticIds.value = it }
+            }
+        }
+
         _arenaDirectoryLoaded.value = false
         arenaDirectoryListenerJob = viewModelScope.launch {
             repo.observeArenaDirectory().collect { res ->
@@ -2638,6 +2648,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaContactsListenerJob?.cancel()
         arenaEventsListenerJob?.cancel()
         arenaCosmeticsListenerJob?.cancel()
+        ownedCosmeticsListenerJob?.cancel()
         arenaDirectoryListenerJob?.cancel()
         arenaDmRoomsListenerJob?.cancel()
         arenaGlobalRoomListenerJob?.cancel()
@@ -2712,6 +2723,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaContactsListenerJob = null
         arenaEventsListenerJob = null
         arenaCosmeticsListenerJob = null
+        ownedCosmeticsListenerJob = null
         arenaDirectoryListenerJob = null
         arenaDmRoomsListenerJob = null
         arenaGlobalRoomListenerJob = null
@@ -2749,6 +2761,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _arenaEvents.value = emptyList()
         _arenaCosmetics.value = emptyList()
         _arenaCosmeticsLoaded.value = false
+        _ownedCosmeticIds.value = emptySet()
         _arenaDirectory.value = emptyList()
         _arenaDirectoryLoaded.value = false
         _peerProfilesCache.value = emptyMap()
@@ -4444,36 +4457,44 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _giftSending.value = true
         viewModelScope.launch {
             try {
+                val safeGiftAmt = giftAmount.coerceIn(0L, 100_000L)
                 // 1) Process payment according to selection
                 when (paymentSelection) {
                     is GiftPaymentSelection.SmilesleepCard -> {
                         val giftLabel = when (giftCategory) {
-                            "ai_credits" -> "$giftAmount AI Credits Gift"
-                            "sperx" -> "$giftAmount Sperx Gift"
+                            "ai_credits" -> "$safeGiftAmt AI Credits Gift"
+                            "sperx" -> "$safeGiftAmt Sperx Gift"
                             else -> if (planType == "lifetime") "Lifetime Pro Gift" else "Monthly Pro Gift"
                         }
-                        val spendRes = walletRepo.spendForGift(
-                            sperxCost = sperxCost,
-                            giftTitle = giftLabel,
-                            recipientName = recipient.displayName.ifBlank { "Friend" },
-                            relatedGiftId = null,
-                            currencyCode = currencyCode,
-                            paidLabel = paidLabel,
-                        )
+                        val spendRes = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                            walletRepo.spendForGift(
+                                sperxCost = sperxCost,
+                                giftTitle = giftLabel,
+                                recipientName = recipient.displayName.ifBlank { "Friend" },
+                                relatedGiftId = null,
+                                currencyCode = currencyCode,
+                                paidLabel = paidLabel,
+                            )
+                        }
+                        if (spendRes == null) {
+                            onDone(false, "Payment verification timed out. Check your internet connection and try again.")
+                            return@launch
+                        }
                         spendRes.onFailure { err ->
-                            _giftSending.value = false
                             onDone(false, err.message ?: "Insufficient Sperx balance.")
                             return@launch
                         }
                     }
                     is GiftPaymentSelection.NewExternalCard -> {
                         if (paymentSelection.saveForLater) {
-                            walletRepo.saveExternalCard(
-                                holderName = paymentSelection.holderName,
-                                cardNumberDigits = paymentSelection.numberDigits,
-                                expiry = paymentSelection.expiry,
-                                brand = paymentSelection.brand,
-                            )
+                            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                walletRepo.saveExternalCard(
+                                    holderName = paymentSelection.holderName,
+                                    cardNumberDigits = paymentSelection.numberDigits,
+                                    expiry = paymentSelection.expiry,
+                                    brand = paymentSelection.brand,
+                                )
+                            }
                         }
                     }
                     is GiftPaymentSelection.SavedExternalCard,
@@ -4481,27 +4502,35 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 // 2) Create the ProGift document for the recipient
-                val result = giftRepo.sendProGift(
-                    senderName = senderName,
-                    senderHandle = senderHandle,
-                    senderAvatarBase64 = senderAvatar,
-                    recipientUid = recipient.userId,
-                    recipientName = recipient.displayName.ifBlank { "Friend" },
-                    recipientHandle = recipient.handle,
-                    planType = planType,
-                    message = message,
-                    giftCategory = giftCategory,
-                    giftAmount = giftAmount,
-                )
-                _giftSending.value = false
+                val result = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    giftRepo.sendProGift(
+                        senderName = senderName,
+                        senderHandle = senderHandle,
+                        senderAvatarBase64 = senderAvatar,
+                        recipientUid = recipient.userId,
+                        recipientName = recipient.displayName.ifBlank { "Friend" },
+                        recipientHandle = recipient.handle,
+                        planType = planType,
+                        message = message,
+                        giftCategory = giftCategory,
+                        giftAmount = safeGiftAmt,
+                    )
+                }
+                if (result == null) {
+                    onDone(false, "Could not reach server to finish sending gift. Please try again.")
+                    return@launch
+                }
                 result.onSuccess {
                     onDone(true, "Gift sent!")
                 }.onFailure { err ->
                     onDone(false, err.message ?: "Could not send gift. Please try again.")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _giftSending.value = false
                 onDone(false, e.message ?: "Payment failed. Please try again.")
+            } finally {
+                _giftSending.value = false
             }
         }
     }
@@ -4519,23 +4548,35 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
         val safeCredits = credits.coerceIn(1L, 10_000L)
         viewModelScope.launch {
-            val spendRes = walletRepo.spendForGift(
-                sperxCost = sperxCost,
-                giftTitle = "$safeCredits AI Credits",
-                recipientName = "Your Account",
-                relatedGiftId = null,
-                currencyCode = currencyCode,
-                paidLabel = totalPaidLabel,
-            )
-            spendRes.onFailure { err ->
-                onDone(false, err.message ?: "Could not complete purchase.")
-                return@launch
+            try {
+                val spendRes = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    walletRepo.spendForGift(
+                        sperxCost = sperxCost,
+                        giftTitle = "$safeCredits AI Credits",
+                        recipientName = "Your Account",
+                        relatedGiftId = null,
+                        currencyCode = currencyCode,
+                        paidLabel = totalPaidLabel,
+                    )
+                }
+                if (spendRes == null) {
+                    onDone(false, "Verification timed out. Check your connection and try again.")
+                    return@launch
+                }
+                spendRes.onFailure { err ->
+                    onDone(false, err.message ?: "Could not complete purchase.")
+                    return@launch
+                }
+                val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
+                val updated = cur.copy(aiCredits = cur.aiCredits + safeCredits.toInt())
+                repo.saveLocalEntitlement(updated)
+                repo.syncEntitlementToCloud(updated)
+                onDone(true, "Added +$safeCredits AI Credits to your account!")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onDone(false, e.message ?: "Could not complete purchase.")
             }
-            val cur = normalizeAndPersistEntitlement(repo.preferencesFlow.first().toEntitlement(), syncCloud = false)
-            val updated = cur.copy(aiCredits = cur.aiCredits + safeCredits.toInt())
-            repo.saveLocalEntitlement(updated)
-            repo.syncEntitlementToCloud(updated)
-            onDone(true, "Added +$safeCredits AI Credits to your account!")
         }
     }
 
@@ -6997,11 +7038,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         title: String,
         categoryId: String,
         imageUrl: String,
-        isProOnly: Boolean,
+        sperxPrice: Int,
         onDone: (Boolean, String) -> Unit,
     ) {
+        val safePrice = sperxPrice.coerceIn(0, 100_000)
         viewModelScope.launch {
-            val res = repo.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly)
+            val res = repo.publishArenaCosmetic(title, categoryId, imageUrl, isProOnly = false, sperxPrice = safePrice)
             res.onSuccess {
                 showMessage("Published \"${it.title}\" to Profile Studio")
                 onDone(true, "Published collectible!")
@@ -7016,16 +7058,69 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         title: String,
         categoryId: String,
         imageUrl: String,
-        isProOnly: Boolean,
+        sperxPrice: Int,
         onDone: (Boolean, String) -> Unit,
     ) {
+        val safePrice = sperxPrice.coerceIn(0, 100_000)
         viewModelScope.launch {
-            val res = repo.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly)
+            val res = repo.updateArenaCosmetic(itemId, title, categoryId, imageUrl, isProOnly = false, sperxPrice = safePrice)
             res.onSuccess {
                 showMessage("Updated \"$title\"")
                 onDone(true, "Collectible updated!")
             }.onFailure { err ->
                 onDone(false, err.message ?: "Failed to update collectible.")
+            }
+        }
+    }
+
+    fun purchaseArenaCosmetic(
+        item: ArenaCosmeticItem,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        val price = item.sperxPrice.coerceIn(0, 100_000)
+        if (price == 0 || item.id in _ownedCosmeticIds.value) {
+            onDone(true, "Unlocked and ready to equip!")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val spendRes = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    walletRepo.spendForGift(
+                        sperxCost = price.toLong(),
+                        giftTitle = item.title,
+                        recipientName = "Profile Studio",
+                        relatedGiftId = item.id,
+                        currencyCode = "SPX",
+                        paidLabel = "$price Sperx",
+                    )
+                }
+                if (spendRes == null) {
+                    onDone(false, "Verification timed out. Check your connection and try again.")
+                    return@launch
+                }
+                spendRes.onFailure { err ->
+                    onDone(false, err.message ?: "Could not complete purchase.")
+                    return@launch
+                }
+                val ownRes = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    repo.markCosmeticOwned(user.uid, item.id, item.title, price)
+                }
+                if (ownRes == null || ownRes.isFailure) {
+                    _ownedCosmeticIds.value = _ownedCosmeticIds.value + item.id
+                    onDone(true, "Purchased \"${item.title}\"!")
+                    return@launch
+                }
+                _ownedCosmeticIds.value = _ownedCosmeticIds.value + item.id
+                onDone(true, "Unlocked \"${item.title}\" for $price Sperx!")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onDone(false, e.message ?: "Could not complete purchase.")
             }
         }
     }

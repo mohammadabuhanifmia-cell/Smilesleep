@@ -548,6 +548,7 @@ data class ArenaCosmeticItem(
     val category: String = ArenaCosmeticCategory.AVATAR_DECORATION.id,
     val imageUrl: String,
     val isProOnly: Boolean = false,
+    val sperxPrice: Int = 0,
     val createdBy: String = "",
     val createdAt: Long = System.currentTimeMillis(),
 ) {

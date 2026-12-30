@@ -172,6 +172,8 @@ fun SettingsScreen(
     downloadedBytes: Long,
     userDisplayName: String?,
     userEmail: String?,
+    userAvatarBase64: String? = null,
+    userPhotoUrl: String? = null,
     isSignedIn: Boolean,
     isAdminUser: Boolean,
     isSigningIn: Boolean = false,
@@ -381,20 +383,13 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(smile.mutedPill),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AccountCircle,
-                                        contentDescription = "Signed in Google account",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                }
+                                com.example.ui.components.ArenaAvatar(
+                                    displayName = userDisplayName?.takeIf { it.isNotBlank() } ?: "Smilesleep",
+                                    avatarBase64 = userAvatarBase64,
+                                    avatarUrl = userPhotoUrl,
+                                    isPro = entitlement.isProActive(),
+                                    size = 48.dp,
+                                )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     FlowRow(
@@ -410,19 +405,7 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         if (entitlement.isProActive()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = MaterialTheme.colorScheme.primary,
-                                            ) {
-                                                Text(
-                                                    text = "PRO",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                )
-                                            }
+                                            com.example.ui.components.ProSvgBadge(height = 18.dp)
                                         }
                                         if (isAdminUser) {
                                             Surface(

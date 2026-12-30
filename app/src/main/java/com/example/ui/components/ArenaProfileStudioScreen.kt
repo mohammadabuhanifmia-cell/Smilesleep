@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,12 +32,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,12 +53,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.ArenaCosmeticCategory
 import com.example.data.ArenaCosmeticItem
 import com.example.ui.theme.SmileTheme
@@ -73,8 +77,9 @@ data class ArenaEquippedCosmetics(
 )
 
 /**
- * Full-screen Discord-inspired Marketplace Profile Studio.
- * Smooth shimmer loading, live combined layered preview, 4 categories, FREE & PRO badges.
+ * Full-screen Profile Studio Marketplace.
+ * Uses Sperx currency pricing (0 = Free, 1+ = Sperx cost) and shows a live
+ * preview modal before equipping or purchasing any collectible.
  */
 @Composable
 fun ArenaProfileStudioDialog(
@@ -84,7 +89,10 @@ fun ArenaProfileStudioDialog(
     isProActive: Boolean,
     cosmetics: List<ArenaCosmeticItem>,
     cosmeticsLoaded: Boolean,
+    ownedCosmeticIds: Set<String> = emptySet(),
+    sperxBalance: Long = 0L,
     initialEquipped: ArenaEquippedCosmetics,
+    onPurchaseCosmetic: (ArenaCosmeticItem, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
     onOpenSubscription: () -> Unit,
     onApply: (ArenaEquippedCosmetics) -> Unit,
     onDismiss: () -> Unit,
@@ -95,8 +103,16 @@ fun ArenaProfileStudioDialog(
     val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
     val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
     val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
+
     var selectedCategory by remember { mutableStateOf(ArenaCosmeticCategory.AVATAR_DECORATION) }
     var draft by remember(initialEquipped) { mutableStateOf(initialEquipped) }
+    var previewItem by remember { mutableStateOf<ArenaCosmeticItem?>(null) }
+
+    var verifyPhase by remember { mutableStateOf(PaymentVerificationPhase.IDLE) }
+    var verifyError by remember { mutableStateOf<String?>(null) }
+    var verifySuccessTitle by remember { mutableStateOf("Collectible Unlocked!") }
+    var verifySuccessSubtitle by remember { mutableStateOf("Equipped to your preview.") }
+    var purchasingItem by remember { mutableStateOf<ArenaCosmeticItem?>(null) }
 
     val categoryItems = remember(cosmetics, selectedCategory) {
         cosmetics.filter { it.parsedCategory == selectedCategory }
@@ -108,11 +124,35 @@ fun ArenaProfileStudioDialog(
         ArenaCosmeticCategory.PROFILE_EFFECT -> draft.profileEffectId
     }
 
+    fun equipItem(item: ArenaCosmeticItem) {
+        draft = when (item.parsedCategory) {
+            ArenaCosmeticCategory.NAMEPLATE -> draft.copy(nameplateId = item.id, nameplateUrl = item.imageUrl)
+            ArenaCosmeticCategory.PROFILE_DESIGN -> draft.copy(profileDesignId = item.id, profileDesignUrl = item.imageUrl)
+            ArenaCosmeticCategory.AVATAR_DECORATION -> draft.copy(avatarDecorationId = item.id, avatarDecorationUrl = item.imageUrl)
+            ArenaCosmeticCategory.PROFILE_EFFECT -> draft.copy(profileEffectId = item.id, profileEffectUrl = item.imageUrl)
+        }
+    }
+
+    fun unequipCategory(cat: ArenaCosmeticCategory) {
+        draft = when (cat) {
+            ArenaCosmeticCategory.NAMEPLATE -> draft.copy(nameplateId = null, nameplateUrl = null)
+            ArenaCosmeticCategory.PROFILE_DESIGN -> draft.copy(profileDesignId = null, profileDesignUrl = null)
+            ArenaCosmeticCategory.AVATAR_DECORATION -> draft.copy(avatarDecorationId = null, avatarDecorationUrl = null)
+            ArenaCosmeticCategory.PROFILE_EFFECT -> draft.copy(profileEffectId = null, profileEffectUrl = null)
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        BackHandler { onDismiss() }
+        BackHandler {
+            if (previewItem != null) {
+                previewItem = null
+            } else {
+                onDismiss()
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -121,7 +161,7 @@ fun ArenaProfileStudioDialog(
                 .testTag("arena_profile_studio_fullscreen"),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
+                // Top Bar with live Sperx Balance Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,34 +205,40 @@ fun ArenaProfileStudioDialog(
                             }
                         }
                         Text(
-                            text = "Mix & match animated APNG, WebP & GIF collectibles",
+                            text = "Tap any item to preview before buying",
                             style = MaterialTheme.typography.bodySmall,
                             color = inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (!isProActive) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = accentBg,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onOpenSubscription() },
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = surfaceSubtle,
+                        border = BorderStroke(1.dp, smile.divider),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onOpenSubscription() }
+                            .testTag("studio_sperx_balance_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            ) {
-                                Text(
-                                    text = "Get Pro",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = accentFg,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                contentDescription = "Sperx balance",
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = sperxBalance.toString(),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = inkPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -266,7 +312,7 @@ fun ArenaProfileStudioDialog(
                             ShimmerSkeletonBox(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(172.dp),
+                                    .height(178.dp),
                                 shape = RoundedCornerShape(20.dp),
                             )
                         }
@@ -290,16 +336,9 @@ fun ArenaProfileStudioDialog(
                                 border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) inkPrimary else smile.divider),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(172.dp)
+                                    .height(178.dp)
                                     .clip(RoundedCornerShape(20.dp))
-                                    .clickable {
-                                        draft = when (selectedCategory) {
-                                            ArenaCosmeticCategory.NAMEPLATE -> draft.copy(nameplateId = null, nameplateUrl = null)
-                                            ArenaCosmeticCategory.PROFILE_DESIGN -> draft.copy(profileDesignId = null, profileDesignUrl = null)
-                                            ArenaCosmeticCategory.AVATAR_DECORATION -> draft.copy(avatarDecorationId = null, avatarDecorationUrl = null)
-                                            ArenaCosmeticCategory.PROFILE_EFFECT -> draft.copy(profileEffectId = null, profileEffectUrl = null)
-                                        }
-                                    },
+                                    .clickable { unequipCategory(selectedCategory) },
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxSize(),
@@ -335,7 +374,8 @@ fun ArenaProfileStudioDialog(
 
                         items(categoryItems, key = { it.id }) { item ->
                             val isSelected = activeIdForCat == item.id
-                            val locked = item.isProOnly && !isProActive
+                            val isFree = item.sperxPrice <= 0
+                            val isOwned = isFree || item.id in ownedCosmeticIds
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = if (isSelected) surfaceSubtle else smile.cardSurface,
@@ -346,20 +386,9 @@ fun ArenaProfileStudioDialog(
                                 shadowElevation = if (isSelected) 2.dp else 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(172.dp)
+                                    .height(178.dp)
                                     .clip(RoundedCornerShape(20.dp))
-                                    .clickable {
-                                        if (locked) {
-                                            onOpenSubscription()
-                                        } else {
-                                            draft = when (selectedCategory) {
-                                                ArenaCosmeticCategory.NAMEPLATE -> draft.copy(nameplateId = item.id, nameplateUrl = item.imageUrl)
-                                                ArenaCosmeticCategory.PROFILE_DESIGN -> draft.copy(profileDesignId = item.id, profileDesignUrl = item.imageUrl)
-                                                ArenaCosmeticCategory.AVATAR_DECORATION -> draft.copy(avatarDecorationId = item.id, avatarDecorationUrl = item.imageUrl)
-                                                ArenaCosmeticCategory.PROFILE_EFFECT -> draft.copy(profileEffectId = item.id, profileEffectUrl = item.imageUrl)
-                                            }
-                                        }
-                                    }
+                                    .clickable { previewItem = item }
                                     .testTag("studio_item_${item.id}"),
                             ) {
                                 Column(modifier = Modifier.fillMaxSize()) {
@@ -386,48 +415,91 @@ fun ArenaProfileStudioDialog(
                                                 .fillMaxSize()
                                                 .padding(if (selectedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) 10.dp else 0.dp),
                                         )
-                                        // Badge top-right
-                                        if (item.isProOnly) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                if (locked) {
-                                                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
+                                        // Top-right Sperx Price / Owned / Free Badge
+                                        when {
+                                            isOwned && !isFree -> {
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = Color(0xFF0F172A).copy(alpha = 0.84f),
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    ) {
                                                         Icon(
-                                                            Icons.Rounded.Lock,
-                                                            contentDescription = "Locked",
-                                                            tint = Color.White,
-                                                            modifier = Modifier
-                                                                .padding(4.dp)
-                                                                .size(10.dp),
+                                                            Icons.Rounded.Check,
+                                                            contentDescription = "Owned",
+                                                            tint = Color(0xFF4ADE80),
+                                                            modifier = Modifier.size(11.dp),
+                                                        )
+                                                        Text(
+                                                            text = "OWNED",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                fontSize = 9.5.sp,
+                                                            ),
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
                                                         )
                                                     }
                                                 }
-                                                ProSvgBadge(height = 17.dp)
                                             }
-                                        } else {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = Color(0xFF16A34A),
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(8.dp),
-                                            ) {
-                                                Text(
-                                                    text = "FREE",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 9.5.sp,
-                                                    ),
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                )
+                                            isFree -> {
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = Color(0xFF16A34A),
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "FREE",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 9.5.sp,
+                                                        ),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            }
+                                            else -> {
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Image(
+                                                            painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                                            contentDescription = "Sperx",
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        Text(
+                                                            text = "${item.sperxPrice}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                fontSize = 10.5.sp,
+                                                            ),
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                         if (isSelected) {
@@ -449,7 +521,7 @@ fun ArenaProfileStudioDialog(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
                                         Text(
                                             text = item.title,
@@ -457,20 +529,38 @@ fun ArenaProfileStudioDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        Text(
-                                            text = when {
-                                                isSelected -> "Equipped"
-                                                locked -> "Requires Pro"
-                                                else -> "Tap to equip"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = when {
-                                                isSelected -> inkPrimary
-                                                locked -> inkPrimary
-                                                else -> inkSecondary
-                                            },
-                                            maxLines = 1,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (!isOwned) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Text(
+                                                    text = "${item.sperxPrice} Sperx • Preview",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = inkPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.Visibility,
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) inkPrimary else inkSecondary,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                                Text(
+                                                    text = if (isSelected) "Equipped" else "Tap to preview",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isSelected) inkPrimary else inkSecondary,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -521,5 +611,282 @@ fun ArenaProfileStudioDialog(
                 }
             }
         }
+    }
+
+    // Preview-before-Buy Dialog
+    previewItem?.let { item ->
+        val isFree = item.sperxPrice <= 0
+        val isOwned = isFree || item.id in ownedCosmeticIds
+        val isEquipped = when (item.parsedCategory) {
+            ArenaCosmeticCategory.NAMEPLATE -> draft.nameplateId == item.id
+            ArenaCosmeticCategory.PROFILE_DESIGN -> draft.profileDesignId == item.id
+            ArenaCosmeticCategory.AVATAR_DECORATION -> draft.avatarDecorationId == item.id
+            ArenaCosmeticCategory.PROFILE_EFFECT -> draft.profileEffectId == item.id
+        }
+        val canAfford = sperxBalance >= item.sperxPrice.toLong()
+
+        val previewNameplate = if (item.parsedCategory == ArenaCosmeticCategory.NAMEPLATE) {
+            item.imageUrl
+        } else {
+            CosmeticMediaSupport.resolveCosmeticSource(draft.nameplateId, draft.nameplateUrl, cosmetics)
+        }
+        val previewDesign = if (item.parsedCategory == ArenaCosmeticCategory.PROFILE_DESIGN) {
+            item.imageUrl
+        } else {
+            CosmeticMediaSupport.resolveCosmeticSource(draft.profileDesignId, draft.profileDesignUrl, cosmetics)
+        }
+        val previewDecor = if (item.parsedCategory == ArenaCosmeticCategory.AVATAR_DECORATION) {
+            item.imageUrl
+        } else {
+            CosmeticMediaSupport.resolveCosmeticSource(draft.avatarDecorationId, draft.avatarDecorationUrl, cosmetics)
+        }
+        val previewEffect = if (item.parsedCategory == ArenaCosmeticCategory.PROFILE_EFFECT) {
+            item.imageUrl
+        } else {
+            CosmeticMediaSupport.resolveCosmeticSource(draft.profileEffectId, draft.profileEffectUrl, cosmetics)
+        }
+
+        Dialog(
+            onDismissRequest = { previewItem = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = smile.cardSurface,
+                border = BorderStroke(1.dp, smile.divider),
+                shadowElevation = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .testTag("studio_preview_dialog"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${item.parsedCategory.label} • Live Preview",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = inkSecondary,
+                            )
+                        }
+                        IconButton(onClick = { previewItem = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+                        }
+                    }
+
+                    ArenaLayeredProfileHeader(
+                        displayName = displayName.ifBlank { "Your Name" },
+                        handle = handle.ifBlank { "sleeper" },
+                        avatarBase64 = avatarBase64,
+                        isPro = isProActive,
+                        ringStyleId = "classic",
+                        animStyleId = "none",
+                        nameplateUrl = previewNameplate,
+                        profileDesignUrl = previewDesign,
+                        avatarDecorationUrl = previewDecor,
+                        profileEffectUrl = previewEffect,
+                        avatarSize = 84.dp,
+                        badgeNote = "Live Profile Preview",
+                    )
+
+                    // Price & Balance Strip
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = surfaceSubtle,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!isFree) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                        contentDescription = "Sperx price",
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isFree -> "Free Collectible"
+                                        isOwned -> "Already Owned"
+                                        else -> "${item.sperxPrice} Sperx"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isFree || isOwned) Color(0xFF16A34A) else inkPrimary,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Balance:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = inkSecondary,
+                                )
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "$sperxBalance",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = inkPrimary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isOwned && !canAfford) {
+                        Text(
+                            text = "You need ${item.sperxPrice.toLong() - sperxBalance} more Sperx to unlock this item.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFDC2626),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { previewItem = null },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Text("Close", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = {
+                                when {
+                                    isOwned && isEquipped -> {
+                                        unequipCategory(item.parsedCategory)
+                                        previewItem = null
+                                    }
+                                    isOwned -> {
+                                        equipItem(item)
+                                        previewItem = null
+                                    }
+                                    !canAfford -> {
+                                        previewItem = null
+                                        onOpenSubscription()
+                                    }
+                                    else -> {
+                                        purchasingItem = item
+                                        verifyError = null
+                                        verifySuccessTitle = "Unlocked!"
+                                        verifySuccessSubtitle = "${item.title} is now equipped."
+                                        verifyPhase = PaymentVerificationPhase.VERIFYING
+                                        previewItem = null
+                                        onPurchaseCosmetic(item) { ok, msg ->
+                                            if (ok) {
+                                                equipItem(item)
+                                                verifySuccessSubtitle = msg
+                                                verifyPhase = PaymentVerificationPhase.SUCCESS
+                                            } else {
+                                                verifyError = msg
+                                                verifyPhase = PaymentVerificationPhase.ERROR
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentBg,
+                                contentColor = accentFg,
+                            ),
+                            modifier = Modifier
+                                .weight(1.6f)
+                                .height(48.dp)
+                                .testTag("studio_preview_action_button"),
+                        ) {
+                            when {
+                                isOwned && isEquipped -> {
+                                    Text("Unequip", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                                isOwned -> {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Equip", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                                !canAfford -> {
+                                    Text("Top Up Sperx", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                                else -> {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_sperx_coin),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Buy for ${item.sperxPrice} Sperx",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (verifyPhase != PaymentVerificationPhase.IDLE) {
+        PaymentVerificationModal(
+            phase = verifyPhase,
+            title = "Verifying Purchase",
+            subtitle = "Checking Sperx balance and unlocking ${purchasingItem?.title ?: "collectible"}…",
+            successTitle = verifySuccessTitle,
+            successSubtitle = verifySuccessSubtitle,
+            errorMessage = verifyError,
+            primaryButtonText = "Awesome",
+            onRetry = purchasingItem?.let { retryItem ->
+                {
+                    verifyError = null
+                    verifyPhase = PaymentVerificationPhase.VERIFYING
+                    onPurchaseCosmetic(retryItem) { ok, msg ->
+                        if (ok) {
+                            equipItem(retryItem)
+                            verifySuccessSubtitle = msg
+                            verifyPhase = PaymentVerificationPhase.SUCCESS
+                        } else {
+                            verifyError = msg
+                            verifyPhase = PaymentVerificationPhase.ERROR
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                verifyPhase = PaymentVerificationPhase.IDLE
+                verifyError = null
+            },
+        )
     }
 }

@@ -1,11 +1,13 @@
 package com.example.screentime
 
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import com.example.smartcontrols.SmartControlsPermissions
 import com.google.firebase.Firebase
@@ -58,6 +60,16 @@ object ScreenTimeRepository {
     fun dayKeyForOffset(daysAgo: Int): String {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
+        return dayFmt.get()!!.format(cal.time)
+    }
+
+    fun dayKeyForDate(year: Int, monthZeroBased: Int, dayOfMonth: Int): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, monthZeroBased)
+            set(Calendar.DAY_OF_MONTH, dayOfMonth)
+            set(Calendar.HOUR_OF_DAY, 12)
+        }
         return dayFmt.get()!!.format(cal.time)
     }
 
@@ -147,10 +159,12 @@ object ScreenTimeRepository {
         if (!hasUsageStatsAccess(context)) return 0L
         val (startMs, endMs) = dayRangeMillis(todayKey())
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return 0L
+        val fromEvents = computeExactPerPackageFromEvents(usm, startMs, endMs)[packageName]
+        if (fromEvents != null && fromEvents > 0L) return fromEvents
         val stats = runCatching { usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs) }.getOrNull()
             ?: return 0L
         return stats
-            .filter { it.packageName == packageName }
+            .filter { it.packageName == packageName && it.lastTimeUsed >= startMs }
             .maxOfOrNull { it.totalTimeInForeground } ?: 0L
     }
 
@@ -163,6 +177,50 @@ object ScreenTimeRepository {
             return limitMin to usedMs
         }
         return null
+    }
+
+    private fun computeExactPerPackageFromEvents(
+        usm: UsageStatsManager,
+        startMs: Long,
+        endMs: Long,
+    ): Map<String, Long> {
+        val events = runCatching { usm.queryEvents(startMs, endMs) }.getOrNull() ?: return emptyMap()
+        val totals = HashMap<String, Long>()
+        val openStarts = HashMap<String, Long>()
+        val ev = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(ev)
+            val pkg = ev.packageName ?: continue
+            val ts = ev.timeStamp.coerceIn(startMs, endMs)
+            val isResume = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    @Suppress("DEPRECATION")
+                    ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND)
+            val isPause = ev.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    @Suppress("DEPRECATION")
+                    ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND)
+            if (isResume) {
+                if (!openStarts.containsKey(pkg)) {
+                    openStarts[pkg] = ts
+                }
+            } else if (isPause) {
+                val began = openStarts.remove(pkg)
+                if (began != null && ts > began) {
+                    val delta = (ts - began).coerceAtMost(8L * 3_600_000L)
+                    totals[pkg] = (totals[pkg] ?: 0L) + delta
+                }
+            }
+        }
+        // Close any still-foreground app cleanly at endMs (cap single ongoing session to 2h for safety)
+        openStarts.forEach { (pkg, began) ->
+            if (endMs > began) {
+                val delta = (endMs - began).coerceAtMost(2L * 3_600_000L)
+                totals[pkg] = (totals[pkg] ?: 0L) + delta
+            }
+        }
+        return totals
     }
 
     suspend fun loadDayUsage(context: Context, dayKey: String): ScreenTimeDayRecord = withContext(Dispatchers.IO) {
@@ -181,20 +239,32 @@ object ScreenTimeRepository {
                 .toSet()
         }.getOrDefault(emptySet())
 
-        val rawStats = runCatching {
-            usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
-        }.getOrNull().orEmpty()
-
-        // Aggregate per package using maxOf for the same day bucket to avoid double-counting overlapping intervals
+        // Prefer exact UsageEvents pairing for accurate day-bounded screen time
+        val eventTotals = computeExactPerPackageFromEvents(usm, startMs, endMs)
         val perPkg = HashMap<String, Long>()
-        for (item in rawStats) {
-            val pkg = item.packageName ?: continue
-            val fg = item.totalTimeInForeground
-            if (fg <= 10_000L) continue // ignore sub-10s background noise
-            if (pkg == context.packageName) continue
-            if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) continue
-            val prev = perPkg[pkg] ?: 0L
-            if (fg > prev) perPkg[pkg] = fg
+        if (eventTotals.isNotEmpty()) {
+            for ((pkg, ms) in eventTotals) {
+                if (ms < 15_000L) continue
+                if (pkg == context.packageName) continue
+                if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) continue
+                perPkg[pkg] = ms
+            }
+        }
+        // Fallback/supplement for older days whose raw events rolled off Android's 7-day buffer
+        if (perPkg.isEmpty()) {
+            val rawStats = runCatching {
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
+            }.getOrNull().orEmpty()
+            for (item in rawStats) {
+                val pkg = item.packageName ?: continue
+                if (item.lastTimeUsed < startMs) continue
+                val fg = item.totalTimeInForeground
+                if (fg <= 15_000L) continue
+                if (pkg == context.packageName) continue
+                if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) continue
+                val prev = perPkg[pkg] ?: 0L
+                if (fg > prev) perPkg[pkg] = fg
+            }
         }
 
         val limits = getAllLimits(context)
@@ -210,17 +280,31 @@ object ScreenTimeRepository {
             }
 
         val totalMs = sortedApps.sumOf { it.usageMillis }
-        // Cache locally for fast average fallback
-        context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_CACHE_DAYS_PREFIX + dayKey, totalMs)
-            .apply()
+        if (totalMs > 0L) {
+            context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_CACHE_DAYS_PREFIX + dayKey, totalMs)
+                .apply()
+        }
 
         ScreenTimeDayRecord(
             dayKey = dayKey,
             totalMillis = totalMs,
             topApps = sortedApps,
         )
+    }
+
+    fun loadLocalHistorySummaries(context: Context): List<ScreenTimeCloudDaySummary> {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+        return sp.all.mapNotNull { (k, v) ->
+            if (k.startsWith(KEY_CACHE_DAYS_PREFIX) && v is Long && v > 0L) {
+                ScreenTimeCloudDaySummary(
+                    dayKey = k.removePrefix(KEY_CACHE_DAYS_PREFIX),
+                    totalMillis = v,
+                    appCount = 0,
+                )
+            } else null
+        }.sortedByDescending { it.dayKey }
     }
 
     suspend fun syncDayToFirestore(record: ScreenTimeDayRecord) = withContext(Dispatchers.IO) {
@@ -231,13 +315,13 @@ object ScreenTimeRepository {
             mapOf(
                 "packageName" to entry.packageName,
                 "appName" to entry.appName.take(80),
-                "usageMillis" to entry.usageMillis,
+                "usageMillis" to entry.usageMillis.coerceIn(0L, 86_400_000L),
                 "limitMinutes" to entry.limitMinutes,
             )
         }
         val payload = hashMapOf<String, Any>(
             "dayKey" to record.dayKey,
-            "totalMillis" to record.totalMillis,
+            "totalMillis" to record.totalMillis.coerceIn(0L, 86_400_000L),
             "appCount" to record.topApps.size,
             "topApps" to appsPayload,
             "updatedAtMs" to System.currentTimeMillis(),
@@ -254,13 +338,7 @@ object ScreenTimeRepository {
 
     suspend fun fetchCloudDayHistory(context: Context): List<ScreenTimeCloudDaySummary> = withContext(Dispatchers.IO) {
         val localMap = LinkedHashMap<String, ScreenTimeCloudDaySummary>()
-        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
-        sp.all.forEach { (k, v) ->
-            if (k.startsWith(KEY_CACHE_DAYS_PREFIX) && v is Long && v > 0L) {
-                val dk = k.removePrefix(KEY_CACHE_DAYS_PREFIX)
-                localMap[dk] = ScreenTimeCloudDaySummary(dayKey = dk, totalMillis = v, appCount = 0)
-            }
-        }
+        loadLocalHistorySummaries(context).forEach { localMap[it.dayKey] = it }
         val uid = Firebase.auth.currentUser?.uid
         if (uid != null) {
             runCatching {
@@ -329,18 +407,18 @@ object ScreenTimeRepository {
         }
     }
 
-    fun formatDayLabelShort(dayKey: String): Pair<String, String> {
-        val parsed = runCatching { dayFmt.get()!!.parse(dayKey) }.getOrNull() ?: return dayKey to ""
-        val dow = SimpleDateFormat("EEE", Locale.US).format(parsed)
-        val dayNum = SimpleDateFormat("d", Locale.US).format(parsed)
-        return dow to dayNum
-    }
-
     fun formatDayLabelLong(dayKey: String): String {
         if (dayKey == todayKey()) return "Today"
         if (dayKey == dayKeyForOffset(1)) return "Yesterday"
         val parsed = runCatching { dayFmt.get()!!.parse(dayKey) }.getOrNull() ?: return dayKey
-        return SimpleDateFormat("EEE, MMM d", Locale.US).format(parsed)
+        return SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(parsed)
+    }
+
+    fun parseDayKeyToCal(dayKey: String): Calendar {
+        val cal = Calendar.getInstance()
+        val parsed = runCatching { dayFmt.get()!!.parse(dayKey) }.getOrNull()
+        if (parsed != null) cal.time = parsed
+        return cal
     }
 
     private fun dayRangeMillis(dayKey: String): Pair<Long, Long> {

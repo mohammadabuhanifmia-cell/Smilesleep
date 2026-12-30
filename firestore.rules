@@ -520,6 +520,19 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      match /owned_cosmetics/{itemId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(itemId)
+          && incoming().keys().hasAll(['itemId', 'purchasedAtMs'])
+          && incoming().keys().hasOnly(['itemId', 'title', 'sperxPrice', 'purchasedAtMs'])
+          && incoming().itemId == itemId
+          && incoming().purchasedAtMs is number
+          && (!('title' in incoming()) || (incoming().title is string && incoming().title.size() <= 100))
+          && (!('sperxPrice' in incoming()) || (incoming().sperxPrice is number && incoming().sperxPrice >= 0 && incoming().sperxPrice <= 100000));
+        allow delete: if isOwner(userId);
+      }
+
       match /private_keys/{provider} {
         allow get, list: if isOwner(userId);
         allow create, update: if isOwner(userId)
@@ -590,11 +603,12 @@ service cloud.firestore {
 
     function isValidArenaCosmetic(d) {
       return d.keys().hasAll(['title', 'category', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['title', 'category', 'imageUrl', 'isProOnly', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'category', 'imageUrl', 'isProOnly', 'sperxPrice', 'createdBy', 'createdAt', 'updatedAt'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
         && d.category is string && isValidArenaCosmeticCategory(d.category)
         && isValidCosmeticImage(d.imageUrl)
         && d.isProOnly is bool
+        && (!('sperxPrice' in d) || (d.sperxPrice is number && d.sperxPrice >= 0 && d.sperxPrice <= 100000))
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;

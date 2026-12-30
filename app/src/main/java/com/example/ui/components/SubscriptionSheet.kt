@@ -1226,6 +1226,8 @@ private fun CreditTopUpFormContent(
     val smile = SmileTheme.colors
     val mono = rememberMonoPalette()
     val sperxRate = remember(pricing.countryCode) { SperxPricingHelper.rateForCountry(pricing.countryCode) }
+    var verifyPhase by remember { mutableStateOf(PaymentVerificationPhase.IDLE) }
+    var verifyError by remember { mutableStateOf<String?>(null) }
 
     val packs = remember {
         listOf(
@@ -1548,6 +1550,8 @@ private fun CreditTopUpFormContent(
             onClick = {
                 busy = true
                 feedback = null
+                verifyError = null
+                verifyPhase = PaymentVerificationPhase.VERIFYING
                 onPurchaseWithWallet(
                     effectiveCredits,
                     sperxCost,
@@ -1557,8 +1561,11 @@ private fun CreditTopUpFormContent(
                     busy = false
                     if (ok) {
                         successMessage = msg
+                        verifyPhase = PaymentVerificationPhase.SUCCESS
                     } else {
                         feedback = msg
+                        verifyError = msg
+                        verifyPhase = PaymentVerificationPhase.ERROR
                     }
                 }
             },
@@ -1677,12 +1684,17 @@ private fun CreditTopUpFormContent(
                 }
                 busy = true
                 feedback = null
+                verifyError = null
+                verifyPhase = PaymentVerificationPhase.VERIFYING
                 onSubmitOrder(selectedMethod, "$effectiveCredits cr • $localTotalLabel", trxInput.trim()) { ok, msg ->
                     busy = false
                     if (ok) {
-                        onBack()
+                        successMessage = msg.ifBlank { "Your order has been submitted for verification!" }
+                        verifyPhase = PaymentVerificationPhase.SUCCESS
                     } else {
                         feedback = msg
+                        verifyError = msg
+                        verifyPhase = PaymentVerificationPhase.ERROR
                     }
                 }
             },
@@ -1714,6 +1726,21 @@ private fun CreditTopUpFormContent(
             color = mono.muted,
         )
     }
+
+    PaymentVerificationModal(
+        phase = verifyPhase,
+        title = "Verifying Purchase",
+        subtitle = "Confirming your payment details and updating your balance...",
+        successTitle = "Purchase Successful!",
+        successSubtitle = successMessage ?: "Your purchase is complete.",
+        errorMessage = verifyError,
+        primaryButtonText = "Done",
+        onDismiss = {
+            val wasOk = verifyPhase == PaymentVerificationPhase.SUCCESS
+            verifyPhase = PaymentVerificationPhase.IDLE
+            if (wasOk) onBack()
+        },
+    )
 }
 
 @Composable

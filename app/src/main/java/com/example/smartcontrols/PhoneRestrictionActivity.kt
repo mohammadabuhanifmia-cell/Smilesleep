@@ -9,12 +9,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,8 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,6 +95,28 @@ class PhoneRestrictionActivity : ComponentActivity() {
         }
     }
 
+    private var pendingVoiceSmsNumber: String = ""
+
+    private val voiceSmsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            .orEmpty()
+            .trim()
+        val number = pendingVoiceSmsNumber
+        pendingVoiceSmsNumber = ""
+        val uri = if (number.isBlank()) Uri.parse("smsto:") else Uri.parse("smsto:${Uri.encode(number)}")
+        val smsIntent = Intent(Intent.ACTION_SENDTO, uri).apply {
+            if (spoken.isNotBlank()) putExtra("sms_body", spoken)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching { startActivity(smsIntent) }.onFailure {
+            Toast.makeText(this, "Could not open SMS app.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -106,16 +130,15 @@ class PhoneRestrictionActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        PhoneRestrictionDndHelper.enableRestrictionDnd(this)
         postOngoingNotification()
-        runCatching { startLockTask() }
 
         setContent {
             MaterialTheme {
                 PhoneRestrictionScreen(
                     context = this,
                     onFinished = {
-                        runCatching { stopLockTask() }
+                        PhoneRestrictionDndHelper.restoreDndIfOwned(this)
                         cancelNotification(this)
                         finish()
                     },
@@ -132,17 +155,20 @@ class PhoneRestrictionActivity : ComponentActivity() {
                         }
                         runCatching { startActivity(intent) }
                     },
-                    onOpenWhatsApp = { rawNumber ->
-                        val digits = rawNumber.filter { it.isDigit() }
-                        val intent = if (digits.length >= 6) {
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
-                        } else {
-                            packageManager.getLaunchIntentForPackage("com.whatsapp")
-                                ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/"))
+                    onOpenTalkingSms = { rawNumber ->
+                        pendingVoiceSmsNumber = rawNumber
+                        val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your SMS message")
                         }
-                        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        runCatching { startActivity(intent) }.onFailure {
-                            Toast.makeText(this, "WhatsApp is not installed.", Toast.LENGTH_SHORT).show()
+                        runCatching {
+                            voiceSmsLauncher.launch(voiceIntent)
+                        }.onFailure {
+                            val uri = if (rawNumber.isBlank()) Uri.parse("smsto:") else Uri.parse("smsto:${Uri.encode(rawNumber)}")
+                            val fallback = Intent(Intent.ACTION_SENDTO, uri).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            runCatching { startActivity(fallback) }
                         }
                     },
                     onOpenCamera = {
@@ -160,6 +186,7 @@ class PhoneRestrictionActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (!PhoneRestrictionPrefs.isRestrictionActiveNow(this)) {
+            PhoneRestrictionDndHelper.restoreDndIfOwned(this)
             cancelNotification(this)
         }
         super.onDestroy()
@@ -198,7 +225,7 @@ private fun PhoneRestrictionScreen(
     onFinished: () -> Unit,
     onOpenDialCall: (String) -> Unit,
     onOpenSms: (String) -> Unit,
-    onOpenWhatsApp: (String) -> Unit,
+    onOpenTalkingSms: (String) -> Unit,
     onOpenCamera: () -> Unit,
 ) {
     BackHandler { /* keep restricted until timer finishes or emergency exit code entered */ }
@@ -217,9 +244,11 @@ private fun PhoneRestrictionScreen(
             val current = System.currentTimeMillis()
             nowMs = current
             if (!PhoneRestrictionPrefs.isRestrictionActiveNow(context, current)) {
+                PhoneRestrictionDndHelper.restoreDndIfOwned(context)
                 onFinished()
                 break
             }
+            PhoneRestrictionDndHelper.enableRestrictionDnd(context)
             delay(1_000L)
         }
     }
@@ -285,9 +314,9 @@ private fun PhoneRestrictionScreen(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Calls, SMS, WhatsApp, and Camera remain available below.",
+                text = "Only Calls, SMS, Talking SMS, and Camera are allowed. Other apps & notifications are paused.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.45f),
+                color = Color.White.copy(alpha = 0.52f),
                 textAlign = TextAlign.Center,
             )
         }
@@ -476,14 +505,14 @@ private fun PhoneRestrictionScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { onOpenWhatsApp(dialedText) },
+                            onClick = { onOpenTalkingSms(dialedText) },
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                            Icon(Icons.Rounded.Chat, contentDescription = "WhatsApp", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Mic, contentDescription = "Talking SMS", tint = Color.White, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Open WhatsApp Call / Chat", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Talking SMS (Speak to Send SMS)", color = Color.White, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

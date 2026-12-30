@@ -2708,13 +2708,49 @@ private fun SmilesleepMainApp(
             )
         }
 
+        val senderProfilesByUid = remember(arenaDirectory, peerProfilesCache) {
+            buildMap<String, com.example.data.ArenaUserProfile> {
+                arenaDirectory.forEach { member ->
+                    put(
+                        member.userId,
+                        com.example.data.ArenaUserProfile(
+                            userId = member.userId,
+                            handle = member.handle,
+                            displayName = member.displayName,
+                            phoneNumber = "",
+                            phoneNormalized = "",
+                            birthDate = "",
+                            bio = member.bio,
+                            avatarBase64 = member.avatarBase64,
+                            countryCode = member.countryCode,
+                            isPro = member.isPro,
+                            nameplateId = member.nameplateId,
+                            nameplateUrl = member.nameplateUrl,
+                            profileDesignId = member.profileDesignId,
+                            profileDesignUrl = member.profileDesignUrl,
+                            avatarDecorationId = member.avatarDecorationId,
+                            avatarDecorationUrl = member.avatarDecorationUrl,
+                            profileEffectId = member.profileEffectId,
+                            profileEffectUrl = member.profileEffectUrl,
+                        ),
+                    )
+                }
+                putAll(peerProfilesCache)
+            }
+        }
+
         if (showSubscriptionSheet) {
+            LaunchedEffect(receivedProGifts) {
+                val uids = receivedProGifts.map { it.senderUid }.filter { it.isNotBlank() }
+                if (uids.isNotEmpty()) vm.ensurePeerProfilesLoaded(uids)
+            }
             SubscriptionSheet(
                 entitlement = entitlement,
                 isSignedIn = currentUser != null,
                 isSigningIn = isSigningIn,
                 myCreditOrders = myCreditOrders,
                 receivedGifts = receivedProGifts,
+                senderProfilesByUid = senderProfilesByUid,
                 walletCard = walletCard,
                 initialFocusCards = openSubscriptionFocusCards,
                 promptReason = subscriptionPromptReason,
@@ -2781,8 +2817,14 @@ private fun SmilesleepMainApp(
         }
 
         activeRevealGift?.let { gift ->
+            LaunchedEffect(gift.senderUid) {
+                if (gift.senderUid.isNotBlank()) {
+                    vm.ensurePeerProfilesLoaded(listOf(gift.senderUid))
+                }
+            }
             ProGiftRevealOverlay(
                 gift = gift,
+                senderProfile = senderProfilesByUid[gift.senderUid],
                 onAutoActivatePro = vm::autoActivateProGift,
                 onOpenCardsInSubscription = vm::openCardsFromGiftReveal,
                 onDismiss = vm::dismissGiftReveal,

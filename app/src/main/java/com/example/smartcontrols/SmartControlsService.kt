@@ -97,7 +97,12 @@ class SmartControlsService : Service(), SensorEventListener {
             pollForegroundAppAndCheckGuards()
             if (shouldPollForegroundApps()) {
                 monitorLoopScheduled = true
-                mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+                val nextDelay = if (PhoneRestrictionPrefs.isRestrictionActiveNow(this@SmartControlsService)) {
+                    POLL_INTERVAL_RESTRICTED_MS
+                } else {
+                    POLL_INTERVAL_MS
+                }
+                mainHandler.postDelayed(this, nextDelay)
             }
         }
     }
@@ -193,10 +198,16 @@ class SmartControlsService : Service(), SensorEventListener {
 
     fun applyCurrentConfigs() {
         if (!isAnySmartControlActive(this)) {
+            PhoneRestrictionDndHelper.restoreDndIfOwned(this)
             cancelWatchdog(this)
             stopForegroundSafely()
             stopSelf()
             return
+        }
+        if (PhoneRestrictionPrefs.isRestrictionActiveNow(this)) {
+            PhoneRestrictionDndHelper.enableRestrictionDnd(this)
+        } else {
+            PhoneRestrictionDndHelper.restoreDndIfOwned(this)
         }
         promoteToForeground()
         updateOverlay()
@@ -321,25 +332,19 @@ class SmartControlsService : Service(), SensorEventListener {
 
         // -1) Phone Restriction Mode (schedule, 15-min prayer auto-lock, or manual session)
         if (PhoneRestrictionPrefs.isRestrictionActiveNow(this, now)) {
+            PhoneRestrictionDndHelper.enableRestrictionDnd(this)
             val lowerPkg = rawPkg.lowercase(Locale.US)
-            val allowedDuringRestriction = lowerPkg.contains("dialer") ||
-                lowerPkg.contains("telecom") ||
-                lowerPkg.contains("incallui") ||
-                lowerPkg.contains("phone") ||
-                lowerPkg.contains("camera") ||
-                lowerPkg.contains("mms") ||
-                lowerPkg.contains("messaging") ||
-                lowerPkg.contains("sms") ||
-                lowerPkg == "com.whatsapp" ||
-                lowerPkg == "com.whatsapp.w4b"
+            val allowedDuringRestriction = isAllowedDuringPhoneRestriction(lowerPkg)
             if (!allowedDuringRestriction) {
                 val nowElapsed = SystemClock.elapsedRealtime()
-                if ((nowElapsed - lastRestrictionLaunchElapsedMs) >= 1_000L) {
+                if ((nowElapsed - lastRestrictionLaunchElapsedMs) >= 420L) {
                     lastRestrictionLaunchElapsedMs = nowElapsed
                     PhoneRestrictionActivity.launch(this)
                     return
                 }
             }
+        } else {
+            PhoneRestrictionDndHelper.restoreDndIfOwned(this)
         }
 
         // 0) Hidden Vault App stealth guard (blocks opening vaulted apps outside Smart Files Hider)
@@ -427,6 +432,30 @@ class SmartControlsService : Service(), SensorEventListener {
                 )
             }
         }
+    }
+
+    private fun isAllowedDuringPhoneRestriction(lowerPkg: String): Boolean {
+        if (lowerPkg == packageName.lowercase(Locale.US)) return true
+        // Explicit Dialer, Phone, Telecom, Camera, SMS / MMS, and Talking-SMS speech helpers ONLY
+        return lowerPkg.contains("dialer") ||
+            lowerPkg.contains("telecom") ||
+            lowerPkg.contains("incallui") ||
+            lowerPkg == "com.android.phone" ||
+            lowerPkg == "com.google.android.dialer" ||
+            lowerPkg == "com.samsung.android.dialer" ||
+            lowerPkg == "com.oplus.dialer" ||
+            lowerPkg == "com.coloros.dialer" ||
+            lowerPkg.contains("camera") ||
+            lowerPkg.contains("mms") ||
+            lowerPkg.contains("messaging") ||
+            lowerPkg.contains("sms") ||
+            lowerPkg == "com.google.android.apps.messaging" ||
+            lowerPkg == "com.samsung.android.messaging" ||
+            lowerPkg.contains("tts") ||
+            lowerPkg.contains("speechservices") ||
+            lowerPkg.contains("googlequicksearchbox") ||
+            lowerPkg.contains("permissioncontroller") ||
+            lowerPkg.contains("emergency")
     }
 
     private fun isLauncherPackage(pkg: String): Boolean = runCatching {
@@ -858,6 +887,7 @@ class SmartControlsService : Service(), SensorEventListener {
         private const val FOREGROUND_NOTIF_ID = 9502
         private const val WATCHDOG_REQUEST_CODE = 9503
         private const val POLL_INTERVAL_MS = 280L
+        private const val POLL_INTERVAL_RESTRICTED_MS = 160L
 
         @Volatile
         private var instance: SmartControlsService? = null

@@ -100,6 +100,7 @@ import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.AI_CREDIT_CARD_100_URL
 import com.example.data.AI_CREDIT_CARD_10_URL
 import com.example.data.AI_CREDIT_CARD_50_URL
+import com.example.data.ArenaUserProfile
 import com.example.data.CREDIT_PACK_AMOUNT
 import com.example.data.CreditTopUpOrder
 import com.example.data.PRO_GIFT_CARD_IMAGE_URL
@@ -121,6 +122,7 @@ fun SubscriptionSheet(
     isSigningIn: Boolean = false,
     myCreditOrders: List<CreditTopUpOrder> = emptyList(),
     receivedGifts: List<ProGift> = emptyList(),
+    senderProfilesByUid: Map<String, ArenaUserProfile> = emptyMap(),
     walletCard: WalletCard? = null,
     initialFocusCards: Boolean = false,
     promptReason: String?,
@@ -419,6 +421,7 @@ fun SubscriptionSheet(
                     pricing = pricing,
                     myCreditOrders = myCreditOrders,
                     redeemableGifts = redeemableGifts,
+                    senderProfilesByUid = senderProfilesByUid,
                     onRedeemGiftCard = onRedeemGiftCard,
                     onOpenSendGiftFlow = {
                         onDismiss()
@@ -567,6 +570,7 @@ fun SubscriptionSheet(
                 // Gift Cards Payment Method ("Cards")
                 GiftCardsPaymentSection(
                     redeemableGifts = redeemableGifts,
+                    senderProfilesByUid = senderProfilesByUid,
                     expanded = cardsExpanded,
                     onToggleExpanded = { cardsExpanded = !cardsExpanded },
                     selectedGiftId = selectedGiftId,
@@ -890,6 +894,7 @@ private fun SubscribedActiveView(
     pricing: CountryPricing,
     myCreditOrders: List<CreditTopUpOrder>,
     redeemableGifts: List<ProGift>,
+    senderProfilesByUid: Map<String, ArenaUserProfile> = emptyMap(),
     onRedeemGiftCard: (gift: ProGift, onDone: (Boolean, String) -> Unit) -> Unit,
     onOpenSendGiftFlow: () -> Unit,
     onOpenBuyCredits: () -> Unit,
@@ -969,6 +974,7 @@ private fun SubscribedActiveView(
     if (redeemableGifts.isNotEmpty()) {
         GiftCardsPaymentSection(
             redeemableGifts = redeemableGifts,
+            senderProfilesByUid = senderProfilesByUid,
             expanded = giftsExpanded,
             onToggleExpanded = { giftsExpanded = !giftsExpanded },
             selectedGiftId = selectedGiftId,
@@ -1880,6 +1886,7 @@ private fun SubscriptionPlanCard(
 @Composable
 private fun GiftCardsPaymentSection(
     redeemableGifts: List<ProGift>,
+    senderProfilesByUid: Map<String, ArenaUserProfile> = emptyMap(),
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     selectedGiftId: String?,
@@ -2011,7 +2018,10 @@ private fun GiftCardsPaymentSection(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color.White),
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Text(
                                         text = gift.planLabel,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -2019,13 +2029,29 @@ private fun GiftCardsPaymentSection(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = "From ${gift.senderName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mono.muted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    val senderProf = senderProfilesByUid[gift.senderUid]
+                                    val senderAvatar = gift.senderAvatarBase64?.takeIf { it.isNotBlank() } ?: senderProf?.avatarBase64
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ArenaAvatar(
+                                            displayName = gift.senderName,
+                                            avatarBase64 = senderAvatar,
+                                            isPro = senderProf?.isPro == true,
+                                            ringStyleId = senderProf?.proRingStyle ?: "classic",
+                                            animStyleId = senderProf?.proAnimStyle ?: "none",
+                                            decorationUrl = senderProf?.avatarDecorationUrl,
+                                            size = 20.dp,
+                                        )
+                                        Text(
+                                            text = "From ${gift.senderName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = mono.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 if (isSelected) {
                                     Icon(

@@ -9,6 +9,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.example.R
+import com.example.data.firebase.FirestoreQuotaGuard
 import com.example.smartcontrols.SmartControlsPermissions
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -56,6 +58,13 @@ object ScreenTimeRepository {
     private val appNameCache = ConcurrentHashMap<String, String>()
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
     private val dayFmt = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+
+    @Volatile
+    private var lastCloudSyncDay: String = ""
+    @Volatile
+    private var lastCloudSyncMs: Long = 0L
+    @Volatile
+    private var lastCloudSyncTotalMs: Long = 0L
 
     fun todayKey(): String = dayFmt.get()!!.format(Date())
 
@@ -210,6 +219,8 @@ object ScreenTimeRepository {
         val events = runCatching { usm.queryEvents(startMs, endMs) }.getOrNull() ?: return emptyMap()
         val totals = HashMap<String, Long>()
         val openStarts = HashMap<String, Long>()
+        val seenPkgs = HashSet<String>()
+        var currentForegroundPkg: String? = null
         val ev = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
@@ -225,21 +236,37 @@ object ScreenTimeRepository {
                     @Suppress("DEPRECATION")
                     ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND)
             if (isResume) {
+                // Close any previous foreground app whose pause event was skipped by the OS
+                val prev = currentForegroundPkg
+                if (prev != null && prev != pkg) {
+                    val prevStart = openStarts.remove(prev)
+                    if (prevStart != null && ts > prevStart) {
+                        val delta = (ts - prevStart).coerceAtMost(4L * 3_600_000L)
+                        totals[prev] = (totals[prev] ?: 0L) + delta
+                    }
+                }
+                currentForegroundPkg = pkg
+                seenPkgs.add(pkg)
                 if (!openStarts.containsKey(pkg)) {
                     openStarts[pkg] = ts
                 }
             } else if (isPause) {
                 val began = openStarts.remove(pkg)
+                    ?: if (!seenPkgs.contains(pkg)) startMs else null
+                seenPkgs.add(pkg)
+                if (currentForegroundPkg == pkg) {
+                    currentForegroundPkg = null
+                }
                 if (began != null && ts > began) {
                     val delta = (ts - began).coerceAtMost(8L * 3_600_000L)
                     totals[pkg] = (totals[pkg] ?: 0L) + delta
                 }
             }
         }
-        // Close any still-foreground app cleanly at endMs (cap single ongoing session to 2h for safety)
+        // Close any still-foreground app cleanly at endMs (cap single ongoing session to 4h for safety)
         openStarts.forEach { (pkg, began) ->
             if (endMs > began) {
-                val delta = (endMs - began).coerceAtMost(2L * 3_600_000L)
+                val delta = (endMs - began).coerceAtMost(4L * 3_600_000L)
                 totals[pkg] = (totals[pkg] ?: 0L) + delta
             }
         }
@@ -257,34 +284,39 @@ object ScreenTimeRepository {
         val pm = context.packageManager
         val launchablePkgs = runCatching {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            pm.queryIntentActivities(intent, 0)
                 .mapNotNull { it.activityInfo?.packageName }
                 .toSet()
         }.getOrDefault(emptySet())
 
-        // Prefer exact UsageEvents pairing for accurate day-bounded screen time
+        fun isUserVisibleApp(pkg: String): Boolean {
+            if (pkg == context.packageName) return false
+            if (launchablePkgs.isEmpty()) return true
+            if (pkg in launchablePkgs) return true
+            return runCatching { pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
+        }
+
+        // Prefer exact UsageEvents pairing for accurate day-bounded real-time screen time
         val eventTotals = computeExactPerPackageFromEvents(usm, startMs, endMs)
         val perPkg = HashMap<String, Long>()
         if (eventTotals.isNotEmpty()) {
             for ((pkg, ms) in eventTotals) {
-                if (ms < 15_000L) continue
-                if (pkg == context.packageName) continue
-                if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) continue
+                if (ms < 1_000L) continue
+                if (!isUserVisibleApp(pkg)) continue
                 perPkg[pkg] = ms
             }
         }
-        // Fallback/supplement for older days whose raw events rolled off Android's 7-day buffer
-        if (perPkg.isEmpty()) {
-            val rawStats = runCatching {
-                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
-            }.getOrNull().orEmpty()
-            for (item in rawStats) {
-                val pkg = item.packageName ?: continue
-                if (item.lastTimeUsed < startMs) continue
-                val fg = item.totalTimeInForeground
-                if (fg <= 15_000L) continue
-                if (pkg == context.packageName) continue
-                if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) continue
+        // Supplement with UsageStatsManager interval totals if events missed older/active sessions
+        val rawStats = runCatching {
+            usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
+        }.getOrNull().orEmpty()
+        for (item in rawStats) {
+            val pkg = item.packageName ?: continue
+            if (item.lastTimeUsed < startMs) continue
+            val fg = item.totalTimeInForeground
+            if (fg < 1_000L) continue
+            if (!isUserVisibleApp(pkg)) continue
+            if (perPkg.isEmpty() || (!eventTotals.containsKey(pkg) && fg > 15_000L)) {
                 val prev = perPkg[pkg] ?: 0L
                 if (fg > prev) perPkg[pkg] = fg
             }
@@ -330,10 +362,18 @@ object ScreenTimeRepository {
         }.sortedByDescending { it.dayKey }
     }
 
-    suspend fun syncDayToFirestore(record: ScreenTimeDayRecord) = withContext(Dispatchers.IO) {
+    suspend fun syncDayToFirestore(context: Context, record: ScreenTimeDayRecord) = withContext(Dispatchers.IO) {
+        if (FirestoreQuotaGuard.isBackedOff()) return@withContext
         val uid = Firebase.auth.currentUser?.uid ?: return@withContext
         if (record.totalMillis <= 0L && record.topApps.isEmpty()) return@withContext
-        val db = FirebaseFirestore.getInstance()
+        val now = System.currentTimeMillis()
+        val sameDay = lastCloudSyncDay == record.dayKey
+        val elapsed = now - lastCloudSyncMs
+        val deltaMs = kotlin.math.abs(record.totalMillis - lastCloudSyncTotalMs)
+        if (sameDay && elapsed < 180_000L && deltaMs < 120_000L) return@withContext
+
+        val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+        val db = FirebaseFirestore.getInstance(databaseId)
         val appsPayload = record.topApps.take(25).map { entry ->
             mapOf(
                 "packageName" to entry.packageName,
@@ -347,7 +387,7 @@ object ScreenTimeRepository {
             "totalMillis" to record.totalMillis.coerceIn(0L, 86_400_000L),
             "appCount" to record.topApps.size,
             "topApps" to appsPayload,
-            "updatedAtMs" to System.currentTimeMillis(),
+            "updatedAtMs" to now,
         )
         runCatching {
             db.collection("users")
@@ -356,6 +396,11 @@ object ScreenTimeRepository {
                 .document(record.dayKey)
                 .set(payload, SetOptions.merge())
                 .await()
+            lastCloudSyncDay = record.dayKey
+            lastCloudSyncMs = now
+            lastCloudSyncTotalMs = record.totalMillis
+        }.onFailure { err ->
+            if (FirestoreQuotaGuard.isQuotaError(err)) FirestoreQuotaGuard.markQuotaExceeded()
         }
     }
 
@@ -364,8 +409,9 @@ object ScreenTimeRepository {
         loadLocalHistorySummaries(context).forEach { localMap[it.dayKey] = it }
         val uid = Firebase.auth.currentUser?.uid
         if (uid != null) {
+            val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
             runCatching {
-                val snap = FirebaseFirestore.getInstance()
+                val snap = FirebaseFirestore.getInstance(databaseId)
                     .collection("users")
                     .document(uid)
                     .collection("screen_time_days")
@@ -389,8 +435,9 @@ object ScreenTimeRepository {
 
     suspend fun fetchCloudDayDetail(context: Context, dayKey: String): ScreenTimeDayRecord? = withContext(Dispatchers.IO) {
         val uid = Firebase.auth.currentUser?.uid ?: return@withContext null
+        val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
         runCatching {
-            val doc = FirebaseFirestore.getInstance()
+            val doc = FirebaseFirestore.getInstance(databaseId)
                 .collection("users")
                 .document(uid)
                 .collection("screen_time_days")

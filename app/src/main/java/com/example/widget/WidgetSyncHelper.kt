@@ -15,6 +15,8 @@ object WidgetSyncHelper {
     private const val KEY_NEXT_ALARM_SUMMARY = "next_alarm_summary"
     private const val KEY_PRAYER_LAT = "prayer_lat"
     private const val KEY_PRAYER_LON = "prayer_lon"
+    private const val KEY_PRAYER_LAT_BITS = "prayer_lat_bits"
+    private const val KEY_PRAYER_LON_BITS = "prayer_lon_bits"
     private const val KEY_PRAYER_CITY = "prayer_city"
     private const val KEY_PRAYER_METHOD = "prayer_method"
     private const val KEY_PRAYER_ASR = "prayer_asr"
@@ -49,9 +51,13 @@ object WidgetSyncHelper {
         sp.edit().apply {
             putString(KEY_NEXT_ALARM_SUMMARY, alarmText)
             if (prefs.prayerLatitude != null && prefs.prayerLongitude != null) {
+                putLong(KEY_PRAYER_LAT_BITS, java.lang.Double.doubleToRawLongBits(prefs.prayerLatitude))
+                putLong(KEY_PRAYER_LON_BITS, java.lang.Double.doubleToRawLongBits(prefs.prayerLongitude))
                 putFloat(KEY_PRAYER_LAT, prefs.prayerLatitude.toFloat())
                 putFloat(KEY_PRAYER_LON, prefs.prayerLongitude.toFloat())
             } else {
+                remove(KEY_PRAYER_LAT_BITS)
+                remove(KEY_PRAYER_LON_BITS)
                 remove(KEY_PRAYER_LAT)
                 remove(KEY_PRAYER_LON)
             }
@@ -65,11 +71,22 @@ object WidgetSyncHelper {
 
     fun readSnapshot(context: Context): WidgetSnapshot {
         val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val hasLat = sp.contains(KEY_PRAYER_LAT) && sp.contains(KEY_PRAYER_LON)
+        val hasBits = sp.contains(KEY_PRAYER_LAT_BITS) && sp.contains(KEY_PRAYER_LON_BITS)
+        val hasFloat = sp.contains(KEY_PRAYER_LAT) && sp.contains(KEY_PRAYER_LON)
+        val lat = when {
+            hasBits -> java.lang.Double.longBitsToDouble(sp.getLong(KEY_PRAYER_LAT_BITS, 0L))
+            hasFloat -> sp.getFloat(KEY_PRAYER_LAT, 0f).toDouble()
+            else -> null
+        }
+        val lon = when {
+            hasBits -> java.lang.Double.longBitsToDouble(sp.getLong(KEY_PRAYER_LON_BITS, 0L))
+            hasFloat -> sp.getFloat(KEY_PRAYER_LON, 0f).toDouble()
+            else -> null
+        }
         return WidgetSnapshot(
             nextAlarmSummary = sp.getString(KEY_NEXT_ALARM_SUMMARY, null) ?: "Open Smilesleep for alarms",
-            latitude = if (hasLat) sp.getFloat(KEY_PRAYER_LAT, 0f).toDouble() else null,
-            longitude = if (hasLat) sp.getFloat(KEY_PRAYER_LON, 0f).toDouble() else null,
+            latitude = lat,
+            longitude = lon,
             cityName = sp.getString(KEY_PRAYER_CITY, null)?.takeIf { it.isNotBlank() },
             calcMethodId = sp.getString(KEY_PRAYER_METHOD, null) ?: "MWL",
             asrSchoolId = sp.getString(KEY_PRAYER_ASR, null) ?: "SHAFI",

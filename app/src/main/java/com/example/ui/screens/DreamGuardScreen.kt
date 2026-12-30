@@ -524,7 +524,7 @@ private fun SleepingProfileHero(
                     source = designUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = if (mono.isNight) 0.22f else 0.12f,
+                    alpha = if (mono.isNight) 0.14f else 0.08f,
                     modifier = Modifier.matchParentSize(),
                 )
             }

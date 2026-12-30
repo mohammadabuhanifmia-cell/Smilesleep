@@ -107,6 +107,43 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal object AppLockBrightnessHelper {
+    private var savedOriginalBrightness: Float? = null
+
+    fun applyFillLight(window: android.view.Window?) {
+        window ?: return
+        val lp = window.attributes ?: return
+        if (savedOriginalBrightness == null) {
+            val current = lp.screenBrightness
+            savedOriginalBrightness = if (current >= 0.85f) {
+                android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                current
+            }
+        }
+        if (kotlin.math.abs(lp.screenBrightness - 0.94f) > 0.01f) {
+            lp.screenBrightness = 0.94f
+            window.attributes = lp
+        }
+    }
+
+    fun restore(window: android.view.Window?) {
+        val target = savedOriginalBrightness
+        savedOriginalBrightness = null
+        window ?: return
+        val lp = window.attributes ?: return
+        val safeRestore = when {
+            target != null && target < 0.85f -> target
+            lp.screenBrightness >= 0.85f -> android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            else -> return
+        }
+        if (lp.screenBrightness != safeRestore) {
+            lp.screenBrightness = safeRestore
+            window.attributes = lp
+        }
+    }
+}
+
 @Composable
 fun AppLockSecretSetupDialog(
     lockType: AppLockType,
@@ -332,24 +369,25 @@ fun AppLockFaceEnrollDialog(
     val fillLightActive = !enrolledCompleted && (lastAnalysis.needsFillLight || lastAnalysis.isTooDark)
 
     // Gently boost display brightness while enrolling in a dim room so the face is illuminated cleanly
-    DisposableEffect(fillLightActive, context) {
-        val window = (context as? android.app.Activity)?.window
-        val prevBrightness = window?.attributes?.screenBrightness ?: -1f
-        if (fillLightActive && window != null) {
-            runCatching {
-                val attrs = window.attributes
-                attrs.screenBrightness = 0.94f
-                window.attributes = attrs
+    val activityWindow = (context as? android.app.Activity)?.window
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(fillLightActive, activityWindow, lifecycleOwner) {
+        if (fillLightActive) {
+            AppLockBrightnessHelper.applyFillLight(activityWindow)
+        } else {
+            AppLockBrightnessHelper.restore(activityWindow)
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            ) {
+                AppLockBrightnessHelper.restore(activityWindow)
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            if (fillLightActive && window != null) {
-                runCatching {
-                    val attrs = window.attributes
-                    attrs.screenBrightness = prevBrightness
-                    window.attributes = attrs
-                }
-            }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            AppLockBrightnessHelper.restore(activityWindow)
         }
     }
 

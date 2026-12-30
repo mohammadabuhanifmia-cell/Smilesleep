@@ -352,25 +352,26 @@ fun AppLockScreenContent(
         }
     }
 
-    // Temporarily brighten screen like Apple Retina Flash when Fill-Light activates in dark rooms
-    DisposableEffect(fillLightActive, context) {
-        val window = (context as? android.app.Activity)?.window
-        val previousBrightness = window?.attributes?.screenBrightness ?: -1f
-        if (fillLightActive && window != null) {
-            runCatching {
-                val attrs = window.attributes
-                attrs.screenBrightness = 0.94f
-                window.attributes = attrs
+    // Temporarily brighten screen when Fill-Light activates and ALWAYS restore original brightness
+    val activityWindow = (context as? android.app.Activity)?.window
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(fillLightActive && !unlockedTriggered, activityWindow, lifecycleOwner) {
+        if (fillLightActive && !unlockedTriggered) {
+            AppLockBrightnessHelper.applyFillLight(activityWindow)
+        } else {
+            AppLockBrightnessHelper.restore(activityWindow)
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            ) {
+                AppLockBrightnessHelper.restore(activityWindow)
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            if (fillLightActive && window != null) {
-                runCatching {
-                    val attrs = window.attributes
-                    attrs.screenBrightness = previousBrightness
-                    window.attributes = attrs
-                }
-            }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            AppLockBrightnessHelper.restore(activityWindow)
         }
     }
 

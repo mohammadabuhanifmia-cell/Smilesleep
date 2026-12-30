@@ -42,6 +42,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
@@ -583,7 +584,7 @@ class FirestoreArenaRepository(context: Context) {
             reactions = stringMap("reactions"),
             deliveredToUids = stringList("deliveredToUids"),
             readByUids = stringList("readByUids"),
-            isPendingLocal = false,
+            isPendingLocal = metadata.hasPendingWrites(),
             createdAt = tsMillis("createdAt", now),
             updatedAt = tsMillis("updatedAt", now),
         )
@@ -672,10 +673,21 @@ class FirestoreArenaRepository(context: Context) {
             ?: throw IllegalStateException("Please sign in with Google to enter Chat Arena.")
 
     private fun mapError(error: Throwable, fallback: String): Exception {
+        if (FirestoreQuotaGuard.isQuotaError(error)) {
+            FirestoreQuotaGuard.markQuotaExceeded()
+            return IllegalStateException(
+                "Cloud write limit temporarily reached — changes will sync automatically.",
+                error,
+            )
+        }
         val fs = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         val msg = when (fs?.code) {
+            FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> {
+                FirestoreQuotaGuard.markQuotaExceeded()
+                "Cloud write limit temporarily reached — changes will sync automatically."
+            }
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
                 "$fallback (permission denied — please sign in again or refresh)."
             FirebaseFirestoreException.Code.UNAVAILABLE ->
@@ -1848,7 +1860,7 @@ class FirestoreArenaRepository(context: Context) {
             // Single whereArrayContains aligns 100% with security rule without requiring composite index
             baseRef.whereArrayContains("memberUids", currentUid)
         }
-        return query.snapshots()
+        return query.snapshots(MetadataChanges.INCLUDE)
             .map { snap ->
                 val list = snap.documents.mapNotNull { doc ->
                     doc.toArenaMessageOrNull()
@@ -1883,6 +1895,7 @@ class FirestoreArenaRepository(context: Context) {
         mediaName: String? = null,
         mediaMime: String? = null,
         mediaSizeBytes: Long = 0L,
+        clearActiveTyping: Boolean = false,
     ): Result<Unit> = try {
         val uid = requireUid()
         val isGlobal = isRegionalLoungeChatId(chatId)
@@ -2011,7 +2024,8 @@ class FirestoreArenaRepository(context: Context) {
         batch.set(roomRef, roomPayload, SetOptions.merge())
         batch.set(msgRef, msgPayload)
         batch.commit().await()
-        if (!isGlobal) {
+        FirestoreQuotaGuard.markWriteSucceeded()
+        if (!isGlobal && clearActiveTyping) {
             runCatching {
                 roomRef.update(
                     mapOf(
@@ -2029,13 +2043,12 @@ class FirestoreArenaRepository(context: Context) {
     }
 
     suspend fun markMessagesDelivered(chatId: String, messageIds: List<String>, uid: String) {
-        if (messageIds.isEmpty()) return
+        if (messageIds.isEmpty() || FirestoreQuotaGuard.isBackedOff()) return
+        if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) return
         runCatching {
             val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
             val msgsRef = roomRef.collection(SUBCOLLECTION_MESSAGES)
-            val targetIds = messageIds.take(40)
-            val roomSnap = runCatching { roomRef.get().await() }.getOrNull()
-            val lastMsgId = roomSnap?.getString("lastMessageId").orEmpty()
+            val targetIds = messageIds.distinct().take(25)
             val batch = db.batch()
             targetIds.forEach { msgId ->
                 batch.update(
@@ -2046,38 +2059,37 @@ class FirestoreArenaRepository(context: Context) {
                     ),
                 )
             }
-            if (roomSnap?.exists() == true && lastMsgId.isNotBlank() && lastMsgId in targetIds) {
+            batch.update(
+                roomRef,
+                mapOf(
+                    "lastMessageDeliveredToUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            batch.commit().await()
+        }.onFailure { err ->
+            if (FirestoreQuotaGuard.isQuotaError(err)) FirestoreQuotaGuard.markQuotaExceeded()
+        }
+    }
+
+    suspend fun markMessagesRead(chatId: String, messageIds: List<String>, uid: String): Result<Unit> {
+        if (messageIds.isEmpty() || FirestoreQuotaGuard.isBackedOff()) return Result.success(Unit)
+        if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) return Result.success(Unit)
+        return try {
+            val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
+            val msgsRef = roomRef.collection(SUBCOLLECTION_MESSAGES)
+            val targetIds = messageIds.distinct().take(30)
+            val batch = db.batch()
+            targetIds.forEach { msgId ->
                 batch.update(
-                    roomRef,
+                    msgsRef.document(msgId),
                     mapOf(
-                        "lastMessageDeliveredToUids" to FieldValue.arrayUnion(uid),
+                        "deliveredToUids" to FieldValue.arrayUnion(uid),
+                        "readByUids" to FieldValue.arrayUnion(uid),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )
             }
-            batch.commit().await()
-        }
-    }
-
-    suspend fun markMessagesRead(chatId: String, messageIds: List<String>, uid: String): Result<Unit> = try {
-        if (messageIds.isEmpty()) return Result.success(Unit)
-        val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
-        val msgsRef = roomRef.collection(SUBCOLLECTION_MESSAGES)
-        val targetIds = messageIds.take(50)
-        val roomSnap = runCatching { roomRef.get().await() }.getOrNull()
-        val lastMsgId = roomSnap?.getString("lastMessageId").orEmpty()
-        val batch = db.batch()
-        targetIds.forEach { msgId ->
-            batch.update(
-                msgsRef.document(msgId),
-                mapOf(
-                    "deliveredToUids" to FieldValue.arrayUnion(uid),
-                    "readByUids" to FieldValue.arrayUnion(uid),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-        }
-        if (roomSnap?.exists() == true && lastMsgId.isNotBlank() && lastMsgId in targetIds) {
             batch.update(
                 roomRef,
                 mapOf(
@@ -2086,13 +2098,13 @@ class FirestoreArenaRepository(context: Context) {
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(mapError(e, "Failed to mark read."))
         }
-        batch.commit().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(mapError(e, "Failed to mark read."))
     }
 
     suspend fun markAllUnreadInChatAsRead(chatId: String, uid: String): Result<Unit> = try {
@@ -2306,6 +2318,7 @@ class FirestoreArenaRepository(context: Context) {
     // --- Presence Heartbeat, Typing Indicators, Pinned Lounge Announcements, Blocks & Reports ---
 
     suspend fun touchPresence() {
+        if (FirestoreQuotaGuard.isBackedOff()) return
         val uid = Firebase.auth.currentUser?.uid ?: return
         val now = System.currentTimeMillis()
         runCatching {
@@ -2317,10 +2330,13 @@ class FirestoreArenaRepository(context: Context) {
             batch.update(db.collection(COLLECTION_PROFILES).document(uid), payload)
             batch.update(db.collection(COLLECTION_DIRECTORY).document(uid), payload)
             batch.commit().await()
+        }.onFailure { err ->
+            if (FirestoreQuotaGuard.isQuotaError(err)) FirestoreQuotaGuard.markQuotaExceeded()
         }
     }
 
     suspend fun setOfflinePresence() {
+        if (FirestoreQuotaGuard.isBackedOff()) return
         val uid = Firebase.auth.currentUser?.uid ?: return
         // Stamp 60s behind so peers immediately see Offline / Last seen 1m ago on background or exit.
         val offlineTs = (System.currentTimeMillis() - 60_000L).coerceAtLeast(1L)
@@ -2333,6 +2349,8 @@ class FirestoreArenaRepository(context: Context) {
             batch.update(db.collection(COLLECTION_PROFILES).document(uid), payload)
             batch.update(db.collection(COLLECTION_DIRECTORY).document(uid), payload)
             batch.commit().await()
+        }.onFailure { err ->
+            if (FirestoreQuotaGuard.isQuotaError(err)) FirestoreQuotaGuard.markQuotaExceeded()
         }
     }
 
@@ -2342,8 +2360,9 @@ class FirestoreArenaRepository(context: Context) {
         memberUids: List<String> = emptyList(),
         roomTitle: String = "Direct Chat",
     ) {
+        if (FirestoreQuotaGuard.isBackedOff()) return
         val uid = Firebase.auth.currentUser?.uid ?: return
-        if (isRegionalLoungeChatId(chatId)) return
+        if (isRegionalLoungeChatId(chatId) || isEventChatId(chatId)) return
         val roomRef = db.collection(COLLECTION_CHATS).document(chatId)
         val now = System.currentTimeMillis()
         val value: Any = if (isTyping) now else FieldValue.delete()
@@ -2354,6 +2373,12 @@ class FirestoreArenaRepository(context: Context) {
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()
+        }
+        updated.exceptionOrNull()?.let { err ->
+            if (FirestoreQuotaGuard.isQuotaError(err)) {
+                FirestoreQuotaGuard.markQuotaExceeded()
+                return
+            }
         }
         val err = updated.exceptionOrNull()
         val isNotFound = err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.NOT_FOUND

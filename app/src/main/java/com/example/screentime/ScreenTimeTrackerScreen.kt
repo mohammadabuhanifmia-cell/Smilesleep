@@ -133,19 +133,29 @@ fun ScreenTimeTrackerScreen(
     var limitTargetApp by remember { mutableStateOf<AppUsageEntry?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // Re-check permission immediately when returning from Android Settings
+    // Re-check permission & immediately reload live usage whenever returning from other apps
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val nowGranted = ScreenTimeRepository.hasUsageStatsAccess(context)
-                if (nowGranted != hasAccess) {
-                    hasAccess = nowGranted
-                    refreshTick++
-                }
+                hasAccess = ScreenTimeRepository.hasUsageStatsAccess(context)
+                refreshTick++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Live local ticker when viewing Today so actively used apps update in real time
+    LaunchedEffect(hasAccess, selectedDayKey) {
+        if (!hasAccess || selectedDayKey != todayKey) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(3_000L)
+            val live = ScreenTimeRepository.loadDayUsage(context, todayKey)
+            todayRecord = live
+            if (selectedDayKey == todayKey) {
+                selectedRecord = live
+            }
+        }
     }
 
     // 1) Load local UsageStats IMMEDIATELY so apps appear right away — never wait on Firestore!
@@ -162,10 +172,10 @@ fun ScreenTimeTrackerScreen(
         selectedRecord = localRecord
         isLoadingApps = false
 
-        // 2) Sync to Firestore & refresh history silently in the background
+        // 2) Sync to Firestore (throttled internally) & refresh history silently in the background
         if (isSignedIn && localRecord.totalMillis > 0L) {
             launch {
-                ScreenTimeRepository.syncDayToFirestore(localRecord)
+                ScreenTimeRepository.syncDayToFirestore(context, localRecord)
                 cloudSynced = true
             }
         }

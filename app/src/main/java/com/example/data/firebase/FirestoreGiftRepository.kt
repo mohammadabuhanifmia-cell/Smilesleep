@@ -183,13 +183,13 @@ class FirestoreGiftRepository(context: Context) {
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        // Keep gift payload compact so checkout writes never stall on slow mobile networks;
-        // recipients resolve full avatars live from arenaDirectory/profiles.
-        val compactAvatar = senderAvatarBase64?.takeIf { it.isNotBlank() && it.length <= 16_000 }
+        // Store compressed profile avatar directly alongside live lookup fallback
+        val compactAvatar = senderAvatarBase64?.takeIf { it.isNotBlank() && it.length <= 235_000 }
         if (compactAvatar != null) {
             payload["senderAvatarBase64"] = compactAvatar
         }
         db.collection(COLLECTION_PRO_GIFTS).document(giftId).set(payload).await()
+        FirestoreQuotaGuard.markWriteSucceeded()
         Result.success(
             ProGift(
                 id = giftId,
@@ -212,7 +212,12 @@ class FirestoreGiftRepository(context: Context) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        if (FirestoreQuotaGuard.isQuotaError(e)) {
+            FirestoreQuotaGuard.markQuotaExceeded()
+        }
         val friendly = when {
+            FirestoreQuotaGuard.isQuotaError(e) ->
+                "Cloud write limit reached temporarily. Please wait a minute and try again."
             e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true ->
                 "Please sign in again or check recipient details."
             e.message?.contains("UNAVAILABLE", ignoreCase = true) == true ||

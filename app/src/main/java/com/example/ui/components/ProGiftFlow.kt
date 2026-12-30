@@ -1698,12 +1698,14 @@ private fun GiftFriendPickerContent(
 @Composable
 fun ProGiftRevealOverlay(
     gift: ProGift,
+    senderProfile: ArenaUserProfile? = null,
     onAutoActivatePro: (ProGift) -> Unit = {},
     onOpenCardsInSubscription: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val mono = rememberMonoPalette()
     val context = LocalContext.current
+    val resolvedSenderAvatar = gift.senderAvatarBase64?.takeIf { it.isNotBlank() } ?: senderProfile?.avatarBase64
     // 0 = Prompt window, 1 = Playing Open GIF, 2 = Revealed (confetti + auto-activate)
     var stage by remember(gift.id) { mutableIntStateOf(if (gift.isOpened) 2 else 0) }
     var autoActivated by remember(gift.id) { mutableStateOf(gift.isRedeemed) }
@@ -1746,7 +1748,11 @@ fun ProGiftRevealOverlay(
                     ) {
                         ArenaAvatar(
                             displayName = gift.senderName,
-                            avatarBase64 = gift.senderAvatarBase64,
+                            avatarBase64 = resolvedSenderAvatar,
+                            isPro = senderProfile?.isPro == true,
+                            ringStyleId = senderProfile?.proRingStyle ?: "classic",
+                            animStyleId = senderProfile?.proAnimStyle ?: "none",
+                            decorationUrl = senderProfile?.avatarDecorationUrl,
                             size = 64.dp,
                         )
                         Text(
@@ -1889,7 +1895,11 @@ fun ProGiftRevealOverlay(
                     ) {
                         ArenaAvatar(
                             displayName = gift.senderName,
-                            avatarBase64 = gift.senderAvatarBase64,
+                            avatarBase64 = resolvedSenderAvatar,
+                            isPro = senderProfile?.isPro == true,
+                            ringStyleId = senderProfile?.proRingStyle ?: "classic",
+                            animStyleId = senderProfile?.proAnimStyle ?: "none",
+                            decorationUrl = senderProfile?.avatarDecorationUrl,
                             size = 26.dp,
                         )
                         Text(

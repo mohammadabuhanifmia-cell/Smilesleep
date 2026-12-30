@@ -1,6 +1,8 @@
 package com.example.smartcontrols
 
+import android.app.NotificationManager
 import android.content.Context
+import com.example.data.UserPreferences
 import com.example.util.AsrSchool
 import com.example.util.PrayerCalcMethod
 import com.example.util.PrayerEntry
@@ -180,22 +182,35 @@ object PhoneRestrictionPrefs {
         return cfg.scheduleEnabled || cfg.prayerAutoLockEnabled || cfg.isManualActive(nowMs)
     }
 
-    fun computeLocalPrayerSchedule(context: Context, nowMs: Long = System.currentTimeMillis()): DailyPrayerSchedule? {
+    fun computeLocalPrayerSchedule(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        livePrefs: UserPreferences? = null,
+    ): DailyPrayerSchedule? {
         val snap = runCatching { WidgetSyncHelper.readSnapshot(context) }.getOrNull()
+        val lat = livePrefs?.prayerLatitude ?: snap?.latitude
+        val lon = livePrefs?.prayerLongitude ?: snap?.longitude
+        val city = livePrefs?.prayerCityName?.takeIf { it.isNotBlank() } ?: snap?.cityName
+        val methodId = livePrefs?.prayerCalcMethodId ?: snap?.calcMethodId
+        val asrId = livePrefs?.prayerAsrSchoolId ?: snap?.asrSchoolId
         return runCatching {
             PrayerTimeCalculator.computeSchedule(
                 nowMs = nowMs,
-                latitude = snap?.latitude,
-                longitude = snap?.longitude,
-                cityName = snap?.cityName,
-                method = PrayerCalcMethod.fromId(snap?.calcMethodId),
-                asrSchool = AsrSchool.fromId(snap?.asrSchoolId),
+                latitude = lat,
+                longitude = lon,
+                cityName = city,
+                method = PrayerCalcMethod.fromId(methodId),
+                asrSchool = AsrSchool.fromId(asrId),
             )
         }.getOrNull()
     }
 
-    fun todayFardPrayerEntries(context: Context, nowMs: Long = System.currentTimeMillis()): Pair<String, List<PrayerEntry>> {
-        val schedule = computeLocalPrayerSchedule(context, nowMs)
+    fun todayFardPrayerEntries(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        livePrefs: UserPreferences? = null,
+    ): Pair<String, List<PrayerEntry>> {
+        val schedule = computeLocalPrayerSchedule(context, nowMs, livePrefs)
         val location = schedule?.locationLabel?.takeIf { it.isNotBlank() } ?: "Local Time"
         val entries = schedule?.entries?.filter { it.prayer.isFard }.orEmpty()
         return location to entries
@@ -227,5 +242,78 @@ object PhoneRestrictionPrefs {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$salt:$code".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * Automatically silences all notifications EXCEPT incoming Calls & SMS/Messages while
+ * Phone Restriction Mode is active, restoring the user's prior DND settings when it ends.
+ */
+object PhoneRestrictionDndHelper {
+    private const val DND_PREFS = "smilesleep_restriction_dnd"
+    private const val KEY_OWNS_DND = "owns_dnd"
+    private const val KEY_PREV_FILTER = "prev_filter"
+    private const val KEY_PREV_CATS = "prev_cats"
+    private const val KEY_PREV_CALLERS = "prev_callers"
+    private const val KEY_PREV_MSG_SENDERS = "prev_msg_senders"
+
+    fun enableRestrictionDnd(context: Context) {
+        val appCtx = context.applicationContext
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (!nm.isNotificationPolicyAccessGranted) return
+        val sp = appCtx.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+        if (!sp.getBoolean(KEY_OWNS_DND, false)) {
+            val prevFilter = runCatching { nm.currentInterruptionFilter }
+                .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
+            val prevPolicy = runCatching { nm.notificationPolicy }.getOrNull()
+            sp.edit()
+                .putBoolean(KEY_OWNS_DND, true)
+                .putInt(KEY_PREV_FILTER, prevFilter)
+                .putInt(KEY_PREV_CATS, prevPolicy?.priorityCategories ?: 0)
+                .putInt(KEY_PREV_CALLERS, prevPolicy?.priorityCallSenders ?: NotificationManager.Policy.PRIORITY_SENDERS_ANY)
+                .putInt(KEY_PREV_MSG_SENDERS, prevPolicy?.priorityMessageSenders ?: NotificationManager.Policy.PRIORITY_SENDERS_ANY)
+                .apply()
+        }
+        val desiredCats = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+            NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES
+        val currentPolicy = runCatching { nm.notificationPolicy }.getOrNull()
+        val currentFilter = runCatching { nm.currentInterruptionFilter }
+            .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
+        if (currentPolicy == null ||
+            currentPolicy.priorityCategories != desiredCats ||
+            currentPolicy.priorityCallSenders != NotificationManager.Policy.PRIORITY_SENDERS_ANY ||
+            currentPolicy.priorityMessageSenders != NotificationManager.Policy.PRIORITY_SENDERS_ANY
+        ) {
+            runCatching {
+                nm.setNotificationPolicy(
+                    NotificationManager.Policy(
+                        desiredCats,
+                        NotificationManager.Policy.PRIORITY_SENDERS_ANY,
+                        NotificationManager.Policy.PRIORITY_SENDERS_ANY,
+                    ),
+                )
+            }
+        }
+        if (currentFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+            runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY) }
+        }
+    }
+
+    fun restoreDndIfOwned(context: Context) {
+        val appCtx = context.applicationContext
+        val sp = appCtx.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+        if (!sp.getBoolean(KEY_OWNS_DND, false)) return
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm != null && nm.isNotificationPolicyAccessGranted) {
+            val prevFilter = sp.getInt(KEY_PREV_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+            val prevCats = sp.getInt(KEY_PREV_CATS, 0)
+            val prevCallers = sp.getInt(KEY_PREV_CALLERS, NotificationManager.Policy.PRIORITY_SENDERS_ANY)
+            val prevMsgSenders = sp.getInt(KEY_PREV_MSG_SENDERS, NotificationManager.Policy.PRIORITY_SENDERS_ANY)
+            runCatching {
+                nm.setNotificationPolicy(NotificationManager.Policy(prevCats, prevCallers, prevMsgSenders))
+            }
+            runCatching { nm.setInterruptionFilter(prevFilter) }
+        }
+        sp.edit().putBoolean(KEY_OWNS_DND, false).apply()
     }
 }

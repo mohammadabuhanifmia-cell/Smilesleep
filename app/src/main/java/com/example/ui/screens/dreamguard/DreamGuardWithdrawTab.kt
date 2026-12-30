@@ -95,8 +95,8 @@ fun DreamGuardWithdrawTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Connected Smilesleep Card Balance Banner
         item {
@@ -109,29 +109,29 @@ fun DreamGuardWithdrawTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = mono.pill,
-                        modifier = Modifier.size(46.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_sperx_coin),
                                 contentDescription = "Sperx balance",
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (walletCard != null) {
-                                "Smilesleep Card •••• ${walletCard.last4}"
+                                "Smilesleep •••• ${walletCard.last4}"
                             } else {
-                                "Smilesleep Digital Card"
+                                "Smilesleep Card"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = mono.ink,
@@ -183,7 +183,7 @@ fun DreamGuardWithdrawTab(
                                 .testTag("dg_withdraw_view_card_btn"),
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 14.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -191,6 +191,7 @@ fun DreamGuardWithdrawTab(
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = mono.ink,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -306,8 +307,8 @@ private fun WithdrawConversionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -348,15 +349,15 @@ private fun WithdrawConversionCard(
 
             HorizontalDivider(color = mono.divider)
 
-            // Amount Stepper
-            Row(
+            // Amount Stepper + Full-Width Preset Pills on 2 clean rows so MAX never wraps
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     IconButton(
                         enabled = currentUnits > 1,
@@ -365,7 +366,7 @@ private fun WithdrawConversionCard(
                         Surface(
                             shape = CircleShape,
                             color = mono.pill,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(38.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -385,6 +386,8 @@ private fun WithdrawConversionCard(
                             fontFeatureSettings = "tnum",
                         ),
                         color = mono.ink,
+                        maxLines = 1,
+                        softWrap = false,
                     )
 
                     IconButton(
@@ -394,7 +397,7 @@ private fun WithdrawConversionCard(
                         Surface(
                             shape = CircleShape,
                             color = mono.pill,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(38.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -408,7 +411,10 @@ private fun WithdrawConversionCard(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     presets.forEach { units ->
                         val enabled = maxUnits >= units
                         val selected = currentUnits == units && maxUnits > 0
@@ -416,22 +422,25 @@ private fun WithdrawConversionCard(
                             shape = CircleShape,
                             color = if (selected) mono.accentBg else mono.pill,
                             modifier = Modifier
+                                .weight(1f)
                                 .height(48.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = enabled) { onSelectUnits(units) },
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = "${units * presetMultiplier}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = when {
                                         selected -> mono.accentFg
                                         enabled -> mono.ink
                                         else -> mono.muted.copy(alpha = 0.45f)
                                     },
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -440,22 +449,25 @@ private fun WithdrawConversionCard(
                         shape = CircleShape,
                         color = if (currentUnits == maxUnits && maxUnits > 0) mono.accentBg else mono.pill,
                         modifier = Modifier
+                            .weight(1f)
                             .height(48.dp)
                             .clip(CircleShape)
                             .clickable(enabled = maxUnits > 0) { onSelectUnits(maxUnits) },
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "MAX",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = when {
                                     currentUnits == maxUnits && maxUnits > 0 -> mono.accentFg
                                     maxUnits > 0 -> mono.ink
                                     else -> mono.muted.copy(alpha = 0.45f)
                                 },
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

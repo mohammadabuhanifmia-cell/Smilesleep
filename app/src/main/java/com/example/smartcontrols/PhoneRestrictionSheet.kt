@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
@@ -46,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +64,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.PreferencesStore
 import com.example.ui.components.rememberMonoPalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,14 +80,33 @@ fun PhoneRestrictionSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val mono = rememberMonoPalette()
     val cfg by PhoneRestrictionPrefs.config.collectAsStateWithLifecycle()
+    val prefsStore = remember(context) { PreferencesStore(context.applicationContext) }
+    val livePrefs by prefsStore.preferencesFlow.collectAsStateWithLifecycle(initialValue = null)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showTimeDialog by remember { mutableStateOf<String?>(null) } // "start" or "end"
     var codeInput by remember { mutableStateOf("") }
     var codeFeedback by remember { mutableStateOf<String?>(null) }
     var durationMinutes by remember { mutableIntStateOf(30) }
+    var hasUsageAccess by remember { mutableStateOf(SmartControlsPermissions.hasUsageStatsAccess(context)) }
+    var hasOverlayAccess by remember { mutableStateOf(SmartControlsPermissions.hasOverlayPermission(context)) }
+    var hasDndAccess by remember { mutableStateOf(SmartControlsPermissions.hasDndPolicyAccess(context)) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasUsageAccess = SmartControlsPermissions.hasUsageStatsAccess(context)
+                hasOverlayAccess = SmartControlsPermissions.hasOverlayPermission(context)
+                hasDndAccess = SmartControlsPermissions.hasDndPolicyAccess(context)
+                SmartControlsService.syncFromPrefs(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -121,7 +147,7 @@ fun PhoneRestrictionSheet(
                         color = mono.ink,
                     )
                     Text(
-                        text = "Full-screen calm lock with emergency dialer & camera only",
+                        text = "Full-screen lock allowing Calls, SMS, Talking SMS & Camera only",
                         style = MaterialTheme.typography.bodySmall,
                         color = mono.muted,
                     )
@@ -134,6 +160,59 @@ fun PhoneRestrictionSheet(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close Phone Restriction Mode",
                         tint = mono.ink,
+                    )
+                }
+            }
+
+            // Permissions card so app relocking & non-Call/SMS notification muting work reliably
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = mono.ink, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Protection & Notification Guard",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
+                            )
+                            Text(
+                                text = "Blocks other apps and mutes notifications except Calls & SMS",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mono.muted,
+                            )
+                        }
+                    }
+                    RestrictionPermRow(
+                        title = "App Usage Access",
+                        subtitle = "Detects and blocks disallowed apps immediately",
+                        granted = hasUsageAccess,
+                        mono = mono,
+                        onEnable = { SmartControlsPermissions.openUsageAccessSettings(context) },
+                    )
+                    RestrictionPermRow(
+                        title = "Display Over Other Apps",
+                        subtitle = "Relocks screen if Home or Recents is pressed",
+                        granted = hasOverlayAccess,
+                        mono = mono,
+                        onEnable = { SmartControlsPermissions.openOverlaySettings(context) },
+                    )
+                    RestrictionPermRow(
+                        title = "Do Not Disturb Access",
+                        subtitle = "Mutes other apps' notifications (allows Calls & SMS only)",
+                        granted = hasDndAccess,
+                        mono = mono,
+                        onEnable = { SmartControlsPermissions.openDndPolicySettings(context) },
                     )
                 }
             }
@@ -280,9 +359,12 @@ fun PhoneRestrictionSheet(
                         )
                     }
 
-                    // Local Prayer Times & 15-min restriction windows
-                    val (prayerLocation, fardEntries) = remember(context, cfg.prayerAutoLockEnabled) {
-                        PhoneRestrictionPrefs.todayFardPrayerEntries(context)
+                    // Local Prayer Times & 15-min restriction windows (exact parity with Prayer screen)
+                    val (prayerLocation, fardEntries) = remember(context, cfg.prayerAutoLockEnabled, livePrefs) {
+                        PhoneRestrictionPrefs.todayFardPrayerEntries(
+                            context = context,
+                            livePrefs = livePrefs,
+                        )
                     }
                     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
                     if (fardEntries.isNotEmpty()) {
@@ -584,4 +666,79 @@ private fun formatMinutesOfDay(minutes: Int): String {
         else -> h24
     }
     return String.format(Locale.US, "%d:%02d %s", h12, m, amPm)
+}
+
+@Composable
+private fun RestrictionPermRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    mono: com.example.ui.components.MonoPalette,
+    onEnable: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = mono.pill,
+        border = BorderStroke(1.dp, mono.divider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !granted, onClick = onEnable),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = mono.ink,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mono.muted,
+                )
+            }
+            if (granted) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = mono.accentBg,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Granted",
+                            tint = mono.accentFg,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Ready",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = mono.accentFg,
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.ink),
+                ) {
+                    Text(
+                        text = "Enable",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = mono.ink,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
 }

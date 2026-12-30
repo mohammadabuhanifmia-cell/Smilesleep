@@ -55,6 +55,7 @@ class BootReceiver : BroadcastReceiver() {
                         )
                         PrayerAdhanScheduler.syncAll(context, prefs)
                     }
+                    repo?.let { JourneyArrivalScheduler.syncOnBootOrTimeChange(context, it) }
                 } finally {
                     pending.finish()
                 }

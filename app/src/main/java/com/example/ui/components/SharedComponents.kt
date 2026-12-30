@@ -317,6 +317,7 @@ fun SmilesleepTopBar(
     onServerHomeClick: (() -> Unit)? = null,
     homeServerCode: String = "",
     homeServerMemberCount: Int = 0,
+    homeCityName: String = "",
     trailingAccessory: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -752,16 +753,30 @@ fun SmilesleepTopBar(
                         ) {
                             CountryIllustrationBadge(
                                 countryCode = resolvedCode,
-                                size = 24.dp,
+                                size = 26.dp,
                             )
-                            Text(
-                                text = "Home • $serverName",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = mono.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(
                                 modifier = Modifier.weight(1f),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = "Home • $serverName",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (homeCityName.isNotBlank()) {
+                                    Text(
+                                        text = homeCityName,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = mono.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("top_bar_city_label"),
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = mono.pill,

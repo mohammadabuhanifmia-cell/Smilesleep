@@ -464,6 +464,10 @@ private fun SmilesleepMainApp(
     val savedPaymentCards by vm.savedPaymentCards.collectAsStateWithLifecycle()
     val walletBusy by vm.walletBusy.collectAsStateWithLifecycle()
     val showPaymentMethods by vm.showPaymentMethods.collectAsStateWithLifecycle()
+    val cityCatalogLoadingCountry by vm.cityCatalogLoadingCountry.collectAsStateWithLifecycle()
+    val cityCatalogError by vm.cityCatalogError.collectAsStateWithLifecycle()
+    val cityTravelArrivalBanner by vm.cityTravelArrivalBanner.collectAsStateWithLifecycle()
+    val travelBusy by vm.travelBusy.collectAsStateWithLifecycle()
     val aiTasks by vm.aiTasks.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
@@ -569,6 +573,8 @@ private fun SmilesleepMainApp(
     var showSleepMode by remember { mutableStateOf(false) }
     var showSkyLanterns by remember { mutableStateOf(false) }
     var showServerSwitcher by remember { mutableStateOf(false) }
+    var showCityTravel by remember { mutableStateOf(false) }
+    var openCityTravelJourneyInitially by remember { mutableStateOf(false) }
     var showAppIcons by remember { mutableStateOf(false) }
     var activeAppIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
     var localWeather by remember { mutableStateOf(LocalWeatherHelper.readCached(context)) }
@@ -1236,7 +1242,17 @@ private fun SmilesleepMainApp(
                                 onRefresh = vm::refreshAllData,
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                        when (currentTab) {
+                            val resolvedCityName = remember(effectiveHomeServerCode, prefs.travelCurrentCityByCountryJson, prefs.travelCitiesCacheJson) {
+                                vm.resolveCurrentCityName(effectiveHomeServerCode, prefs)
+                            }
+                            val activeCityJourney = remember(prefs.travelActiveJourneyJson) {
+                                com.example.data.ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson)
+                            }
+                            LaunchedEffect(effectiveHomeServerCode) {
+                                vm.ensureCountryCitiesLoaded(effectiveHomeServerCode)
+                                vm.checkAndFinalizeArrivedJourney()
+                            }
+                            when (currentTab) {
                             AppDestination.HOME -> HomeScreen(
                                 playback = playback,
                                 preferences = prefs,
@@ -1247,7 +1263,20 @@ private fun SmilesleepMainApp(
                                 onOpenExploreHub = { showExploreHub = true },
                                 countryMemberCounts = countryMemberCounts,
                                 effectiveHomeServerCode = effectiveHomeServerCode,
+                                homeCityName = resolvedCityName,
+                                activeCityJourney = activeCityJourney,
+                                cityArrivalBanner = cityTravelArrivalBanner,
                                 onOpenChangeHomeServer = { showServerSwitcher = true },
+                                onOpenCityTravel = {
+                                    openCityTravelJourneyInitially = false
+                                    showCityTravel = true
+                                },
+                                onOpenActiveJourney = {
+                                    openCityTravelJourneyInitially = true
+                                    showCityTravel = true
+                                },
+                                onDismissCityArrivalBanner = vm::dismissCityTravelArrivalBanner,
+                                onJourneyArrived = vm::checkAndFinalizeArrivedJourney,
                                 onToggleAmbientAtmosphereMusic = vm::setAmbientAtmosphereMusicEnabled,
                                 unreadNotificationCount = unreadNotifCount,
                                 nextAlarm = nextAlarm,
@@ -2796,6 +2825,32 @@ private fun SmilesleepMainApp(
                 onDeleteSavedCard = vm::deleteSavedPaymentCard,
                 onPayAndSendGift = vm::payAndSendProGift,
                 onDismiss = vm::dismissGiftFlow,
+            )
+        }
+
+        if (showCityTravel) {
+            com.example.ui.screens.CityTravelFlowOverlay(
+                countryCode = effectiveHomeServerCode,
+                preferences = prefs,
+                walletCard = walletCard,
+                isSignedIn = currentUser != null,
+                isBusy = travelBusy,
+                cityCatalogLoadingCountry = cityCatalogLoadingCountry,
+                cityCatalogError = cityCatalogError,
+                onEnsureCountryCitiesLoaded = { retry ->
+                    vm.ensureCountryCitiesLoaded(effectiveHomeServerCode, forceRetry = retry)
+                },
+                onSelectOwnedCar = vm::selectTravelCar,
+                onPurchaseCar = vm::purchaseTravelCar,
+                onBuyFuel = vm::buyTravelFuel,
+                onStartJourney = { dest, onStarted, onErr ->
+                    vm.startCityJourney(effectiveHomeServerCode, dest, onStarted, onErr)
+                },
+                onArrivalDetected = vm::checkAndFinalizeArrivedJourney,
+                onSignInClick = onSignInClick,
+                onOpenTopUp = { vm.openPaymentMethods() },
+                onDismiss = { showCityTravel = false },
+                openActiveJourneyInitially = openCityTravelJourneyInitially,
             )
         }
 

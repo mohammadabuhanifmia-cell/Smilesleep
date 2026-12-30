@@ -42,7 +42,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -50,17 +49,14 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -70,10 +66,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -156,11 +155,12 @@ fun ArenaProfileSetupDialog(
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
-    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
-    val inkSecondary = if (smile.isNight) Color(0xFFA3A3A3) else Color(0xFF606060)
-    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
-    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
-    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
+    val mono = rememberMonoPalette()
+    val inkPrimary = mono.ink
+    val inkSecondary = mono.muted
+    val surfaceSubtle = mono.pill
+    val accentBg = mono.accentBg
+    val accentFg = mono.accentFg
 
     var handle by remember(existingProfile) {
         mutableStateOf(
@@ -200,8 +200,8 @@ fun ArenaProfileSetupDialog(
     var showStatusEditor by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    var expandedSection by remember(isMandatoryFirstSetup) {
-        mutableStateOf(if (isMandatoryFirstSetup) "identity" else "")
+    var activeSectionSheet by remember {
+        mutableStateOf<String?>(null)
     }
     var arEnabled by remember(existingProfile?.userId) {
         mutableStateOf(existingProfile?.autoReplyEnabled ?: autoReplyEnabled)
@@ -228,7 +228,7 @@ fun ArenaProfileSetupDialog(
     }
 
     var sheetVisible by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { sheetVisible = true }
+    LaunchedEffect(Unit) { sheetVisible = true }
 
     Dialog(
         onDismissRequest = { if (!isMandatoryFirstSetup) onDismiss() },
@@ -237,10 +237,11 @@ fun ArenaProfileSetupDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        ProvideMonoTextSelection(mono = mono) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(mono.bg),
             contentAlignment = Alignment.TopCenter,
         ) {
             AnimatedVisibility(
@@ -257,7 +258,7 @@ fun ArenaProfileSetupDialog(
             ) {
                 Surface(
                     shape = RoundedCornerShape(0.dp),
-                    color = MaterialTheme.colorScheme.background,
+                    color = mono.bg,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("arena_profile_setup_dialog"),
@@ -271,8 +272,8 @@ fun ArenaProfileSetupDialog(
                     ) {
                         // Sticky edge-to-edge top bar
                         Surface(
-                            color = smile.cardSurface,
-                            border = BorderStroke(0.8.dp, smile.divider),
+                            color = mono.card,
+                            border = BorderStroke(0.8.dp, mono.divider),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -285,16 +286,17 @@ fun ArenaProfileSetupDialog(
                                     Text(
                                         text = if (existingProfile == null) "Join Chat Arena" else "Edit Arena Profile",
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = mono.ink,
                                     )
                                     Text(
                                         text = "Set your @username, phone number, birth date, and photo.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = mono.muted,
                                     )
                                 }
                                 if (!isMandatoryFirstSetup) {
                                     IconButton(onClick = onDismiss) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = mono.ink)
                                     }
                                 }
                             }
@@ -388,34 +390,53 @@ fun ArenaProfileSetupDialog(
                     if (existingProfile != null) {
                         val activeSt = existingProfile.activeStatus()
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = smile.mutedPill.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, smile.divider),
+                            shape = RoundedCornerShape(18.dp),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
+                            shadowElevation = 1.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { showStatusEditor = true }
                                 .testTag("arena_profile_status_button"),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                ArenaStatusThoughtBubble(
-                                    emoji = activeSt?.first.orEmpty(),
-                                    text = activeSt?.second.orEmpty(),
-                                    placeholderText = "Add an About status bubble…",
-                                    compact = true,
+                                Column(
                                     modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = if (activeSt != null) "Edit" else "Add",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = inkPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "About Status",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = mono.muted,
+                                    )
+                                    ArenaStatusThoughtBubble(
+                                        emoji = activeSt?.first.orEmpty(),
+                                        text = activeSt?.second.orEmpty(),
+                                        placeholderText = "Add an About status bubble…",
+                                        compact = true,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = mono.pill,
+                                    border = BorderStroke(1.dp, mono.divider),
+                                ) {
+                                    Text(
+                                        text = if (activeSt != null) "Edit" else "Add",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = inkPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -456,391 +477,58 @@ fun ArenaProfileSetupDialog(
                     }
                 }
 
-                // 1. Identity & Contact Accordion
-                ProfileAccordionCard(
-                    icon = Icons.Rounded.Person,
-                    title = "Identity & Contact",
-                    subtitle = "@${normalizeArenaHandle(handle).ifBlank { "username" }} • ${phoneNumber.ifBlank { "Add phone & birthday" }}",
-                    expanded = expandedSection == "identity",
-                    onToggle = { expandedSection = if (expandedSection == "identity") "" else "identity" },
-                    testTag = "arena_accordion_identity",
-                ) {
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it.take(60) },
-                        label = { Text("Display Name *") },
-                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_name"),
-                    )
-
-                    OutlinedTextField(
-                        value = handle,
-                        onValueChange = { handle = normalizeArenaHandle(it) },
-                        label = { Text("@Username *") },
-                        placeholder = { Text("e.g. hanif_sleep") },
-                        leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
-                        trailingIcon = {
-                            if (handle.isNotBlank()) {
-                                val ctx = LocalContext.current
-                                IconButton(
-                                    onClick = {
-                                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Username", "@$handle"))
-                                        android.widget.Toast.makeText(ctx, "Copied @$handle", android.widget.Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.testTag("arena_copy_my_handle_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy username",
-                                        tint = inkPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        },
-                        supportingText = { Text("Unique 3–24 lowercase letters, numbers, or _") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_handle"),
-                    )
-
-                    OutlinedTextField(
-                        value = phoneNumber,
-                        onValueChange = { phoneNumber = it.take(22) },
-                        label = { Text("Phone Number *") },
-                        placeholder = { Text("+880 1338-602917") },
-                        leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
-                        supportingText = { Text("Friends can add you privately by this number") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("arena_setup_phone"),
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = smile.mutedPill,
-                        border = BorderStroke(1.dp, smile.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showDatePicker = true }
-                            .testTag("arena_setup_date_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
-                                contentDescription = "Select date",
-                                tint = inkPrimary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Date / Birthday *",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = birthDate.ifBlank { "Tap to pick date" },
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (birthDate.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
-                                    ),
-                                    color = if (birthDate.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = bio,
-                        onValueChange = { bio = it.take(180) },
-                        label = { Text("Calm Status / Bio (optional)") },
-                        placeholder = { Text("Peaceful sleeper • Ready for challenges") },
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                // 2. Profile Studio & Cosmetics Accordion
                 val equippedCount = listOfNotNull(
                     nameplateId?.takeIf { it.isNotBlank() },
                     profileDesignId?.takeIf { it.isNotBlank() },
                     avatarDecorationId?.takeIf { it.isNotBlank() },
                     profileEffectId?.takeIf { it.isNotBlank() },
                 ).size
-                ProfileAccordionCard(
+                val identitySub = "@${normalizeArenaHandle(handle).ifBlank { "username" }} • ${phoneNumber.ifBlank { "Add phone & birthday" }}"
+                val studioSub = if (equippedCount > 0) "$equippedCount cosmetic${if (equippedCount == 1) "" else "s"} equipped" else "Decorations, nameplates & effects"
+                val autoReplySub = if (arEnabled) "Active • Replies once every 4 hours per sender" else "Off • Auto-reply when away or sleeping"
+                val xpSub = "Lv. $userLevel • $userXp XP • ${userStreakDays}d streak"
+
+                // 1. Identity & Contact Launcher
+                ProfileSectionLauncherCard(
+                    icon = Icons.Rounded.Person,
+                    title = "Identity & Contact",
+                    subtitle = identitySub,
+                    selected = activeSectionSheet == "identity",
+                    onClick = { activeSectionSheet = "identity" },
+                    testTag = "arena_accordion_identity",
+                )
+
+                // 2. Profile Studio & Cosmetics Launcher
+                ProfileSectionLauncherCard(
                     icon = Icons.Rounded.Storefront,
                     title = "Profile Studio & Cosmetics",
-                    subtitle = if (equippedCount > 0) "$equippedCount cosmetic${if (equippedCount == 1) "" else "s"} equipped" else "Decorations, nameplates & effects",
-                    expanded = expandedSection == "studio",
-                    onToggle = { expandedSection = if (expandedSection == "studio") "" else "studio" },
+                    subtitle = studioSub,
+                    selected = activeSectionSheet == "studio",
+                    onClick = { activeSectionSheet = "studio" },
                     testTag = "arena_accordion_studio",
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = surfaceSubtle,
-                        border = BorderStroke(1.dp, smile.divider),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { showStudioFullscreen = true }
-                            .testTag("arena_open_studio_card"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(accentBg),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Storefront,
-                                    contentDescription = null,
-                                    tint = accentFg,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "Open Profile Studio",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = inkPrimary,
-                                    )
-                                    if (isProActive) ArenaProBadgePill(compact = true)
-                                }
-                                Text(
-                                    text = "Browse animated decorations, nameplates & effects",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open Profile Studio",
-                                tint = inkPrimary,
-                            )
-                        }
-                    }
-                }
+                )
 
-                // 3. Auto-Responder Accordion (4-hour per-sender cooldown)
+                // 3. Auto-Responder Launcher (4-hour per-sender cooldown)
                 if (existingProfile != null) {
-                    ProfileAccordionCard(
+                    ProfileSectionLauncherCard(
                         icon = Icons.Rounded.AutoMode,
                         title = "Auto-Responder",
-                        subtitle = if (arEnabled) "Active • Replies once every 4 hours per sender" else "Off • Auto-reply when away or sleeping",
-                        expanded = expandedSection == "auto_reply",
-                        onToggle = { expandedSection = if (expandedSection == "auto_reply") "" else "auto_reply" },
+                        subtitle = autoReplySub,
+                        selected = activeSectionSheet == "auto_reply",
+                        onClick = { activeSectionSheet = "auto_reply" },
                         testTag = "arena_accordion_auto_reply",
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Enable Auto-Reply",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                )
-                                Text(
-                                    text = "Sends once per person every 4 hours when they message you while you are offline.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = arEnabled,
-                                onCheckedChange = { next ->
-                                    arEnabled = next
-                                    arFeedback = null
-                                    if (!next || arMessage.isNotBlank() || arImageUrl.startsWith("https://")) {
-                                        onSaveAutoResponder(next, arMessage, arImageUrl) { ok, msg ->
-                                            arFeedbackOk = ok
-                                            arFeedback = msg
-                                        }
-                                    } else {
-                                        arFeedbackOk = true
-                                        arFeedback = "Enter an auto-reply message or image URL below, then tap Save."
-                                    }
-                                },
-                                colors = androidx.compose.material3.SwitchDefaults.colors(
-                                    checkedThumbColor = accentFg,
-                                    checkedTrackColor = accentBg,
-                                ),
-                                modifier = Modifier.testTag("arena_auto_reply_switch"),
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = arMessage,
-                            onValueChange = { arMessage = it.take(500) },
-                            label = { Text("Auto-Reply Message") },
-                            placeholder = { Text("I'm resting right now — I'll reply when I wake up!") },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_message"),
-                        )
-
-                        OutlinedTextField(
-                            value = arImageUrl,
-                            onValueChange = { arImageUrl = it.take(500) },
-                            label = { Text("Optional Image URL (https://)") },
-                            placeholder = { Text("https://example.com/away-banner.jpg") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_image_url"),
-                        )
-
-                        if (!arFeedback.isNullOrBlank()) {
-                            Text(
-                                text = arFeedback!!,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = if (arFeedbackOk) smile.successIcon else smile.coralIcon,
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                arFeedback = null
-                                onSaveAutoResponder(arEnabled, arMessage, arImageUrl) { ok, msg ->
-                                    arFeedbackOk = ok
-                                    arFeedback = msg
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentBg,
-                                contentColor = accentFg,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("arena_save_auto_reply_button"),
-                        ) {
-                            Text("Save Auto-Responder", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                    }
+                    )
                 }
 
-                // 4. Sleep XP & Activity Accordion
-                ProfileAccordionCard(
+                // 4. Sleep XP & Activity Launcher
+                ProfileSectionLauncherCard(
                     icon = Icons.Rounded.EmojiEvents,
                     title = "Sleep XP & Activity",
-                    subtitle = "Lv. $userLevel • $userXp XP • ${userStreakDays}d streak",
-                    expanded = expandedSection == "xp",
-                    onToggle = { expandedSection = if (expandedSection == "xp") "" else "xp" },
+                    subtitle = xpSub,
+                    selected = activeSectionSheet == "xp",
+                    onClick = { activeSectionSheet = "xp" },
                     testTag = "arena_accordion_xp",
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ProfileStatPill(
-                            label = "Level",
-                            value = "Lv. $userLevel",
-                            bg = surfaceSubtle,
-                            fg = inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ProfileStatPill(
-                            label = "Total XP",
-                            value = "$userXp",
-                            bg = surfaceSubtle,
-                            fg = inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ProfileStatPill(
-                            label = "Streak",
-                            value = "${userStreakDays}d",
-                            bg = surfaceSubtle,
-                            fg = inkPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (xpHistory.isNotEmpty()) {
-                        var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
-                        val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)
-                        HorizontalDivider(color = smile.divider)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Recent XP Earned (${xpHistory.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (xpHistory.size > 5) {
-                                TextButton(
-                                    onClick = { showAllXp = !showAllXp },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = if (showAllXp) "Show less" else "Show all (${xpHistory.size})",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                        val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
-                        displayedXp.forEach { entry ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.sourceTitle,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${entry.category} • ${fmt.format(Date(entry.timestampMs))}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(50), color = surfaceSubtle, border = BorderStroke(0.6.dp, smile.divider)) {
-                                    Text(
-                                        text = "+${entry.xpDelta} XP",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = inkPrimary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "Complete sleep sessions, nightly reads, or Arena events to build your XP history.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                )
 
                 if (!localError.isNullOrBlank()) {
                     Text(
@@ -856,10 +544,22 @@ fun ArenaProfileSetupDialog(
                         val cleanHandle = normalizeArenaHandle(handle)
                         val digits = normalizeArenaPhone(phoneNumber)
                         when {
-                            displayName.trim().isEmpty() -> localError = "Please enter your display name."
-                            cleanHandle.length < 3 -> localError = "@username must be at least 3 characters."
-                            digits.length !in 6..18 -> localError = "Enter a valid phone number (6–18 digits)."
-                            birthDate.isBlank() -> localError = "Please pick your date 📅."
+                            displayName.trim().isEmpty() -> {
+                                localError = "Please enter your display name."
+                                activeSectionSheet = "identity"
+                            }
+                            cleanHandle.length < 3 -> {
+                                localError = "@username must be at least 3 characters."
+                                activeSectionSheet = "identity"
+                            }
+                            digits.length !in 6..18 -> {
+                                localError = "Enter a valid phone number (6–18 digits)."
+                                activeSectionSheet = "identity"
+                            }
+                            birthDate.isBlank() -> {
+                                localError = "Please pick your date 📅."
+                                activeSectionSheet = "identity"
+                            }
                             else -> onSaveProfile(
                                 cleanHandle,
                                 displayName.trim(),
@@ -909,12 +609,425 @@ fun ArenaProfileSetupDialog(
                 }
             }
         }
+        }
+    }
+
+    val fieldColors = monoTextFieldColors(mono)
+    val switchColors = monoSwitchColors(mono)
+    val profileSheetMeta = when (activeSectionSheet) {
+        "identity" -> Triple(Icons.Rounded.Person, "Identity & Contact", "@${normalizeArenaHandle(handle).ifBlank { "username" }}")
+        "studio" -> Triple(Icons.Rounded.Storefront, "Profile Studio & Cosmetics", "Decorations, nameplates & effects")
+        "auto_reply" -> Triple(Icons.Rounded.AutoMode, "Auto-Responder", if (arEnabled) "Active • 4h cooldown" else "Off")
+        "xp" -> Triple(Icons.Rounded.EmojiEvents, "Sleep XP & Activity", "Lv. $userLevel • $userXp XP")
+        else -> null
+    }
+
+    if (profileSheetMeta != null && activeSectionSheet != null) {
+        SteadyBottomSheetOverlay(
+            visible = true,
+            title = profileSheetMeta.second,
+            subtitle = profileSheetMeta.third,
+            headerIcon = profileSheetMeta.first,
+            testTag = "arena_profile_sheet_${activeSectionSheet}",
+            closeButtonTestTag = "arena_profile_sheet_close_button",
+            onClose = { activeSectionSheet = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (activeSectionSheet) {
+                    "identity" -> {
+                        if (!localError.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = smile.coralSoft,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = localError!!,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = smile.coralIcon,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it.take(60); localError = null },
+                            label = { Text("Display Name *") },
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("arena_setup_name"),
+                        )
+
+                        OutlinedTextField(
+                            value = handle,
+                            onValueChange = { handle = normalizeArenaHandle(it); localError = null },
+                            label = { Text("@Username *") },
+                            placeholder = { Text("e.g. hanif_sleep") },
+                            leadingIcon = { Icon(Icons.Rounded.AlternateEmail, contentDescription = null) },
+                            trailingIcon = {
+                                if (handle.isNotBlank()) {
+                                    val ctx = LocalContext.current
+                                    IconButton(
+                                        onClick = {
+                                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Username", "@$handle"))
+                                            android.widget.Toast.makeText(ctx, "Copied @$handle", android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.testTag("arena_copy_my_handle_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy username",
+                                            tint = inkPrimary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                            supportingText = { Text("Unique 3–24 lowercase letters, numbers, or _") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("arena_setup_handle"),
+                        )
+
+                        OutlinedTextField(
+                            value = phoneNumber,
+                            onValueChange = { phoneNumber = it.take(22); localError = null },
+                            label = { Text("Phone Number *") },
+                            placeholder = { Text("+880 1338-602917") },
+                            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                            supportingText = { Text("Friends can add you privately by this number") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("arena_setup_phone"),
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = surfaceSubtle,
+                            border = BorderStroke(1.dp, mono.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showDatePicker = true }
+                                .testTag("arena_setup_date_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "Select date",
+                                    tint = inkPrimary,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Date / Birthday *",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = inkSecondary,
+                                    )
+                                    Text(
+                                        text = birthDate.ifBlank { "Tap to pick date" },
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (birthDate.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                                        ),
+                                        color = if (birthDate.isBlank()) inkSecondary else inkPrimary,
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = bio,
+                            onValueChange = { bio = it.take(180) },
+                            label = { Text("Calm Status / Bio (optional)") },
+                            placeholder = { Text("Peaceful sleeper • Ready for challenges") },
+                            maxLines = 2,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    "studio" -> {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    activeSectionSheet = null
+                                    showStudioFullscreen = true
+                                }
+                                .testTag("arena_open_studio_card"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(accentBg),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Storefront,
+                                        contentDescription = null,
+                                        tint = accentFg,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "Open Profile Studio",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = inkPrimary,
+                                        )
+                                        if (isProActive) ArenaProBadgePill(compact = true)
+                                    }
+                                    Text(
+                                        text = "Browse animated decorations, nameplates & effects",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open Profile Studio",
+                                    tint = inkPrimary,
+                                )
+                            }
+                        }
+                    }
+
+                    "auto_reply" -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Enable Auto-Reply",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = inkPrimary,
+                                )
+                                Text(
+                                    text = "Sends once per person every 4 hours when they message you while you are offline.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = inkSecondary,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = arEnabled,
+                                onCheckedChange = { next ->
+                                    arEnabled = next
+                                    arFeedback = null
+                                    if (!next || arMessage.isNotBlank() || arImageUrl.startsWith("https://")) {
+                                        onSaveAutoResponder(next, arMessage, arImageUrl) { ok, msg ->
+                                            arFeedbackOk = ok
+                                            arFeedback = msg
+                                        }
+                                    } else {
+                                        arFeedbackOk = true
+                                        arFeedback = "Enter an auto-reply message or image URL below, then tap Save."
+                                    }
+                                },
+                                colors = switchColors,
+                                modifier = Modifier.testTag("arena_auto_reply_switch"),
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = arMessage,
+                            onValueChange = { arMessage = it.take(500) },
+                            label = { Text("Auto-Reply Message") },
+                            placeholder = { Text("I'm resting right now — I'll reply when I wake up!") },
+                            minLines = 2,
+                            maxLines = 4,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_message"),
+                        )
+
+                        OutlinedTextField(
+                            value = arImageUrl,
+                            onValueChange = { arImageUrl = it.take(500) },
+                            label = { Text("Optional Image URL (https://)") },
+                            placeholder = { Text("https://example.com/away-banner.jpg") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("arena_auto_reply_image_url"),
+                        )
+
+                        if (!arFeedback.isNullOrBlank()) {
+                            Text(
+                                text = arFeedback!!,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (arFeedbackOk) smile.successIcon else smile.coralIcon,
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                arFeedback = null
+                                onSaveAutoResponder(arEnabled, arMessage, arImageUrl) { ok, msg ->
+                                    arFeedbackOk = ok
+                                    arFeedback = msg
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentBg,
+                                contentColor = accentFg,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("arena_save_auto_reply_button"),
+                        ) {
+                            Text("Save Auto-Responder", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    "xp" -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ProfileStatPill(
+                                label = "Level",
+                                value = "Lv. $userLevel",
+                                bg = surfaceSubtle,
+                                fg = inkPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ProfileStatPill(
+                                label = "Total XP",
+                                value = "$userXp",
+                                bg = surfaceSubtle,
+                                fg = inkPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ProfileStatPill(
+                                label = "Streak",
+                                value = "${userStreakDays}d",
+                                bg = surfaceSubtle,
+                                fg = inkPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (xpHistory.isNotEmpty()) {
+                            var showAllXp by remember(xpHistory.size) { mutableStateOf(false) }
+                            val displayedXp = if (showAllXp) xpHistory else xpHistory.take(5)
+                            HorizontalDivider(color = mono.divider)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Recent XP Earned (${xpHistory.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = inkSecondary,
+                                )
+                                if (xpHistory.size > 5) {
+                                    TextButton(
+                                        onClick = { showAllXp = !showAllXp },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = inkPrimary),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = if (showAllXp) "Show less" else "Show all (${xpHistory.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                            val fmt = remember { SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()) }
+                            displayedXp.forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.sourceTitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${entry.category} • ${fmt.format(Date(entry.timestampMs))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = inkSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = surfaceSubtle,
+                                        border = BorderStroke(0.6.dp, mono.divider),
+                                    ) {
+                                        Text(
+                                            text = "+${entry.xpDelta} XP",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = inkPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Complete sleep sessions, nightly reads, or Arena events to build your XP history.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = inkSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState()
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
+            colors = DatePickerDefaults.colors(containerColor = mono.card),
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -924,17 +1037,39 @@ fun ArenaProfileSetupDialog(
                         }
                         showDatePicker = false
                     },
+                    colors = ButtonDefaults.textButtonColors(contentColor = mono.ink),
                 ) {
-                    Text("Confirm")
+                    Text("Confirm", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
+                TextButton(
+                    onClick = { showDatePicker = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = mono.muted),
+                ) {
                     Text("Cancel")
                 }
             },
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(
+                state = datePickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = mono.card,
+                    titleContentColor = mono.ink,
+                    headlineContentColor = mono.ink,
+                    weekdayContentColor = mono.muted,
+                    subheadContentColor = mono.muted,
+                    yearContentColor = mono.ink,
+                    currentYearContentColor = mono.ink,
+                    selectedYearContentColor = mono.accentFg,
+                    selectedYearContainerColor = mono.accentBg,
+                    dayContentColor = mono.ink,
+                    selectedDayContentColor = mono.accentFg,
+                    selectedDayContainerColor = mono.accentBg,
+                    todayContentColor = mono.ink,
+                    todayDateBorderColor = mono.ink,
+                ),
+            )
         }
     }
 
@@ -1001,85 +1136,67 @@ fun ArenaProfileSetupDialog(
 }
 
 @Composable
-private fun ProfileAccordionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun ProfileSectionLauncherCard(
+    icon: ImageVector,
     title: String,
     subtitle: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    selected: Boolean,
+    onClick: () -> Unit,
     testTag: String,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val smile = SmileTheme.colors
-    val inkPrimary = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
-    val surfaceSubtle = if (smile.isNight) Color(0xFF1F1F1F) else Color(0xFFF4F4F5)
-    val accentBg = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
-    val accentFg = if (smile.isNight) Color(0xFF0F0F0F) else Color.White
+    val mono = rememberMonoPalette()
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, if (expanded) inkPrimary.copy(alpha = 0.45f) else smile.divider),
-        modifier = Modifier.fillMaxWidth(),
+        color = if (selected) mono.pill else mono.card,
+        border = BorderStroke(1.dp, if (selected) mono.ink else mono.divider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag(testTag),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) mono.accentBg else mono.pill),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (expanded) accentBg else surfaceSubtle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (expanded) accentFg else inkPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) mono.accentFg else mono.ink,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = content,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = mono.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mono.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Open $title",
+                tint = mono.muted,
+            )
         }
     }
 }

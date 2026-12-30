@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.DropdownMenu
@@ -43,11 +41,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +78,7 @@ private val STATUS_DURATIONS = listOf(
 
 /**
  * Reusable WhatsApp-style thought/speech bubble shown under or near a user's avatar
- * in Chat Arena cards, profile previews, and conversations.
+ * in Chat Arena cards, profile previews, and conversations. Strict monochrome luxury style.
  */
 @Composable
 fun ArenaStatusThoughtBubble(
@@ -91,8 +89,7 @@ fun ArenaStatusThoughtBubble(
     placeholderText: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val mono = rememberMonoPalette()
     val cleanText = text.trim()
     val hasContent = cleanText.isNotEmpty()
     if (!hasContent && placeholderText == null) return
@@ -102,71 +99,72 @@ fun ArenaStatusThoughtBubble(
         modifier = modifier.then(clickMod),
         horizontalAlignment = Alignment.Start,
     ) {
-        // Tiny thought dots connecting bubble to avatar
         if (!compact) {
-            Row(
-                modifier = Modifier.padding(start = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.padding(start = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.Start,
             ) {
-                Box(
+                Surface(
+                    shape = CircleShape,
+                    color = mono.card,
+                    border = BorderStroke(0.9.dp, mono.divider),
+                    modifier = Modifier.size(5.dp),
+                ) {}
+                Surface(
+                    shape = CircleShape,
+                    color = mono.card,
+                    border = BorderStroke(0.9.dp, mono.divider),
                     modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(if (hasContent) primary.copy(alpha = 0.45f) else smile.divider),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (hasContent) primary.copy(alpha = 0.35f) else smile.divider),
-                )
+                        .padding(start = 3.dp)
+                        .size(8.dp),
+                ) {}
             }
             Spacer(Modifier.height(2.dp))
         }
         Surface(
-            shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
-            color = if (hasContent) smile.blueSoft.copy(alpha = 0.85f) else smile.mutedPill.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+            color = if (hasContent) mono.card else mono.pill,
+            shadowElevation = if (hasContent && !compact) 3.dp else 0.dp,
             border = BorderStroke(
-                width = 0.9.dp,
-                color = if (hasContent) primary.copy(alpha = 0.25f) else smile.divider,
+                width = 1.dp,
+                color = mono.divider,
             ),
         ) {
             Row(
                 modifier = Modifier.padding(
-                    horizontal = if (compact) 8.dp else 11.dp,
-                    vertical = if (compact) 3.dp else 6.dp,
+                    horizontal = if (compact) 10.dp else 13.dp,
+                    vertical = if (compact) 5.dp else 7.dp,
                 ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (hasContent) {
-                    if (emoji.isNotBlank()) {
-                        Text(text = emoji, fontSize = if (compact) 11.sp else 14.sp)
-                    } else {
-                        Text(text = "💭", fontSize = if (compact) 10.sp else 13.sp)
-                    }
+                    Text(
+                        text = emoji.ifBlank { "💭" },
+                        fontSize = if (compact) 12.sp else 14.sp,
+                    )
                     Text(
                         text = cleanText,
                         style = if (compact) {
-                            MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                            MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                         } else {
-                            MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                            MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                         },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        color = mono.ink,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    Text(text = "💭", fontSize = if (compact) 10.sp else 13.sp)
+                    Text(text = "💭", fontSize = if (compact) 11.sp else 13.sp)
                     Text(
                         text = placeholderText.orEmpty(),
                         style = if (compact) {
-                            MaterialTheme.typography.labelSmall
+                            MaterialTheme.typography.labelMedium
                         } else {
                             MaterialTheme.typography.bodySmall
                         },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -177,9 +175,8 @@ fun ArenaStatusThoughtBubble(
 }
 
 /**
- * Full-screen WhatsApp-style About / Status Editor allowing users to pick an emoji,
- * write a short thought, choose expiry duration & visibility, pick from calm suggestions,
- * preview the live thought bubble, and save directly to Firestore.
+ * Full-screen WhatsApp-style About / Status Editor with pinned live preview at the top
+ * (stays visible when the keyboard opens) and monochrome controls with zero blue.
  */
 @Composable
 fun ArenaStatusEditorDialog(
@@ -193,380 +190,374 @@ fun ArenaStatusEditorDialog(
     onSave: (emoji: String, text: String, expiresAtMs: Long, visibility: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val mono = rememberMonoPalette()
     val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val fieldColors = monoTextFieldColors(mono)
 
     var emoji by remember(initialEmoji) { mutableStateOf(initialEmoji.ifBlank { "🌙" }) }
     var statusText by remember(initialText) { mutableStateOf(initialText) }
-    var durationIndex by remember { mutableStateOf(1) } // default: 1 day
+    var durationIndex by remember { mutableIntStateOf(1) } // default: 1 day
     var visibility by remember(initialVisibility) {
         mutableStateOf(if (initialVisibility == "contacts") "contacts" else "everyone")
     }
     var showDurationMenu by remember { mutableStateOf(false) }
     var showVisibilityMenu by remember { mutableStateOf(false) }
     var showEmojiStrip by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
     val nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .imePadding(),
-                contentAlignment = Alignment.TopCenter,
+        ProvideMonoTextSelection(mono = mono) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = mono.bg,
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 600.dp),
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .imePadding(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    // Clean Header
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .fillMaxSize()
+                            .widthIn(max = 600.dp),
                     ) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("arena_status_back"),
+                        // Top Header
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                        Text(
-                            text = "About",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (statusText.isNotBlank()) {
                             IconButton(
-                                onClick = { statusText = "" },
-                                modifier = Modifier.testTag("arena_status_clear"),
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("arena_status_back"),
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear status")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = mono.ink)
+                            }
+                            Text(
+                                text = "About",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (statusText.isNotBlank()) {
+                                IconButton(
+                                    onClick = { statusText = "" },
+                                    modifier = Modifier.testTag("arena_status_clear"),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear status", tint = mono.ink)
+                                }
                             }
                         }
-                    }
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Input Card with Emoji toggle
-                        item(key = "input_card") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = statusText,
-                                    onValueChange = { statusText = it.take(120) },
-                                    placeholder = { Text("What's happening?") },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .clickable { showEmojiStrip = !showEmojiStrip },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(text = emoji, fontSize = 22.sp)
-                                        }
-                                    },
-                                    supportingText = {
-                                        Text("${statusText.length}/120 • Tap the emoji to change")
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = primary,
-                                        unfocusedBorderColor = smile.divider,
-                                    ),
-                                    maxLines = 2,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("arena_status_input"),
+                        // Pinned Live Preview Card (always visible even with keyboard open)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = mono.card,
+                            border = BorderStroke(1.dp, mono.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("arena_status_live_preview"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ArenaAvatar(
+                                    displayName = displayName,
+                                    avatarBase64 = avatarBase64,
+                                    isPro = isPro,
+                                    decorationUrl = decorationUrl,
+                                    size = 50.dp,
                                 )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = mono.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    ArenaStatusThoughtBubble(
+                                        emoji = emoji,
+                                        text = statusText,
+                                        placeholderText = "Your live thought bubble appears here",
+                                        compact = false,
+                                    )
+                                }
+                            }
+                        }
 
-                                AnimatedVisibility(visible = showEmojiStrip) {
-                                    Row(
+                        Spacer(Modifier.height(8.dp))
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // Input Card with Emoji toggle
+                            item(key = "input_card") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = statusText,
+                                        onValueChange = { statusText = it.take(120) },
+                                        placeholder = { Text("What's happening?") },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { showEmojiStrip = !showEmojiStrip },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(text = emoji, fontSize = 22.sp)
+                                            }
+                                        },
+                                        supportingText = {
+                                            Text(
+                                                text = "${statusText.length}/120 • Tap the emoji to change",
+                                                color = mono.muted,
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = fieldColors,
+                                        maxLines = 2,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        STATUS_EMOJIS.forEach { e ->
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (emoji == e) smile.blueSoft else smile.mutedPill,
-                                                border = if (emoji == e) BorderStroke(1.2.dp, primary) else null,
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        emoji = e
-                                                        showEmojiStrip = false
-                                                    },
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Text(text = e, fontSize = 20.sp)
+                                            .testTag("arena_status_input"),
+                                    )
+
+                                    AnimatedVisibility(visible = showEmojiStrip) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            STATUS_EMOJIS.forEach { e ->
+                                                val selected = emoji == e
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) mono.accentBg else mono.pill,
+                                                    border = BorderStroke(
+                                                        width = if (selected) 1.5.dp else 1.dp,
+                                                        color = if (selected) mono.ink else mono.divider,
+                                                    ),
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            emoji = e
+                                                            showEmojiStrip = false
+                                                        },
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(text = e, fontSize = 20.sp)
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
 
-                                // Duration + Visibility Pill Selectors (matching WhatsApp About UI)
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = smile.cardSurface,
-                                            border = BorderStroke(1.dp, smile.divider),
-                                            modifier = Modifier
-                                                .height(42.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable { showDurationMenu = true },
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    // Duration + Visibility Pill Selectors
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = mono.card,
+                                                border = BorderStroke(1.dp, mono.divider),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { showDurationMenu = true },
                                             ) {
-                                                Icon(
-                                                    Icons.Rounded.Schedule,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = STATUS_DURATIONS[durationIndex].first,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                                Icon(
-                                                    Icons.Rounded.KeyboardArrowDown,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Schedule,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = mono.muted,
+                                                    )
+                                                    Text(
+                                                        text = STATUS_DURATIONS[durationIndex].first,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = mono.ink,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                    Icon(
+                                                        Icons.Rounded.KeyboardArrowDown,
+                                                        contentDescription = null,
+                                                        tint = mono.ink,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                            DropdownMenu(
+                                                expanded = showDurationMenu,
+                                                onDismissRequest = { showDurationMenu = false },
+                                                containerColor = mono.card,
+                                            ) {
+                                                STATUS_DURATIONS.forEachIndexed { idx, (label, _) ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(label, color = mono.ink) },
+                                                        onClick = {
+                                                            durationIndex = idx
+                                                            showDurationMenu = false
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
-                                        DropdownMenu(
-                                            expanded = showDurationMenu,
-                                            onDismissRequest = { showDurationMenu = false },
-                                        ) {
-                                            STATUS_DURATIONS.forEachIndexed { idx, (label, _) ->
+
+                                        Box {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = mono.card,
+                                                border = BorderStroke(1.dp, mono.divider),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { showVisibilityMenu = true },
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (visibility == "contacts") Icons.Rounded.Contacts else Icons.Rounded.Public,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = mono.muted,
+                                                    )
+                                                    Text(
+                                                        text = if (visibility == "contacts") "My contacts" else "Everyone",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = mono.ink,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                    Icon(
+                                                        Icons.Rounded.KeyboardArrowDown,
+                                                        contentDescription = null,
+                                                        tint = mono.ink,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                            DropdownMenu(
+                                                expanded = showVisibilityMenu,
+                                                onDismissRequest = { showVisibilityMenu = false },
+                                                containerColor = mono.card,
+                                            ) {
                                                 DropdownMenuItem(
-                                                    text = { Text(label) },
+                                                    text = { Text("Everyone in Arena", color = mono.ink) },
                                                     onClick = {
-                                                        durationIndex = idx
-                                                        showDurationMenu = false
+                                                        visibility = "everyone"
+                                                        showVisibilityMenu = false
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("My contacts", color = mono.ink) },
+                                                    onClick = {
+                                                        visibility = "contacts"
+                                                        showVisibilityMenu = false
                                                     },
                                                 )
                                             }
                                         }
                                     }
-
-                                    Box {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = smile.cardSurface,
-                                            border = BorderStroke(1.dp, smile.divider),
-                                            modifier = Modifier
-                                                .height(42.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable { showVisibilityMenu = true },
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (visibility == "contacts") Icons.Rounded.Contacts else Icons.Rounded.Public,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = if (visibility == "contacts") "My contacts" else "Everyone",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                                Icon(
-                                                    Icons.Rounded.KeyboardArrowDown,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                        }
-                                        DropdownMenu(
-                                            expanded = showVisibilityMenu,
-                                            onDismissRequest = { showVisibilityMenu = false },
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Everyone in Arena") },
-                                                onClick = {
-                                                    visibility = "everyone"
-                                                    showVisibilityMenu = false
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("My contacts") },
-                                                onClick = {
-                                                    visibility = "contacts"
-                                                    showVisibilityMenu = false
-                                                },
-                                            )
-                                        }
-                                    }
                                 }
                             }
-                        }
 
-                        // Suggestions header
-                        item(key = "suggestions_header") {
-                            Text(
-                                text = "Suggestions",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
-
-                        items(ARENA_STATUS_SUGGESTIONS, key = { it.second }) { (sugEmoji, sugText) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        emoji = sugEmoji
-                                        statusText = sugText
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Text(text = sugEmoji, fontSize = 22.sp)
+                            // Suggestions header
+                            item(key = "suggestions_header") {
                                 Text(
-                                    text = sugText,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = "Suggestions",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.muted,
+                                    modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
-                            HorizontalDivider(color = smile.divider.copy(alpha = 0.5f))
-                        }
 
-                        item(key = "bottom_spacer") {
-                            Spacer(Modifier.height(100.dp))
-                        }
-                    }
-
-                    // Bottom Preview Bar + Save Green Checkmark FAB
-                    Surface(
-                        color = smile.cardSurface,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(0.5.dp, smile.divider),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            AnimatedVisibility(visible = showPreview) {
+                            items(ARENA_STATUS_SUGGESTIONS, key = { it.second }) { (sugEmoji, sugText) ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(smile.mutedPill.copy(alpha = 0.65f))
-                                        .padding(12.dp),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            emoji = sugEmoji
+                                            statusText = sugText
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    ArenaAvatar(
-                                        displayName = displayName,
-                                        avatarBase64 = avatarBase64,
-                                        isPro = isPro,
-                                        decorationUrl = decorationUrl,
-                                        size = 48.dp,
+                                    Text(text = sugEmoji, fontSize = 22.sp)
+                                    Text(
+                                        text = sugText,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = mono.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = displayName,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                        ArenaStatusThoughtBubble(
-                                            emoji = emoji,
-                                            text = statusText.ifBlank { "Your thought bubble shows here" },
-                                            compact = false,
-                                        )
-                                    }
                                 }
+                                HorizontalDivider(color = mono.divider.copy(alpha = 0.5f))
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { showPreview = !showPreview }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = "Preview",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Icon(
-                                        imageVector = if (showPreview) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = "Toggle preview",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                FloatingActionButton(
-                                    onClick = {
-                                        val durationMs = STATUS_DURATIONS[durationIndex].second
-                                        val expMs = if (statusText.isBlank() || durationMs <= 0L) 0L else nowMs + durationMs
-                                        onSave(emoji, statusText.trim(), expMs, visibility)
-                                        onDismiss()
-                                    },
-                                    shape = CircleShape,
-                                    containerColor = smile.successIcon,
-                                    contentColor = Color.White,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .testTag("arena_status_save_fab"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Save status",
-                                        modifier = Modifier.size(26.dp),
-                                    )
-                                }
+                            item(key = "bottom_spacer") {
+                                Spacer(Modifier.height(88.dp))
                             }
                         }
+                    }
+
+                    // Bottom-right Save Checkmark FAB (stays reachable above IME keyboard)
+                    FloatingActionButton(
+                        onClick = {
+                            val durationMs = STATUS_DURATIONS[durationIndex].second
+                            val expMs = if (statusText.isBlank() || durationMs <= 0L) 0L else nowMs + durationMs
+                            onSave(emoji, statusText.trim(), expMs, visibility)
+                            onDismiss()
+                        },
+                        shape = CircleShape,
+                        containerColor = smile.successIcon,
+                        contentColor = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 20.dp, bottom = 16.dp)
+                            .size(56.dp)
+                            .testTag("arena_status_save_fab"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Save status",
+                            modifier = Modifier.size(26.dp),
+                        )
                     }
                 }
             }

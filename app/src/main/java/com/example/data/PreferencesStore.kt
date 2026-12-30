@@ -137,6 +137,12 @@ data class UserPreferences(
     val arenaWisdomPromoDismissed: Boolean = false,
     val dismissedAdIds: Set<String> = emptySet(),
     val acknowledgedLoungeCountryCode: String = "",
+    val travelCitiesCacheJson: String = "{}",
+    val travelCurrentCityByCountryJson: String = "{}",
+    val travelOwnedCarIds: Set<String> = emptySet(),
+    val travelCarFuelJson: String = "{}",
+    val travelSelectedCarId: String = "",
+    val travelActiveJourneyJson: String = "",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -286,6 +292,12 @@ class PreferencesStore(private val context: Context) {
         val ARENA_WISDOM_PROMO_DISMISSED = booleanPreferencesKey("arena_wisdom_promo_dismissed")
         val DISMISSED_AD_IDS = stringPreferencesKey("dismissed_ad_ids")
         fun acknowledgedLoungeCountryKey(scope: String) = stringPreferencesKey("arena_ack_lounge_cc_${sanitizeScope(scope)}")
+        val TRAVEL_CITIES_CACHE_JSON = stringPreferencesKey("travel_cities_cache_json")
+        fun travelCurrentCityMapKey(scope: String) = stringPreferencesKey("travel_current_city_map_${sanitizeScope(scope)}")
+        fun travelOwnedCarIdsKey(scope: String) = stringPreferencesKey("travel_owned_cars_${sanitizeScope(scope)}")
+        fun travelCarFuelMapKey(scope: String) = stringPreferencesKey("travel_car_fuel_map_${sanitizeScope(scope)}")
+        fun travelSelectedCarIdKey(scope: String) = stringPreferencesKey("travel_selected_car_id_${sanitizeScope(scope)}")
+        fun travelActiveJourneyKey(scope: String) = stringPreferencesKey("travel_active_journey_${sanitizeScope(scope)}")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -563,6 +575,31 @@ class PreferencesStore(private val context: Context) {
             acknowledgedLoungeCountryCode = run {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.acknowledgedLoungeCountryKey(scope)] ?: ""
+            },
+            travelCitiesCacheJson = prefs[Keys.TRAVEL_CITIES_CACHE_JSON] ?: "{}",
+            travelCurrentCityByCountryJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.travelCurrentCityMapKey(scope)] ?: "{}"
+            },
+            travelOwnedCarIds = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.travelOwnedCarIdsKey(scope)]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            },
+            travelCarFuelJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.travelCarFuelMapKey(scope)] ?: "{}"
+            },
+            travelSelectedCarId = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.travelSelectedCarIdKey(scope)] ?: ""
+            },
+            travelActiveJourneyJson = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.travelActiveJourneyKey(scope)] ?: ""
             },
         )
     }
@@ -1341,6 +1378,87 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
             prefs[Keys.acknowledgedLoungeCountryKey(scope)] = normalized
+        }
+    }
+
+    suspend fun cacheCitiesForCountry(countryCode: String, cities: List<CitySpec>) {
+        val code = countryCode.trim().uppercase()
+        if (code.isBlank() || cities.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = CityTravelCatalog.parseCityCacheMap(prefs[Keys.TRAVEL_CITIES_CACHE_JSON] ?: "{}").toMutableMap()
+            current[code] = cities
+            prefs[Keys.TRAVEL_CITIES_CACHE_JSON] = CityTravelCatalog.encodeCityCacheMap(current)
+        }
+    }
+
+    suspend fun setCurrentCityForCountry(countryCode: String, cityName: String) {
+        val code = countryCode.trim().uppercase()
+        val cleanCity = cityName.trim()
+        if (code.isBlank() || cleanCity.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.travelCurrentCityMapKey(scope)
+            val current = CityTravelCatalog.parseCurrentCityByCountry(prefs[key] ?: "{}").toMutableMap()
+            current[code] = cleanCity
+            prefs[key] = CityTravelCatalog.encodeCurrentCityByCountry(current)
+        }
+    }
+
+    suspend fun addOwnedTravelCar(carId: String, initialFuelPercent: Double = 100.0) {
+        val cleanId = carId.trim()
+        if (cleanId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val ownedKey = Keys.travelOwnedCarIdsKey(scope)
+            val currentOwned = prefs[ownedKey]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            currentOwned.add(cleanId)
+            prefs[ownedKey] = currentOwned.joinToString(",")
+
+            val fuelKey = Keys.travelCarFuelMapKey(scope)
+            val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs[fuelKey] ?: "{}").toMutableMap()
+            if (!fuelMap.containsKey(cleanId)) {
+                fuelMap[cleanId] = initialFuelPercent.coerceIn(0.0, 100.0)
+                prefs[fuelKey] = CityTravelCatalog.encodeCarFuelMap(fuelMap)
+            }
+            prefs[Keys.travelSelectedCarIdKey(scope)] = cleanId
+        }
+    }
+
+    suspend fun setSelectedTravelCarId(carId: String) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.travelSelectedCarIdKey(scope)] = carId.trim()
+        }
+    }
+
+    suspend fun setCarFuelPercent(carId: String, newPercent: Double) {
+        val cleanId = carId.trim()
+        if (cleanId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val fuelKey = Keys.travelCarFuelMapKey(scope)
+            val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs[fuelKey] ?: "{}").toMutableMap()
+            fuelMap[cleanId] = newPercent.coerceIn(0.0, 100.0)
+            prefs[fuelKey] = CityTravelCatalog.encodeCarFuelMap(fuelMap)
+        }
+    }
+
+    suspend fun setActiveCityJourney(journey: ActiveCityJourney?) {
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            prefs[Keys.travelActiveJourneyKey(scope)] = journey?.toJson()?.toString().orEmpty()
+        }
+    }
+
+    suspend fun markActiveJourneyArrivalNotified(journeyId: String) {
+        if (journeyId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.travelActiveJourneyKey(scope)
+            val current = ActiveCityJourney.fromJsonString(prefs[key] ?: "") ?: return@edit
+            if (current.id == journeyId && !current.arrivalNotified) {
+                prefs[key] = current.copy(arrivalNotified = true).toJson().toString()
+            }
         }
     }
 }

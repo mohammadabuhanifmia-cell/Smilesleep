@@ -60,6 +60,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mosque
@@ -78,8 +80,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -210,7 +214,14 @@ fun HomeScreen(
     onOpenExploreHub: () -> Unit = {},
     countryMemberCounts: Map<String, Int> = emptyMap(),
     effectiveHomeServerCode: String = "",
+    homeCityName: String = "",
+    activeCityJourney: com.example.data.ActiveCityJourney? = null,
+    cityArrivalBanner: com.example.data.ActiveCityJourney? = null,
     onOpenChangeHomeServer: () -> Unit = {},
+    onOpenCityTravel: () -> Unit = {},
+    onOpenActiveJourney: () -> Unit = {},
+    onDismissCityArrivalBanner: () -> Unit = {},
+    onJourneyArrived: () -> Unit = {},
     onToggleAmbientAtmosphereMusic: (Boolean) -> Unit = {},
     advertisements: List<com.example.ads.AppAdvertisement> = emptyList(),
     onDismissAd: (String) -> Unit = {},
@@ -430,6 +441,7 @@ fun HomeScreen(
                     onServerHomeClick = { showServerInfoSheet = true },
                     homeServerCode = activeHomeCode,
                     homeServerMemberCount = countryMemberCounts[activeHomeCode] ?: 0,
+                    homeCityName = homeCityName,
                 )
             }
 
@@ -513,6 +525,85 @@ fun HomeScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live City Travel Journey Card or Arrival Celebration
+            if (activeCityJourney != null) {
+                item(key = "home_live_city_journey") {
+                    HomeLiveCityJourneyCard(
+                        journey = activeCityJourney,
+                        mono = mono,
+                        onClick = onOpenActiveJourney,
+                        onArrived = onJourneyArrived,
+                    )
+                }
+            } else if (cityArrivalBanner != null) {
+                item(key = "home_city_arrival_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFF16A34A).copy(alpha = 0.11f),
+                        border = BorderStroke(1.dp, Color(0xFF16A34A).copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("home_city_arrival_banner"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Arrived",
+                                    tint = Color(0xFF16A34A),
+                                )
+                                Text(
+                                    text = "Arrived in ${cityArrivalBanner.toCity}!",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = mono.ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Text(
+                                text = "${cityArrivalBanner.fromCity} → ${cityArrivalBanner.toCity} completed in ${cityArrivalBanner.carName}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mono.muted,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onDismissCityArrivalBanner,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, mono.divider),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Text("Dismiss", fontWeight = FontWeight.SemiBold)
+                                }
+                                Button(
+                                    onClick = {
+                                        onDismissCityArrivalBanner()
+                                        onOpenCityTravel()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = mono.accentBg,
+                                        contentColor = mono.accentFg,
+                                    ),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Text("New Trip", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -671,8 +762,8 @@ fun HomeScreen(
                                         .background(
                                             Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color(0x18091A2E),
-                                                    Color(0xB8091A2E),
+                                                    Color(0x18000000),
+                                                    Color(0xB8000000),
                                                 ),
                                             ),
                                         ),
@@ -1438,10 +1529,10 @@ fun HomeScreen(
                 Brush.linearGradient(
                     colors = listOf(
                         Color(0xFFFF6B6B),
+                        Color(0xFFFF9F43),
                         Color(0xFFFFD93D),
                         Color(0xFF6BCB77),
-                        Color(0xFF4D96FF),
-                        Color(0xFFC77DFF),
+                        Color(0xFFE8B4B8),
                     ),
                 )
             }
@@ -1700,6 +1791,15 @@ fun HomeScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                            if (homeCityName.isNotBlank()) {
+                                                Text(
+                                                    text = "Current City: $homeCityName",
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = Color(0xFF525252),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(50),
@@ -1778,10 +1878,163 @@ fun HomeScreen(
                                         softWrap = false,
                                     )
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        showServerInfoSheet = false
+                                        onOpenCityTravel()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFD4D4D4)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = Color(0xFF0F0F0F),
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("home_change_city_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DirectionsCar,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Change City",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeLiveCityJourneyCard(
+    journey: com.example.data.ActiveCityJourney,
+    mono: com.example.ui.components.MonoPalette,
+    onClick: () -> Unit,
+    onArrived: () -> Unit,
+) {
+    var nowMs by remember(journey.id) { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(journey.id) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            if (nowMs >= journey.endTimeMs) {
+                onArrived()
+                break
+            }
+            delay(1_000L)
+        }
+    }
+    val snap = remember(journey, nowMs) { journey.computeSnapshot(nowMs) }
+    val remText = if (snap.hasArrived) {
+        "Arriving..."
+    } else {
+        "${com.example.data.CityTravelCatalog.formatDurationHuman(snap.remainingMs)} left"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onClick() }
+            .testTag("home_live_city_journey_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = mono.pill,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.DirectionsCar,
+                                contentDescription = null,
+                                tint = mono.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${journey.fromCity} → ${journey.toCity}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${journey.carName} • ${journey.cruisingSpeedKmh} km/h",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(shape = RoundedCornerShape(50), color = mono.accentBg) {
+                    Text(
+                        text = "${(snap.fraction * 100f).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = mono.accentFg,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { snap.fraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = mono.ink,
+                trackColor = mono.pill,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${String.format(java.util.Locale.US, "%.1f", snap.distanceTravelledKm)} / ${String.format(java.util.Locale.US, "%.1f", journey.totalDistanceKm)} km",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = mono.ink,
+                )
+                Text(
+                    text = "$remText • Tap to watch",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mono.muted,
+                )
             }
         }
     }
@@ -1918,9 +2171,9 @@ private fun SleepGratitudeQuotesBannerCard(
                     drawCircle(color = starColor, radius = r, center = pt)
                 }
 
-                // Gentle horizon accent arc
+                // Gentle horizon accent arc (monochrome — zero blue)
                 drawArc(
-                    color = primary.copy(alpha = if (smile.isNight) 0.12f else 0.06f),
+                    color = mono.ink.copy(alpha = if (mono.isNight) 0.12f else 0.06f),
                     startAngle = 190f,
                     sweepAngle = 160f,
                     useCenter = false,

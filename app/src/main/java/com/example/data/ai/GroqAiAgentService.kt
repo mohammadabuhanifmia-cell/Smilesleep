@@ -540,4 +540,55 @@ class GroqAiAgentService {
             id to explanation
         }
     }
+
+    suspend fun generateCountryCities(
+        countryName: String,
+        countryCode: String,
+    ): Result<List<com.example.data.CitySpec>> {
+        val cleanName = countryName.trim().ifBlank { countryCode.uppercase() }
+        val cleanCode = countryCode.trim().uppercase().take(8).ifBlank { "US" }
+        val sys = """
+            You are a precise geographic atlas assistant for a city-travel feature.
+            For the country "$cleanName" ($cleanCode), return its real capital city FIRST (with "isCapital": true), followed by 7 major real cities spread across the country (with "isCapital": false).
+            Every city MUST have accurate WGS84 latitude ("lat": -90..90), longitude ("lon": -180..180), and a calm 1-line "tagline" (under 64 chars).
+            Reply ONLY with a single raw JSON object (no markdown fences) matching:
+            {"cities":[{"name":"City Name","lat":0.0,"lon":0.0,"isCapital":true,"tagline":"Short atmospheric description"}]}
+        """.trimIndent()
+        val prompt = "List the capital first and 7 major real cities in $cleanName ($cleanCode) with accurate coordinates."
+        return callJsonCompletion(
+            systemPrompt = sys,
+            userPrompt = prompt,
+            maxTokens = 1400,
+            forceJsonObject = true,
+        ).mapCatching { obj ->
+            val arr = obj.optJSONArray("cities")
+                ?: throw IllegalStateException("Could not load cities for $cleanName.")
+            val parsed = buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val name = item.optString("name").trim().take(60)
+                    val lat = item.optDouble("lat", Double.NaN)
+                    val lon = item.optDouble("lon", Double.NaN)
+                    if (name.isBlank() || lat.isNaN() || lon.isNaN()) continue
+                    if (lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+                    add(
+                        com.example.data.CitySpec(
+                            name = name,
+                            countryCode = cleanCode,
+                            lat = lat,
+                            lon = lon,
+                            isCapital = item.optBoolean("isCapital", i == 0),
+                            tagline = item.optString("tagline", "").trim().take(90),
+                        ),
+                    )
+                }
+            }.distinctBy { it.name.lowercase() }
+            if (parsed.size < 2) {
+                throw IllegalStateException("Could not resolve enough cities for $cleanName.")
+            }
+            val capitals = parsed.filter { it.isCapital }
+            val others = parsed.filterNot { it.isCapital }
+            (capitals + others).ifEmpty { parsed }
+        }
+    }
 }

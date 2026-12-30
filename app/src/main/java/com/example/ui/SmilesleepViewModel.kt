@@ -19,8 +19,14 @@ import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import com.example.alarm.AiTaskScheduler
+import com.example.alarm.JourneyArrivalScheduler
 import com.example.alarm.PrayerAdhanScheduler
 import com.example.alarm.ReminderScheduler
+import com.example.data.ActiveCityJourney
+import com.example.data.CitySpec
+import com.example.data.CityTravelCatalog
+import com.example.data.TravelCarSpec
+import com.example.data.TravelFuelSpec
 import com.example.data.firebase.FirestoreQuotaGuard
 import com.example.data.ADS_REQUIRED_FOR_PRO_MONTH
 import com.example.data.AdhanReciters
@@ -421,6 +427,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     private var walletCardListenerJob: Job? = null
     private var walletTxListenerJob: Job? = null
     private var savedCardsListenerJob: Job? = null
+
+    private val _cityCatalogLoadingCountry = MutableStateFlow<String?>(null)
+    val cityCatalogLoadingCountry: StateFlow<String?> = _cityCatalogLoadingCountry.asStateFlow()
+
+    private val _cityCatalogError = MutableStateFlow<String?>(null)
+    val cityCatalogError: StateFlow<String?> = _cityCatalogError.asStateFlow()
+
+    private val _cityTravelArrivalBanner = MutableStateFlow<ActiveCityJourney?>(null)
+    val cityTravelArrivalBanner: StateFlow<ActiveCityJourney?> = _cityTravelArrivalBanner.asStateFlow()
+
+    private val _travelBusy = MutableStateFlow(false)
+    val travelBusy: StateFlow<Boolean> = _travelBusy.asStateFlow()
 
     val aiTasks: StateFlow<List<ScheduledAiTaskEntity>> = repo.aiTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -8336,6 +8354,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
             // Immediately switch Lounge listener and active room to the newly selected server
             switchLoungeCountry(code)
+            ensureCountryCitiesLoaded(code)
             onDone(true, code)
         }
     }
@@ -8441,6 +8460,285 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 .onSuccess { showMessage("Survey removed") }
                 .onFailure { err -> showMessage(err.message ?: "Could not delete survey.") }
         }
+    }
+
+    // --- City Travel ---
+
+    fun ensureCountryCitiesLoaded(countryCode: String, forceRetry: Boolean = false) {
+        val code = normalizeLoungeCountryCode(countryCode).uppercase().ifBlank { "US" }
+        if (CityTravelCatalog.hasPresetCountry(code)) {
+            if (_cityCatalogLoadingCountry.value == code) _cityCatalogLoadingCountry.value = null
+            _cityCatalogError.value = null
+            return
+        }
+        val cached = CityTravelCatalog.parseCityCacheMap(preferences.value.travelCitiesCacheJson)[code]
+        if (!cached.isNullOrEmpty() && !forceRetry) {
+            if (_cityCatalogLoadingCountry.value == code) _cityCatalogLoadingCountry.value = null
+            _cityCatalogError.value = null
+            return
+        }
+        if (_cityCatalogLoadingCountry.value == code) return
+        _cityCatalogLoadingCountry.value = code
+        _cityCatalogError.value = null
+        viewModelScope.launch {
+            val countryName = CountryCatalog.nameForCode(code, app)
+            val res = groqAgent.generateCountryCities(countryName, code)
+            res.onSuccess { cities ->
+                repo.preferencesStore.cacheCitiesForCountry(code, cities)
+                val existingCityMap = CityTravelCatalog.parseCurrentCityByCountry(
+                    preferences.value.travelCurrentCityByCountryJson,
+                )
+                if (existingCityMap[code].isNullOrBlank()) {
+                    cities.firstOrNull()?.let { cap ->
+                        repo.preferencesStore.setCurrentCityForCountry(code, cap.name)
+                    }
+                }
+                _cityCatalogError.value = null
+            }.onFailure { err ->
+                _cityCatalogError.value = err.message ?: "Could not generate cities for $countryName."
+            }
+            if (_cityCatalogLoadingCountry.value == code) {
+                _cityCatalogLoadingCountry.value = null
+            }
+        }
+    }
+
+    fun resolveCurrentCityName(countryCode: String, prefs: UserPreferences = preferences.value): String {
+        val code = normalizeLoungeCountryCode(countryCode).uppercase().ifBlank { "US" }
+        val saved = CityTravelCatalog.parseCurrentCityByCountry(prefs.travelCurrentCityByCountryJson)[code]
+        if (!saved.isNullOrBlank()) return saved
+        val list = CityTravelCatalog.resolveCitiesForCountry(code, prefs.travelCitiesCacheJson)
+        return list.firstOrNull()?.name.orEmpty()
+    }
+
+    fun selectTravelCar(carId: String) {
+        if (carId !in preferences.value.travelOwnedCarIds) return
+        viewModelScope.launch {
+            repo.preferencesStore.setSelectedTravelCarId(carId)
+        }
+    }
+
+    fun purchaseTravelCar(
+        car: TravelCarSpec,
+        payViaSmilesleepCard: Boolean,
+        paidLabel: String,
+        currencyCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        if (_travelBusy.value) return
+        val prefs = preferences.value
+        if (car.id in prefs.travelOwnedCarIds) {
+            viewModelScope.launch { repo.preferencesStore.setSelectedTravelCarId(car.id) }
+            onDone(true, "${car.name} is already in your garage!")
+            return
+        }
+        val user = Firebase.auth.currentUser
+        if (payViaSmilesleepCard && user == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        _travelBusy.value = true
+        viewModelScope.launch {
+            try {
+                if (payViaSmilesleepCard) {
+                    runCatching { user?.getIdToken(false)?.await() }
+                    val spendRes = kotlinx.coroutines.withTimeoutOrNull(35_000L) {
+                        walletRepo.spendForTravelPurchase(
+                            sperxCost = car.sperxPrice,
+                            purchaseTitle = "Car: ${car.name}",
+                            currencyCode = currencyCode,
+                            paidLabel = paidLabel.ifBlank { "${car.sperxPrice} Sperx" },
+                        )
+                    }
+                    if (spendRes == null) {
+                        onDone(false, "Payment verification timed out. Please try again.")
+                        return@launch
+                    }
+                    spendRes.onFailure { err ->
+                        onDone(false, err.message ?: "Insufficient Sperx balance.")
+                        return@launch
+                    }
+                }
+                repo.preferencesStore.addOwnedTravelCar(car.id, initialFuelPercent = 100.0)
+                onDone(true, "${car.name} unlocked with a full 100% tank!")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onDone(false, e.message ?: "Could not complete purchase.")
+            } finally {
+                _travelBusy.value = false
+            }
+        }
+    }
+
+    fun buyTravelFuel(
+        carId: String,
+        fuel: TravelFuelSpec,
+        percentToAdd: Double,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        if (_travelBusy.value) return
+        val prefs = preferences.value
+        val car = CityTravelCatalog.carById(carId)
+        if (car == null || carId !in prefs.travelOwnedCarIds) {
+            onDone(false, "Select an owned car first.")
+            return
+        }
+        val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs.travelCarFuelJson)
+        val currentFuel = (fuelMap[carId] ?: 0.0).coerceIn(0.0, 100.0)
+        val maxAdd = (100.0 - currentFuel).coerceAtLeast(0.0)
+        val safeAdd = percentToAdd.coerceAtLeast(0.0)
+        if (safeAdd <= 0.0 || maxAdd <= 0.05) {
+            onDone(false, "Your tank is already full!")
+            return
+        }
+        if (safeAdd > maxAdd + 0.05) {
+            onDone(false, "Cannot exceed 100% tank capacity (max +${maxAdd.toInt()}%).")
+            return
+        }
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onDone(false, "Please sign in with Google first.")
+            return
+        }
+        val cost = CityTravelCatalog.computeFuelCostSperx(fuel, safeAdd)
+        _travelBusy.value = true
+        viewModelScope.launch {
+            try {
+                runCatching { user.getIdToken(false)?.await() }
+                val spendRes = kotlinx.coroutines.withTimeoutOrNull(35_000L) {
+                    walletRepo.spendForTravelPurchase(
+                        sperxCost = cost,
+                        purchaseTitle = "${fuel.name} +${kotlin.math.round(safeAdd).toInt()}% (${car.name})",
+                        currencyCode = "SPX",
+                        paidLabel = "$cost Sperx",
+                    )
+                }
+                if (spendRes == null) {
+                    onDone(false, "Verification timed out. Check your internet connection.")
+                    return@launch
+                }
+                spendRes.onFailure { err ->
+                    onDone(false, err.message ?: "Insufficient Sperx balance.")
+                    return@launch
+                }
+                val newPct = (currentFuel + safeAdd).coerceIn(0.0, 100.0)
+                repo.preferencesStore.setCarFuelPercent(carId, newPct)
+                onDone(true, "Added +${kotlin.math.round(safeAdd).toInt()}% ${fuel.name} to ${car.name}!")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onDone(false, e.message ?: "Could not buy fuel.")
+            } finally {
+                _travelBusy.value = false
+            }
+        }
+    }
+
+    fun startCityJourney(
+        countryCode: String,
+        destination: CitySpec,
+        onStarted: (ActiveCityJourney) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_travelBusy.value) return
+        val code = normalizeLoungeCountryCode(countryCode).uppercase().ifBlank { "US" }
+        val prefs = preferences.value
+        val existingJourney = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson)
+        val now = System.currentTimeMillis()
+        if (existingJourney != null && now < existingJourney.endTimeMs) {
+            onError("You are already on the road to ${existingJourney.toCity}!")
+            return
+        }
+        val cities = CityTravelCatalog.resolveCitiesForCountry(code, prefs.travelCitiesCacheJson)
+        val currentCityName = resolveCurrentCityName(code, prefs)
+        val fromCity = cities.firstOrNull { it.name.equals(currentCityName, ignoreCase = true) }
+            ?: cities.firstOrNull()
+        if (fromCity == null) {
+            onError("Cities for this country are still loading.")
+            return
+        }
+        if (fromCity.name.equals(destination.name, ignoreCase = true)) {
+            onError("You are already in ${destination.name}.")
+            return
+        }
+        val carId = prefs.travelSelectedCarId.takeIf { it in prefs.travelOwnedCarIds }
+            ?: prefs.travelOwnedCarIds.firstOrNull()
+        val car = carId?.let { CityTravelCatalog.carById(it) }
+        if (car == null) {
+            onError("Choose or buy a car first.")
+            return
+        }
+        val distanceKm = CityTravelCatalog.roadDistanceKm(fromCity, destination)
+        val requiredFuel = CityTravelCatalog.requiredFuelPercent(distanceKm)
+        val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs.travelCarFuelJson)
+        val currentFuel = (fuelMap[car.id] ?: 0.0).coerceIn(0.0, 100.0)
+        if (currentFuel + 0.001 < requiredFuel) {
+            onError(
+                "Need ${String.format(java.util.Locale.US, "%.1f", requiredFuel)}% fuel " +
+                    "(you have ${String.format(java.util.Locale.US, "%.1f", currentFuel)}%). Refuel first!",
+            )
+            return
+        }
+        val durationMs = CityTravelCatalog.estimatedDurationMs(distanceKm, car.cruisingSpeedKmh)
+        val journey = ActiveCityJourney(
+            id = "trip_${now}_${car.id}",
+            countryCode = code,
+            fromCity = fromCity.name,
+            toCity = destination.name,
+            fromLat = fromCity.lat,
+            fromLon = fromCity.lon,
+            toLat = destination.lat,
+            toLon = destination.lon,
+            carId = car.id,
+            carName = car.name,
+            carImageUrl = car.imageUrl,
+            cruisingSpeedKmh = car.cruisingSpeedKmh,
+            totalDistanceKm = distanceKm,
+            fuelUsedPct = requiredFuel,
+            startTimeMs = now,
+            durationMs = durationMs,
+            arrivalNotified = false,
+        )
+        _travelBusy.value = true
+        viewModelScope.launch {
+            try {
+                repo.preferencesStore.setCarFuelPercent(car.id, (currentFuel - requiredFuel).coerceAtLeast(0.0))
+                repo.preferencesStore.setActiveCityJourney(journey)
+                JourneyArrivalScheduler.scheduleArrival(app, journey)
+                onStarted(journey)
+            } finally {
+                _travelBusy.value = false
+            }
+        }
+    }
+
+    fun checkAndFinalizeArrivedJourney() {
+        val prefs = preferences.value
+        val journey = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson) ?: return
+        val now = System.currentTimeMillis()
+        if (now < journey.endTimeMs) return
+        viewModelScope.launch {
+            repo.preferencesStore.setCurrentCityForCountry(journey.countryCode, journey.toCity)
+            if (!journey.arrivalNotified) {
+                JourneyArrivalScheduler.postArrivalNotification(app, journey)
+                repo.insertNotification(
+                    AppNotificationEntity(
+                        title = "You arrived in ${journey.toCity}!",
+                        body = "${journey.fromCity} → ${journey.toCity} in ${journey.carName} is complete.",
+                        type = "CITY_TRAVEL",
+                        targetScreen = NotificationTarget.HOME.name,
+                    ),
+                )
+            }
+            _cityTravelArrivalBanner.value = journey
+            repo.preferencesStore.setActiveCityJourney(null)
+            JourneyArrivalScheduler.cancelArrival(app)
+        }
+    }
+
+    fun dismissCityTravelArrivalBanner() {
+        _cityTravelArrivalBanner.value = null
     }
 
     private companion object {

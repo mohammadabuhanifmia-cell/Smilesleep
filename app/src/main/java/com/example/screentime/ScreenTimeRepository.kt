@@ -50,6 +50,8 @@ object ScreenTimeRepository {
     private const val PREFS_LIMITS = "screen_time_limits"
     private const val PREFS_GRACE = "screen_time_grace_until"
     private const val KEY_CACHE_DAYS_PREFIX = "day_total_"
+    private const val KEY_GRACE_EXTEND_ENABLED = "__grace_extend_enabled__"
+    private const val KEY_GRACE_EXTEND_MINUTES = "__grace_extend_minutes__"
 
     private val appNameCache = ConcurrentHashMap<String, String>()
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
@@ -111,12 +113,33 @@ object ScreenTimeRepository {
     fun getAllLimits(context: Context): Map<String, Int> {
         val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
         return sp.all.mapNotNull { (pkg, value) ->
+            if (pkg.startsWith("__") || pkg.startsWith(KEY_CACHE_DAYS_PREFIX)) return@mapNotNull null
             val mins = (value as? Int) ?: return@mapNotNull null
             if (mins > 0) pkg to mins else null
         }.toMap()
     }
 
     fun hasAnyLimitConfigured(context: Context): Boolean = getAllLimits(context).isNotEmpty()
+
+    fun isGraceExtendEnabled(context: Context): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_GRACE_EXTEND_ENABLED, true)
+    }
+
+    fun setGraceExtendEnabled(context: Context, enabled: Boolean) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+        sp.edit().putBoolean(KEY_GRACE_EXTEND_ENABLED, enabled).apply()
+    }
+
+    fun getGraceExtendMinutes(context: Context): Int {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+        return sp.getInt(KEY_GRACE_EXTEND_MINUTES, 5).coerceIn(1, 30)
+    }
+
+    fun setGraceExtendMinutes(context: Context, minutes: Int) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_LIMITS, Context.MODE_PRIVATE)
+        sp.edit().putInt(KEY_GRACE_EXTEND_MINUTES, minutes.coerceIn(1, 30)).apply()
+    }
 
     fun grantGraceMinutes(context: Context, packageName: String, minutes: Int = 5) {
         val sp = context.applicationContext.getSharedPreferences(PREFS_GRACE, Context.MODE_PRIVATE)

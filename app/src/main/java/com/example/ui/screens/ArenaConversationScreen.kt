@@ -42,11 +42,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.foundation.layout.Arrangement
@@ -158,6 +160,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -169,6 +173,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -320,9 +327,14 @@ fun ArenaConversationScreen(
     val listState = remember(chatId) { androidx.compose.foundation.lazy.LazyListState() }
     val coroutineScope = rememberCoroutineScope()
 
-    var selectedMessage by remember(chatId) { mutableStateOf<ArenaMessage?>(null) }
+    var selectedMessageIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
+    var reactionTargetMsg by remember(chatId) { mutableStateOf<ArenaMessage?>(null) }
+    var chatBoxTopInRoot by remember { mutableFloatStateOf(0f) }
+    var chatBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    val messageBoundsInRoot = remember(chatId) { mutableStateMapOf<String, Rect>() }
     var showSelectionMoreMenu by remember { mutableStateOf(false) }
     var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+    var showEmojiTray by remember { mutableStateOf(false) }
     val starPrefs = remember(context) {
         context.getSharedPreferences("smilesleep_starred_msgs", Context.MODE_PRIVATE)
     }
@@ -331,20 +343,23 @@ fun ArenaConversationScreen(
     }
 
     BackHandler {
-        if (selectedMessage != null) {
-            selectedMessage = null
-            showSelectionMoreMenu = false
-        } else {
-            onBack()
+        when {
+            selectedMessageIds.isNotEmpty() -> {
+                selectedMessageIds = emptySet()
+                showSelectionMoreMenu = false
+            }
+            showEmojiTray -> {
+                showEmojiTray = false
+                reactionTargetMsg = null
+            }
+            else -> onBack()
         }
     }
 
     var inputText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ArenaMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ArenaMessage?>(null) }
-    var actionTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
     var reportTargetMsg by remember { mutableStateOf<ArenaMessage?>(null) }
-    var showEmojiTray by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -461,6 +476,15 @@ fun ArenaConversationScreen(
                 it.senderName.contains(q, ignoreCase = true) ||
                 it.challengeTitle.orEmpty().contains(q, ignoreCase = true)
         }
+    }
+
+    val selectedMessages = remember(visibleMessages, selectedMessageIds) {
+        if (selectedMessageIds.isEmpty()) emptyList()
+        else visibleMessages.filter { it.id in selectedMessageIds }
+    }
+    val singleSelectedMessage = selectedMessages.singleOrNull()
+    val newest10MsgIds = remember(messages) {
+        messages.sortedByDescending { it.createdAt }.take(10).map { it.id }.toSet()
     }
 
     var presenceNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -616,12 +640,15 @@ fun ArenaConversationScreen(
             border = BorderStroke(0.5.dp, smile.divider),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            val activeSelection = selectedMessage
-            if (activeSelection != null) {
-                val isStarred = activeSelection.id in starredMsgIds
-                val isOwnSelected = activeSelection.senderUid == myUid
-                val hasDownloadableMedia = (activeSelection.messageType == "IMAGE" || activeSelection.messageType == "FILE") &&
-                    (!activeSelection.mediaBase64.isNullOrBlank() || !activeSelection.mediaUrl.isNullOrBlank())
+            if (selectedMessages.isNotEmpty()) {
+                val singleSel = singleSelectedMessage
+                val nonDeletedSelected = selectedMessages.filter { !it.deletedForEveryone }
+                val allStarred = nonDeletedSelected.isNotEmpty() && nonDeletedSelected.all { it.id in starredMsgIds }
+                val copyableMessages = nonDeletedSelected.filter { it.text.isNotBlank() }
+                val isOwnSingle = singleSel != null && singleSel.senderUid == myUid
+                val hasDownloadableMedia = singleSel != null &&
+                    (singleSel.messageType == "IMAGE" || singleSel.messageType == "FILE") &&
+                    (!singleSel.mediaBase64.isNullOrBlank() || !singleSel.mediaUrl.isNullOrBlank())
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -631,7 +658,7 @@ fun ArenaConversationScreen(
                 ) {
                     IconButton(
                         onClick = {
-                            selectedMessage = null
+                            selectedMessageIds = emptySet()
                             showSelectionMoreMenu = false
                         },
                         modifier = Modifier.testTag("arena_selection_close"),
@@ -642,18 +669,18 @@ fun ArenaConversationScreen(
                         )
                     }
                     Text(
-                        text = "1",
+                        text = "${selectedMessages.size}",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(start = 6.dp),
                     )
                     Spacer(Modifier.weight(1f))
-                    if (!activeSelection.deletedForEveryone) {
+                    if (singleSel != null && !singleSel.deletedForEveryone) {
                         IconButton(
                             onClick = {
                                 editingMessage = null
-                                replyingTo = activeSelection
-                                selectedMessage = null
+                                replyingTo = singleSel
+                                selectedMessageIds = emptySet()
                             },
                             modifier = Modifier.testTag("arena_selection_reply"),
                         ) {
@@ -662,20 +689,23 @@ fun ArenaConversationScreen(
                                 contentDescription = "Reply",
                             )
                         }
+                    }
+                    if (nonDeletedSelected.isNotEmpty()) {
                         IconButton(
                             onClick = {
-                                val next = if (isStarred) starredMsgIds - activeSelection.id else starredMsgIds + activeSelection.id
+                                val ids = nonDeletedSelected.map { it.id }.toSet()
+                                val next = if (allStarred) starredMsgIds - ids else starredMsgIds + ids
                                 starredMsgIds = next
                                 starPrefs.edit().putStringSet("stars_$chatId", next).apply()
-                                onCopyFeedback(if (isStarred) "Star removed" else "Message starred")
-                                selectedMessage = null
+                                onCopyFeedback(if (allStarred) "Star removed" else if (ids.size > 1) "${ids.size} messages starred" else "Message starred")
+                                selectedMessageIds = emptySet()
                             },
                             modifier = Modifier.testTag("arena_selection_star"),
                         ) {
                             Icon(
-                                imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                contentDescription = if (isStarred) "Unstar message" else "Star message",
-                                tint = if (isStarred) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
+                                imageVector = if (allStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = if (allStarred) "Unstar selected" else "Star selected",
+                                tint = if (allStarred) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -685,14 +715,14 @@ fun ArenaConversationScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete message",
+                            contentDescription = "Delete selected",
                         )
                     }
-                    if (!activeSelection.deletedForEveryone) {
+                    if (singleSel != null && !singleSel.deletedForEveryone) {
                         IconButton(
                             onClick = {
-                                forwardTargetMsg = activeSelection
-                                selectedMessage = null
+                                forwardTargetMsg = singleSel
+                                selectedMessageIds = emptySet()
                             },
                             modifier = Modifier.testTag("arena_selection_forward"),
                         ) {
@@ -702,70 +732,77 @@ fun ArenaConversationScreen(
                             )
                         }
                     }
-                    Box {
-                        IconButton(
-                            onClick = { showSelectionMoreMenu = true },
-                            modifier = Modifier.testTag("arena_selection_more"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More message options",
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showSelectionMoreMenu,
-                            onDismissRequest = { showSelectionMoreMenu = false },
-                        ) {
-                            if (activeSelection.text.isNotBlank() && !activeSelection.deletedForEveryone) {
-                                DropdownMenuItem(
-                                    text = { Text("Copy") },
-                                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("Message", activeSelection.text))
-                                        onCopyFeedback("Message copied")
-                                        showSelectionMoreMenu = false
-                                        selectedMessage = null
-                                    },
+                    val hasMoreActions = copyableMessages.isNotEmpty() ||
+                        (isOwnSingle && singleSel != null && !singleSel.deletedForEveryone && singleSel.messageType == "TEXT") ||
+                        hasDownloadableMedia ||
+                        (!isOwnSingle && singleSel != null && !singleSel.deletedForEveryone)
+                    if (hasMoreActions) {
+                        Box {
+                            IconButton(
+                                onClick = { showSelectionMoreMenu = true },
+                                modifier = Modifier.testTag("arena_selection_more"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More message options",
                                 )
                             }
-                            if (isOwnSelected && !activeSelection.deletedForEveryone && activeSelection.messageType == "TEXT") {
-                                DropdownMenuItem(
-                                    text = { Text("Edit") },
-                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        replyingTo = null
-                                        editingMessage = activeSelection
-                                        inputText = activeSelection.text
-                                        showSelectionMoreMenu = false
-                                        selectedMessage = null
-                                    },
-                                )
-                            }
-                            if (hasDownloadableMedia) {
-                                DropdownMenuItem(
-                                    text = { Text("Save Media") },
-                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        val target = activeSelection
-                                        showSelectionMoreMenu = false
-                                        selectedMessage = null
-                                        coroutineScope.launch {
-                                            saveArenaMediaToDevice(context, target, onCopyFeedback)
-                                        }
-                                    },
-                                )
-                            }
-                            if (!isOwnSelected && !activeSelection.deletedForEveryone) {
-                                DropdownMenuItem(
-                                    text = { Text("Report", color = Color(0xFFDC2626)) },
-                                    leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        reportTargetMsg = activeSelection
-                                        showSelectionMoreMenu = false
-                                        selectedMessage = null
-                                    },
-                                )
+                            DropdownMenu(
+                                expanded = showSelectionMoreMenu,
+                                onDismissRequest = { showSelectionMoreMenu = false },
+                            ) {
+                                if (copyableMessages.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy") },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            val joined = copyableMessages.joinToString("\n") { it.text }
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Message", joined))
+                                            onCopyFeedback(if (copyableMessages.size > 1) "${copyableMessages.size} messages copied" else "Message copied")
+                                            showSelectionMoreMenu = false
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
+                                if (isOwnSingle && singleSel != null && !singleSel.deletedForEveryone && singleSel.messageType == "TEXT") {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit") },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            replyingTo = null
+                                            editingMessage = singleSel
+                                            inputText = singleSel.text
+                                            showSelectionMoreMenu = false
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
+                                if (hasDownloadableMedia && singleSel != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Save Media") },
+                                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            val target = singleSel
+                                            showSelectionMoreMenu = false
+                                            selectedMessageIds = emptySet()
+                                            coroutineScope.launch {
+                                                saveArenaMediaToDevice(context, target, onCopyFeedback)
+                                            }
+                                        },
+                                    )
+                                }
+                                if (!isOwnSingle && singleSel != null && !singleSel.deletedForEveryone) {
+                                    DropdownMenuItem(
+                                        text = { Text("Report", color = Color(0xFFDC2626)) },
+                                        leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            reportTargetMsg = singleSel
+                                            showSelectionMoreMenu = false
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1375,7 +1412,19 @@ fun ArenaConversationScreen(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    chatBoxTopInRoot = coords.positionInRoot().y
+                    chatBoxSize = coords.size
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = selectedMessageIds.isNotEmpty(),
+                ) {
+                    selectedMessageIds = emptySet()
+                    showSelectionMoreMenu = false
+                },
         ) {
             if (isChatLoading && visibleMessages.isEmpty()) {
                 Box(
@@ -1512,16 +1561,33 @@ fun ArenaConversationScreen(
                                     senderNameplateUrl = resolvedPlate,
                                     senderIsOnline = resolvedOnline,
                                     isNewHighlight = highlightedMsgIds[msg.id] == true,
-                                    isSelected = selectedMessage?.id == msg.id,
+                                    isSelected = msg.id in selectedMessageIds,
+                                    isSelectionActive = selectedMessageIds.isNotEmpty(),
+                                    onReportBubbleBounds = { rect -> messageBoundsInRoot[msg.id] = rect },
                                     onSwipeReply = {
                                         if (!msg.deletedForEveryone) {
                                             editingMessage = null
                                             replyingTo = msg
                                         }
                                     },
-                                    onLongOrClick = {
+                                    onTapBubble = {
+                                        if (selectedMessageIds.isNotEmpty()) {
+                                            showSelectionMoreMenu = false
+                                            selectedMessageIds = if (msg.id in selectedMessageIds) {
+                                                selectedMessageIds - msg.id
+                                            } else {
+                                                selectedMessageIds + msg.id
+                                            }
+                                        }
+                                    },
+                                    onLongPress = {
                                         showSelectionMoreMenu = false
-                                        selectedMessage = if (selectedMessage?.id == msg.id) null else msg
+                                        reactionTargetMsg = null
+                                        selectedMessageIds = if (msg.id in selectedMessageIds) {
+                                            selectedMessageIds - msg.id
+                                        } else {
+                                            selectedMessageIds + msg.id
+                                        }
                                     },
                                     onSenderClick = {
                                         if (RoboModerator.isRoboUid(msg.senderUid)) {
@@ -1633,14 +1699,30 @@ fun ArenaConversationScreen(
                 }
             }
 
-            // WhatsApp-style floating emoji reaction pill bar when a message is selected
+            // WhatsApp-style floating emoji reaction pill bar anchored right above the selected message
+            val anchorMsg = singleSelectedMessage?.takeIf { !it.deletedForEveryone && !showDeleteSelectedDialog }
+            val bubbleRect = anchorMsg?.let { messageBoundsInRoot[it.id] }
+            val pillHeightPx = with(density) { 58.dp.toPx() }
+            val pillMarginPx = with(density) { 8.dp.toPx() }
+            val minTopPx = with(density) { 8.dp.toPx() }
+            val maxTopPx = (chatBoxSize.height.toFloat() - pillHeightPx - minTopPx).coerceAtLeast(minTopPx)
+            val pillOffsetY = if (bubbleRect != null && chatBoxSize.height > 0) {
+                val relTop = bubbleRect.top - chatBoxTopInRoot
+                val relBottom = bubbleRect.bottom - chatBoxTopInRoot
+                val aboveY = relTop - pillHeightPx - pillMarginPx
+                val targetY = if (aboveY >= minTopPx) aboveY else relBottom + pillMarginPx
+                targetY.coerceIn(minTopPx, maxTopPx).roundToInt()
+            } else {
+                minTopPx.roundToInt()
+            }
             androidx.compose.animation.AnimatedVisibility(
-                visible = selectedMessage != null && selectedMessage?.deletedForEveryone == false,
+                visible = anchorMsg != null && bubbleRect != null,
                 enter = fadeIn(tween(150)) + expandVertically(tween(160)),
                 exit = fadeOut(tween(120)) + shrinkVertically(tween(140)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .offset { IntOffset(0, pillOffsetY) }
+                    .padding(horizontal = 12.dp),
             ) {
                 val quickReactions = remember { listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🎉") }
                 Surface(
@@ -1666,8 +1748,8 @@ fun ArenaConversationScreen(
                                     .height(48.dp)
                                     .clip(CircleShape)
                                     .clickable {
-                                        selectedMessage?.let { onToggleReaction(it, emoji) }
-                                        selectedMessage = null
+                                        anchorMsg?.let { onToggleReaction(it, emoji) }
+                                        selectedMessageIds = emptySet()
                                     },
                             ) {
                                 Text(text = emoji, fontSize = 22.sp)
@@ -1680,8 +1762,12 @@ fun ArenaConversationScreen(
                                 .height(48.dp)
                                 .clip(CircleShape)
                                 .clickable {
-                                    actionTargetMsg = selectedMessage
-                                    selectedMessage = null
+                                    reactionTargetMsg = anchorMsg
+                                    selectedMessageIds = emptySet()
+                                    showSelectionMoreMenu = false
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    showEmojiTray = true
                                 }
                                 .testTag("arena_reaction_more_button"),
                         ) {
@@ -1694,7 +1780,7 @@ fun ArenaConversationScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "More reactions and actions",
+                                    contentDescription = "Choose emoji reaction",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
                                 )
@@ -1762,15 +1848,35 @@ fun ArenaConversationScreen(
         // Tabbed Animated Noto Emoji, Classic Emoji & Calm Sticker Grid
         if (!isEventEnded && showEmojiTray && !isRecordingVoice) {
             ArenaEmojiStickerPicker(
-                onInsertEmoji = { emoji -> inputText += emoji },
-                onSendSticker = { sticker ->
-                    onSendSticker(sticker, replyingTo)
-                    replyingTo = null
-                    showEmojiTray = false
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
+                isReactionMode = reactionTargetMsg != null,
+                onInsertEmoji = { emoji ->
+                    val reactTarget = reactionTargetMsg
+                    if (reactTarget != null) {
+                        onToggleReaction(reactTarget, emoji)
+                        reactionTargetMsg = null
+                        showEmojiTray = false
+                    } else {
+                        inputText += emoji
+                    }
                 },
-                onDismiss = { showEmojiTray = false },
+                onSendSticker = { sticker ->
+                    val reactTarget = reactionTargetMsg
+                    if (reactTarget != null) {
+                        onToggleReaction(reactTarget, sticker.altEmoji)
+                        reactionTargetMsg = null
+                        showEmojiTray = false
+                    } else {
+                        onSendSticker(sticker, replyingTo)
+                        replyingTo = null
+                        showEmojiTray = false
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    }
+                },
+                onDismiss = {
+                    reactionTargetMsg = null
+                    showEmojiTray = false
+                },
             )
         }
 
@@ -2040,6 +2146,7 @@ fun ArenaConversationScreen(
                         ) {
                             IconButton(
                                 onClick = {
+                                    reactionTargetMsg = null
                                     val opening = !showEmojiTray
                                     showEmojiTray = opening
                                     if (opening) {
@@ -2296,29 +2403,51 @@ fun ArenaConversationScreen(
     }
 
     if (showDeleteSelectedDialog) {
-        val target = selectedMessage
-        if (target != null) {
+        val targets = selectedMessages
+        if (targets.isNotEmpty()) {
+            val nowMs = System.currentTimeMillis()
+            val canDeleteAllForEveryone = targets.all { m ->
+                m.senderUid == myUid &&
+                    !m.deletedForEveryone &&
+                    (nowMs - m.createdAt) < 86_400_000L &&
+                    m.id in newest10MsgIds
+            }
+            val hasOwnIneligible = targets.any { m ->
+                m.senderUid == myUid &&
+                    !m.deletedForEveryone &&
+                    ((nowMs - m.createdAt) >= 86_400_000L || m.id !in newest10MsgIds)
+            }
             AlertDialog(
                 onDismissRequest = { showDeleteSelectedDialog = false },
                 containerColor = smile.cardSurface,
-                title = { Text("Delete message?", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = if (targets.size > 1) "Delete ${targets.size} messages?" else "Delete message?",
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 text = {
                     Text(
-                        if (target.senderUid == myUid && !target.deletedForEveryone) {
-                            "Choose whether to remove this message only for you or for everyone in this chat."
-                        } else {
-                            "This message will be removed from your view."
+                        when {
+                            canDeleteAllForEveryone ->
+                                if (targets.size > 1) "Choose whether to remove these ${targets.size} messages only for you or for everyone in this chat."
+                                else "Choose whether to remove this message only for you or for everyone in this chat."
+                            hasOwnIneligible ->
+                                "Delete for everyone is only available for your own messages sent within 24 hours and among the latest 10 messages."
+                            else ->
+                                if (targets.size > 1) "These ${targets.size} messages will be removed from your view."
+                                else "This message will be removed from your view."
                         },
                     )
                 },
                 confirmButton = {
                     Column(horizontalAlignment = Alignment.End) {
-                        if (target.senderUid == myUid && !target.deletedForEveryone) {
+                        if (canDeleteAllForEveryone) {
                             TextButton(
                                 onClick = {
-                                    onDeleteForEveryone(target.id)
+                                    targets.forEach { onDeleteForEveryone(it.id) }
                                     showDeleteSelectedDialog = false
-                                    selectedMessage = null
+                                    selectedMessageIds = emptySet()
                                 },
                             ) {
                                 Text("Delete for everyone", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
@@ -2326,9 +2455,9 @@ fun ArenaConversationScreen(
                         }
                         TextButton(
                             onClick = {
-                                onDeleteForMe(target.id)
+                                targets.forEach { onDeleteForMe(it.id) }
                                 showDeleteSelectedDialog = false
-                                selectedMessage = null
+                                selectedMessageIds = emptySet()
                             },
                         ) {
                             Text("Delete for me", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
@@ -2342,46 +2471,6 @@ fun ArenaConversationScreen(
         } else {
             showDeleteSelectedDialog = false
         }
-    }
-
-    actionTargetMsg?.let { target ->
-        ArenaMessageActionSheet(
-            message = target,
-            isOwnMessage = target.senderUid == myUid,
-            onReact = { emoji -> onToggleReaction(target, emoji) },
-            onReply = {
-                editingMessage = null
-                replyingTo = target
-            },
-            onForward = if (!target.deletedForEveryone) {
-                { forwardTargetMsg = target }
-            } else null,
-            onEdit = {
-                replyingTo = null
-                editingMessage = target
-                inputText = target.text
-            },
-            onCopy = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("Message", target.text))
-                onCopyFeedback("Message copied")
-            },
-            onDeleteForMe = { onDeleteForMe(target.id) },
-            onDeleteForEveryone = { onDeleteForEveryone(target.id) },
-            onDownloadMedia = if ((target.messageType == "IMAGE" || target.messageType == "FILE") &&
-                (!target.mediaBase64.isNullOrBlank() || !target.mediaUrl.isNullOrBlank())
-            ) {
-                {
-                    coroutineScope.launch {
-                        saveArenaMediaToDevice(context, target, onCopyFeedback)
-                    }
-                }
-            } else null,
-            onReport = if (target.senderUid != myUid) {
-                { reportTargetMsg = target }
-            } else null,
-            onDismiss = { actionTargetMsg = null },
-        )
     }
 
     forwardTargetMsg?.let { msgToForward ->
@@ -2744,8 +2833,11 @@ private fun ArenaMessageBubble(
     senderIsOnline: Boolean = false,
     isNewHighlight: Boolean = false,
     isSelected: Boolean = false,
+    isSelectionActive: Boolean = false,
+    onReportBubbleBounds: (Rect) -> Unit = {},
     onSwipeReply: () -> Unit = {},
-    onLongOrClick: () -> Unit,
+    onTapBubble: () -> Unit,
+    onLongPress: () -> Unit,
     onSenderClick: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
     onOpenImageViewer: () -> Unit = {},
@@ -2760,7 +2852,7 @@ private fun ArenaMessageBubble(
     val peerBubbleBg = if (smile.isNight) Color(0xFF202C33) else Color.White
     val highlightColor by animateColorAsState(
         targetValue = when {
-            isSelected -> if (smile.isNight) Color(0x4425D366) else Color(0x3316A34A)
+            isSelected -> if (smile.isNight) Color(0x6625D366) else Color(0x5922C55E)
             isNewHighlight -> Color(0x4422C55E)
             else -> Color.Transparent
         },
@@ -2871,10 +2963,21 @@ private fun ArenaMessageBubble(
                 shadowElevation = if (isSticker || isPureImage) 0.dp else if (isAutoReplyMsg) 2.dp else 1.dp,
                 modifier = Modifier
                     .widthIn(min = 68.dp, max = 305.dp)
+                    .onGloballyPositioned { coords ->
+                        onReportBubbleBounds(coords.boundsInRoot())
+                    }
                     .clip(bubbleShape)
                     .combinedClickable(
-                        onClick = if (!message.deletedForEveryone && message.messageType == "IMAGE") onOpenImageViewer else onLongOrClick,
-                        onLongClick = onLongOrClick,
+                        onClick = {
+                            if (isSelectionActive) {
+                                onTapBubble()
+                            } else if (!message.deletedForEveryone && message.messageType == "IMAGE") {
+                                onOpenImageViewer()
+                            } else {
+                                onTapBubble()
+                            }
+                        },
+                        onLongClick = onLongPress,
                     ),
             ) {
             Column(
@@ -3189,8 +3292,10 @@ private fun ArenaMessageBubble(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .combinedClickable(
-                                onClick = onOpenImageViewer,
-                                onLongClick = onLongOrClick,
+                                onClick = {
+                                    if (isSelectionActive) onTapBubble() else onOpenImageViewer()
+                                },
+                                onLongClick = onLongPress,
                             ),
                     ) {
                         if (decodedBitmap != null) {

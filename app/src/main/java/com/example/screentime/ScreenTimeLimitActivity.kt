@@ -59,6 +59,9 @@ class ScreenTimeLimitActivity : ComponentActivity() {
         val limitMin = intent?.getIntExtra(EXTRA_LIMIT_MINUTES, 0) ?: 0
         val usedMs = intent?.getLongExtra(EXTRA_USED_MILLIS, 0L) ?: 0L
 
+        val graceEnabled = ScreenTimeRepository.isGraceExtendEnabled(this)
+        val graceMinutes = ScreenTimeRepository.getGraceExtendMinutes(this)
+
         setContent {
             SmilesleepTheme {
                 BackHandler {
@@ -69,10 +72,12 @@ class ScreenTimeLimitActivity : ComponentActivity() {
                     appName = appName,
                     limitMinutes = limitMin,
                     usedMillis = usedMs,
+                    graceEnabled = graceEnabled,
+                    graceMinutes = graceMinutes,
                     onGoHome = { goHome() },
-                    onExtend5Min = {
-                        if (pkg.isNotBlank()) {
-                            ScreenTimeRepository.grantGraceMinutes(this, pkg, 5)
+                    onExtendGrace = {
+                        if (pkg.isNotBlank() && graceEnabled) {
+                            ScreenTimeRepository.grantGraceMinutes(this, pkg, graceMinutes)
                         }
                         finish()
                     },
@@ -124,8 +129,10 @@ private fun ScreenTimeLimitContent(
     appName: String,
     limitMinutes: Int,
     usedMillis: Long,
+    graceEnabled: Boolean,
+    graceMinutes: Int,
     onGoHome: () -> Unit,
-    onExtend5Min: () -> Unit,
+    onExtendGrace: () -> Unit,
 ) {
     val context = LocalContext.current
     val appBitmap = remember(packageName) {
@@ -223,16 +230,22 @@ private fun ScreenTimeLimitContent(
                 Text("Go Home", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
             }
 
-            OutlinedButton(
-                onClick = onExtend5Min,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("screen_time_limit_extend_btn"),
-            ) {
-                Text("Allow 5 More Minutes", color = Color.White, fontWeight = FontWeight.SemiBold)
+            if (graceEnabled) {
+                OutlinedButton(
+                    onClick = onExtendGrace,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("screen_time_limit_extend_btn"),
+                ) {
+                    Text(
+                        text = "Allow $graceMinutes More Minute${if (graceMinutes == 1) "" else "s"}",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }

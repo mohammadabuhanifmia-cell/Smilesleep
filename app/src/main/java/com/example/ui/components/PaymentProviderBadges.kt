@@ -445,6 +445,33 @@ fun SmilesleepCardSvgIcon(
 }
 
 @Composable
+fun OnlinePaymentSvgIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(SubscriptionPricingHelper.ICON_ONLINE_PAYMENT_URL)
+            .decoderFactory(SvgDecoder.Factory())
+            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build(),
+        contentDescription = "Online Payment Method",
+        contentScale = ContentScale.Fit,
+        loading = {
+            ShimmerSkeletonBox(
+                modifier = Modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        },
+        modifier = modifier.size(size),
+    )
+}
+
+@Composable
 fun QuantityStepperRow(
     quantity: Int,
     onQuantityChange: (Int) -> Unit,

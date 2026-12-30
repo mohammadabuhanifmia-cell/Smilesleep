@@ -2190,19 +2190,42 @@ class FirestoreArenaRepository(context: Context) {
     }
 
     suspend fun deleteMessageForEveryone(chatId: String, messageId: String): Result<Unit> = try {
-        requireUid()
-        db.collection(COLLECTION_CHATS)
+        val uid = requireUid()
+        val messagesCol = db.collection(COLLECTION_CHATS)
             .document(chatId)
             .collection(SUBCOLLECTION_MESSAGES)
-            .document(messageId)
-            .update(
-                mapOf(
-                    "text" to "",
-                    "deletedForEveryone" to true,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
+        val msgRef = messagesCol.document(messageId)
+        val msgSnap = msgRef.get().await()
+        if (!msgSnap.exists()) {
+            throw IllegalStateException("Message not found.")
+        }
+        val senderUid = msgSnap.getString("senderUid").orEmpty()
+        if (senderUid != uid) {
+            throw IllegalStateException("You can only delete your own messages for everyone.")
+        }
+        if (msgSnap.getBoolean("deletedForEveryone") == true) {
+            return Result.success(Unit)
+        }
+        val createdAtMs = msgSnap.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
+        if (System.currentTimeMillis() - createdAtMs >= 86_400_000L) {
+            throw IllegalStateException("Messages older than 24 hours can only be deleted for you.")
+        }
+        val latestTenSnap = messagesCol
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(10)
+            .get()
             .await()
+        val inLatestTen = latestTenSnap.documents.any { it.id == messageId }
+        if (!inLatestTen) {
+            throw IllegalStateException("Delete for everyone is only available for the latest 10 messages.")
+        }
+        msgRef.update(
+            mapOf(
+                "text" to "",
+                "deletedForEveryone" to true,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

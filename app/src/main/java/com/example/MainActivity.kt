@@ -72,6 +72,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -2097,6 +2098,8 @@ private fun SmilesleepMainApp(
                     myUid = currentUser?.uid,
                     myProfile = arenaProfile,
                     isProActive = entitlement.isProActive(),
+                    isSignedIn = currentUser != null,
+                    walletCard = walletCard,
                     cosmetics = arenaCosmetics,
                     arenaDirectory = arenaDirectory,
                     stats = dreamGuardStats,
@@ -2105,6 +2108,11 @@ private fun SmilesleepMainApp(
                     onBuyPowerUp = vm::buyDreamGuardPowerUp,
                     onConsumePowerUp = vm::consumeDreamGuardPowerUp,
                     onLevelUpGuardian = vm::levelUpDreamGuardian,
+                    onOpenWallet = {
+                        showDreamGuard = false
+                        vm.openPaymentMethods()
+                    },
+                    onWithdrawToSperx = vm::withdrawDreamGuardToSperx,
                     onLoadQuizSet = vm::loadOrGenerateDreamQuizSet,
                     onMarkQuizSetPlayed = vm::markDreamQuizSetPlayed,
                     onDismiss = { showDreamGuard = false },
@@ -2167,6 +2175,18 @@ private fun SmilesleepMainApp(
             }
 
             // Right-Side Navigation Drawer Overlay
+            var todayScreenTimeMillis by remember {
+                mutableLongStateOf(
+                    com.example.screentime.ScreenTimeRepository.loadLocalHistorySummaries(context)
+                        .firstOrNull { it.dayKey == com.example.screentime.ScreenTimeRepository.todayKey() }
+                        ?.totalMillis ?: 0L,
+                )
+            }
+            LaunchedEffect(showRightNavDrawer, showScreenTime) {
+                val today = com.example.screentime.ScreenTimeRepository.todayKey()
+                val rec = com.example.screentime.ScreenTimeRepository.loadDayUsage(context, today)
+                todayScreenTimeMillis = rec.totalMillis
+            }
             SmilesleepRightDrawer(
                 visible = showRightNavDrawer,
                 displayName = currentUser?.displayName ?: prefs.userDisplayName,
@@ -2175,6 +2195,8 @@ private fun SmilesleepMainApp(
                 dreamGuardStats = dreamGuardStats,
                 isProActive = entitlement.isProActive(),
                 todaySleepMinutes = todaySleepMinutes,
+                todayScreenTimeMillis = todayScreenTimeMillis,
+                sperxBalance = walletCard?.sperxBalance ?: 0L,
                 avgSleepMinutes = avgSleepMinutes,
                 themeMode = prefs.themeMode,
                 weather = localWeather,

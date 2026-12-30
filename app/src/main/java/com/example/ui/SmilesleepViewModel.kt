@@ -172,6 +172,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
 
 data class RingtoneOption(
     val uri: String,
@@ -4457,6 +4458,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         _giftSending.value = true
         viewModelScope.launch {
             try {
+                runCatching { user.getIdToken(false).await() }
                 val safeGiftAmt = giftAmount.coerceIn(0L, 100_000L)
                 // 1) Process payment according to selection
                 when (paymentSelection) {
@@ -4466,7 +4468,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                             "sperx" -> "$safeGiftAmt Sperx Gift"
                             else -> if (planType == "lifetime") "Lifetime Pro Gift" else "Monthly Pro Gift"
                         }
-                        val spendRes = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                        val spendRes = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                             walletRepo.spendForGift(
                                 sperxCost = sperxCost,
                                 giftTitle = giftLabel,
@@ -4487,7 +4489,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     is GiftPaymentSelection.NewExternalCard -> {
                         if (paymentSelection.saveForLater) {
-                            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
                                 walletRepo.saveExternalCard(
                                     holderName = paymentSelection.holderName,
                                     cardNumberDigits = paymentSelection.numberDigits,
@@ -4502,7 +4504,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 // 2) Create the ProGift document for the recipient
-                val result = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                val result = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                     giftRepo.sendProGift(
                         senderName = senderName,
                         senderHandle = senderHandle,
@@ -4517,7 +4519,7 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 if (result == null) {
-                    onDone(false, "Could not reach server to finish sending gift. Please try again.")
+                    onDone(false, "Could not reach server to finish sending gift. Please check your connection and try again.")
                     return@launch
                 }
                 result.onSuccess {
@@ -7406,6 +7408,108 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         )
         commitDreamGuardStats(next, "Guardian Level ${next.guardianLevel} reached!")
         return true
+    }
+
+    fun withdrawDreamGuardToSperx(
+        mode: String,
+        requestedUnits: Int,
+        onResult: (Boolean, String) -> Unit,
+    ) {
+        val user = Firebase.auth.currentUser
+        if (user == null) {
+            onResult(false, "Please sign in with Google to withdraw rewards to your Smilesleep Card.")
+            return
+        }
+        val card = _walletCard.value
+        if (card == null) {
+            onResult(false, "Create your Smilesleep Credit Card in Settings -> Payment Methods first.")
+            return
+        }
+        if (requestedUnits <= 0) {
+            onResult(false, "Choose a valid amount to withdraw.")
+            return
+        }
+        val cur = dreamGuardStats.value
+        val sperxEarned: Long
+        val minutesNeeded: Int
+        val coinsNeeded: Int
+        val txTitle: String
+        val txMethod: String
+        val txPaidLabel: String
+        when (mode) {
+            "pure_sleep" -> {
+                sperxEarned = requestedUnits.toLong()
+                minutesNeeded = requestedUnits * 2
+                coinsNeeded = 0
+                if (cur.pureSleepMinutes < minutesNeeded) {
+                    onResult(false, "Need ${minutesNeeded}m Pure Sleep (you have ${cur.pureSleepMinutes}m).")
+                    return
+                }
+                txTitle = "Pure Sleep Withdraw (${minutesNeeded}m)"
+                txMethod = "Dream Guard • Pure Sleep"
+                txPaidLabel = "-${minutesNeeded}m Sleep"
+            }
+
+            "dream_coins" -> {
+                sperxEarned = requestedUnits.toLong() * 10L
+                minutesNeeded = 0
+                coinsNeeded = requestedUnits * 300
+                if (cur.dreamCoins < coinsNeeded) {
+                    onResult(false, "Need $coinsNeeded Dream Coins (you have ${cur.dreamCoins}).")
+                    return
+                }
+                txTitle = "Dream Coins Withdraw ($coinsNeeded)"
+                txMethod = "Dream Guard • Coins"
+                txPaidLabel = "-$coinsNeeded Coins"
+            }
+
+            else -> {
+                onResult(false, "Unsupported withdrawal option.")
+                return
+            }
+        }
+
+        _walletBusy.value = true
+        viewModelScope.launch {
+            try {
+                runCatching { user.getIdToken(false).await() }
+                val res = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    walletRepo.creditRewardToCard(
+                        sperxAmount = sperxEarned,
+                        title = txTitle,
+                        paymentMethodLabel = txMethod,
+                        totalPaidLabel = txPaidLabel,
+                    )
+                }
+                if (res == null) {
+                    _walletBusy.value = false
+                    onResult(false, "Could not reach server. Please check your connection and try again.")
+                    return@launch
+                }
+                res.fold(
+                    onSuccess = {
+                        val latest = dreamGuardStats.value
+                        val next = latest.copy(
+                            pureSleepMinutes = (latest.pureSleepMinutes - minutesNeeded).coerceAtLeast(0),
+                            dreamCoins = (latest.dreamCoins - coinsNeeded).coerceAtLeast(0),
+                        )
+                        commitDreamGuardStats(next)
+                        _walletBusy.value = false
+                        onResult(true, "+$sperxEarned Sperx credited to Smilesleep Card •••• ${card.last4}.")
+                    },
+                    onFailure = { err ->
+                        _walletBusy.value = false
+                        onResult(false, err.message ?: "Withdrawal failed. Please try again.")
+                    },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _walletBusy.value = false
+                throw e
+            } catch (e: Exception) {
+                _walletBusy.value = false
+                onResult(false, e.message ?: "Withdrawal failed. Please try again.")
+            }
+        }
     }
 
     fun loadOrGenerateDreamQuizSet(

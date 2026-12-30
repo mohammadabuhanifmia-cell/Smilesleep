@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -51,6 +53,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -365,11 +369,14 @@ fun ScreenTimeTrackerScreen(
                                             }
                                         }
                                         Text(
-                                            text = ScreenTimeRepository.formatDurationCompact(todayRecord.totalMillis),
+                                            text = ScreenTimeRepository.formatDurationCompact(selectedRecord.totalMillis),
                                             style = MaterialTheme.typography.displaySmall.copy(
+                                                fontSize = 30.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontFeatureSettings = "tnum",
                                             ),
+                                            maxLines = 1,
+                                            softWrap = false,
                                             color = Color.White,
                                         )
                                     }
@@ -405,7 +412,7 @@ fun ScreenTimeTrackerScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "TODAY",
+                                        text = if (selectedDayKey == todayKey) "TODAY" else "SELECTED DAY",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp,
@@ -413,7 +420,7 @@ fun ScreenTimeTrackerScreen(
                                         color = muted,
                                     )
                                     Text(
-                                        text = ScreenTimeRepository.formatDurationCompact(todayRecord.totalMillis),
+                                        text = ScreenTimeRepository.formatDurationCompact(selectedRecord.totalMillis),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontFeatureSettings = "tnum",
@@ -421,7 +428,7 @@ fun ScreenTimeTrackerScreen(
                                         color = ink,
                                     )
                                     Text(
-                                        text = "${todayRecord.topApps.size} apps used",
+                                        text = "${selectedRecord.topApps.size} apps used",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = muted,
                                     )
@@ -1105,9 +1112,16 @@ private fun AppLimitDialog(
     onDismiss: () -> Unit,
     onSaveLimit: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
     val mono = rememberMonoPalette()
     var sliderMinutes by remember(entry.packageName) {
         mutableIntStateOf(if (entry.limitMinutes > 0) entry.limitMinutes else 30)
+    }
+    var graceEnabled by remember {
+        mutableStateOf(ScreenTimeRepository.isGraceExtendEnabled(context))
+    }
+    var graceMinutes by remember {
+        mutableIntStateOf(ScreenTimeRepository.getGraceExtendMinutes(context))
     }
 
     AlertDialog(
@@ -1123,7 +1137,10 @@ private fun AppLimitDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     text = "When you hit this daily cap, Smilesleep pauses ${entry.appName} with a reminder screen.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1173,9 +1190,73 @@ private fun AppLimitDialog(
                         }
                     }
                 }
+                HorizontalDivider(color = mono.divider)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Extra Grace Option",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = mono.ink,
+                        )
+                        Text(
+                            text = if (graceEnabled) {
+                                "Allow ${graceMinutes}m extension after limit hits"
+                            } else {
+                                "Strict lock — no extra minutes button"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                        )
+                    }
+                    Switch(
+                        checked = graceEnabled,
+                        onCheckedChange = { graceEnabled = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = mono.accentFg,
+                            checkedTrackColor = mono.accentBg,
+                        ),
+                        modifier = Modifier.testTag("screen_time_grace_toggle"),
+                    )
+                }
+                AnimatedVisibility(visible = graceEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(1, 3, 5, 10, 15).forEach { mins ->
+                            val picked = graceMinutes == mins
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (picked) mono.accentBg else mono.pill,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { graceMinutes = mins },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${mins}m",
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (picked) mono.accentFg else mono.ink,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 AnimatedVisibility(visible = entry.limitMinutes > 0) {
                     OutlinedButton(
-                        onClick = { onSaveLimit(0) },
+                        onClick = {
+                            ScreenTimeRepository.setGraceExtendEnabled(context, graceEnabled)
+                            ScreenTimeRepository.setGraceExtendMinutes(context, graceMinutes)
+                            onSaveLimit(0)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, mono.divider),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -1187,7 +1268,11 @@ private fun AppLimitDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSaveLimit(sliderMinutes) },
+                onClick = {
+                    ScreenTimeRepository.setGraceExtendEnabled(context, graceEnabled)
+                    ScreenTimeRepository.setGraceExtendMinutes(context, graceMinutes)
+                    onSaveLimit(sliderMinutes)
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = mono.accentBg,
                     contentColor = mono.accentFg,

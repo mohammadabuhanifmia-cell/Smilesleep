@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -208,15 +207,7 @@ fun GiftPaymentStepContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = mono.accentBg,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = mono.accentFg, modifier = Modifier.size(22.dp))
-                    }
-                }
+                OnlinePaymentSvgIcon(size = 38.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Online Payment Method", fontWeight = FontWeight.ExtraBold, color = mono.ink)
                     Text("Credit/Debit card or ${rate.countryName} local pay", style = MaterialTheme.typography.bodySmall, color = mono.muted)

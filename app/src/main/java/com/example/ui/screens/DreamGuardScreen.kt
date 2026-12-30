@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,30 +50,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaDirectoryMember
 import com.example.data.ArenaUserProfile
 import com.example.data.DreamGuardStats
 import com.example.data.DreamQuizSet
+import com.example.data.WalletCard
 import com.example.data.guardianRankTitle
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.CosmeticMediaSupport
+import com.example.ui.components.MonoPalette
+import com.example.ui.components.rememberMonoPalette
 import com.example.ui.screens.dreamguard.DreamGuardLeaderboardTab
-import com.example.ui.screens.dreamguard.DreamGuardUpgradesTab
+import com.example.ui.screens.dreamguard.DreamGuardShopTab
+import com.example.ui.screens.dreamguard.DreamGuardWithdrawTab
 import com.example.ui.screens.dreamguard.DreamQuizMode
 import com.example.ui.screens.dreamguard.MonsterMatchMode
-import com.example.ui.theme.SmileTheme
 
 private enum class DreamGameMode {
     HUB,
@@ -89,6 +89,8 @@ fun DreamGuardScreen(
     myUid: String?,
     myProfile: ArenaUserProfile?,
     isProActive: Boolean,
+    isSignedIn: Boolean = myUid != null,
+    walletCard: WalletCard? = null,
     cosmetics: List<ArenaCosmeticItem>,
     arenaDirectory: List<ArenaDirectoryMember>,
     stats: DreamGuardStats,
@@ -97,13 +99,16 @@ fun DreamGuardScreen(
     onBuyPowerUp: (kind: String, cost: Int) -> Boolean,
     onConsumePowerUp: (kind: String) -> Boolean,
     onLevelUpGuardian: (cost: Int) -> Boolean,
+    onOpenWallet: () -> Unit = {},
+    onWithdrawToSperx: (mode: String, requestedUnits: Int, onResult: (Boolean, String) -> Unit) -> Unit = { _, _, cb ->
+        cb(false, "Withdraw unavailable.")
+    },
     onDismiss: () -> Unit,
     onLoadQuizSet: (forceNew: Boolean, onResult: (Result<DreamQuizSet>) -> Unit) -> Unit = { _, _ -> },
     onMarkQuizSetPlayed: (setId: String) -> Unit = {},
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = Games, 1 = Upgrades, 2 = Ranks
+    val mono = rememberMonoPalette()
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Games, 1 = Shop, 2 = Withdraw, 3 = Ranks
     var activeMode by remember { mutableStateOf(DreamGameMode.HUB) }
 
     BackHandler {
@@ -124,7 +129,7 @@ fun DreamGuardScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(mono.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -167,7 +172,7 @@ fun DreamGuardScreen(
                         .fillMaxSize()
                         .widthIn(max = 620.dp),
                 ) {
-                    // Compact Top Bar
+                    // Clean Monochrome Header
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -182,49 +187,52 @@ fun DreamGuardScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Close Dream Guard",
-                                tint = MaterialTheme.colorScheme.onBackground,
+                                tint = mono.ink,
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "Dream Guard",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = mono.ink,
                             )
                             Text(
-                                text = "Quiz & Turn-Based Monster Duels",
+                                text = "Quiz, Duels & Sperx Rewards",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = smile.amberSoft,
-                            border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.35f)),
+                            color = mono.pill,
+                            border = BorderStroke(1.dp, mono.divider),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MonetizationOn,
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_dream_coin),
                                     contentDescription = "Dream Coins",
-                                    tint = smile.amberIcon,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = "${stats.dreamCoins}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = smile.amberIcon,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = mono.ink,
                                     maxLines = 1,
                                 )
                             }
                         }
                     }
 
-                    // Sleeping Profile Hero with Customized Avatar, Animated Zzz, and Sleep Minutes
+                    // Clean Monochrome Sleeping Profile Hero
                     SleepingProfileHero(
+                        mono = mono,
                         displayName = myProfile?.displayName ?: displayName,
                         avatarBase64 = myProfile?.avatarBase64,
                         isPro = myProfile?.isPro == true || isProActive,
@@ -236,18 +244,18 @@ fun DreamGuardScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
 
-                    // 3 Clean Sub-Tabs: Games | Shop | Ranks
+                    // 4 Clean Monochrome Tabs: Games | Shop | Withdraw | Ranks
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("Games", "Shop", "Ranks").forEachIndexed { idx, label ->
+                        listOf("Games", "Shop", "Withdraw", "Ranks").forEachIndexed { idx, label ->
                             val selected = activeTab == idx
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (selected) primary else smile.mutedPill,
+                                color = if (selected) mono.accentBg else mono.pill,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -258,8 +266,8 @@ fun DreamGuardScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) mono.accentFg else mono.muted,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -275,18 +283,16 @@ fun DreamGuardScreen(
                                     .fillMaxWidth()
                                     .weight(1f),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 item {
                                     GameModeCard(
+                                        mono = mono,
                                         title = "Mind Quiz",
                                         subtitle = "20 unique AI questions saved & shared once per player",
                                         badgeText = "KNOWLEDGE",
                                         detailText = "50/50 hints • Streak bonuses • +Coins",
                                         icon = Icons.Rounded.Psychology,
-                                        gradientColors = listOf(Color(0xFF1E3A8A), Color(0xFF4F46E5)),
-                                        accentColor = Color(0xFF93C5FD),
-                                        monospace = false,
                                         testTag = "dg_mode_quiz",
                                         onClick = { activeMode = DreamGameMode.QUIZ },
                                     )
@@ -294,14 +300,12 @@ fun DreamGuardScreen(
 
                                 item {
                                     GameModeCard(
+                                        mono = mono,
                                         title = "Challenge Monsters",
                                         subtitle = "Spin to battle 5 illustrated Dream Monsters turn by turn",
                                         badgeText = "TURN-BASED DUEL",
                                         detailText = "3D flip emblems • Smart AI • Win coins or lose sleep",
                                         icon = Icons.Rounded.GridView,
-                                        gradientColors = listOf(Color(0xFF3B0764), Color(0xFF7E22CE)),
-                                        accentColor = Color(0xFFE9D5FF),
-                                        monospace = false,
                                         testTag = "dg_mode_match",
                                         onClick = { activeMode = DreamGameMode.MATCH },
                                     )
@@ -310,8 +314,8 @@ fun DreamGuardScreen(
                                 item {
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
-                                        color = smile.mutedPill.copy(alpha = 0.65f),
-                                        border = BorderStroke(1.dp, smile.divider),
+                                        color = mono.card,
+                                        border = BorderStroke(1.dp, mono.divider),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
@@ -319,22 +323,30 @@ fun DreamGuardScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = primary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = mono.pill,
+                                                modifier = Modifier.size(38.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = mono.ink,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Every mode builds your Dream Profile",
+                                                    text = "Earn & convert into Sperx",
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    color = mono.ink,
                                                 )
                                                 Text(
-                                                    text = "Earn Pure Sleep minutes and Dream Coins across Quiz and Monster Duels to climb the global leaderboard.",
+                                                    text = "Play Quiz and Monster Duels for Pure Sleep minutes and Dream Coins, then withdraw to your Smilesleep Card.",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = mono.muted,
                                                 )
                                             }
                                         }
@@ -344,10 +356,20 @@ fun DreamGuardScreen(
                         }
 
                         1 -> Box(modifier = Modifier.weight(1f)) {
-                            com.example.ui.screens.dreamguard.DreamGuardShopTab(
+                            DreamGuardShopTab(
                                 stats = stats,
                                 onBuyPowerUp = { kind, cost -> onBuyPowerUp(kind, cost) },
                                 onLevelUpGuardian = { cost -> onLevelUpGuardian(cost) },
+                            )
+                        }
+
+                        2 -> Box(modifier = Modifier.weight(1f)) {
+                            DreamGuardWithdrawTab(
+                                stats = stats,
+                                isSignedIn = isSignedIn,
+                                walletCard = walletCard,
+                                onOpenWallet = onOpenWallet,
+                                onWithdrawToSperx = onWithdrawToSperx,
                             )
                         }
 
@@ -367,117 +389,101 @@ fun DreamGuardScreen(
 
 @Composable
 private fun GameModeCard(
+    mono: MonoPalette,
     title: String,
     subtitle: String,
     badgeText: String,
     detailText: String,
     icon: ImageVector,
-    gradientColors: List<Color>,
-    accentColor: Color,
-    monospace: Boolean,
     testTag: String,
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.35f)),
-        shadowElevation = 4.dp,
+        shape = RoundedCornerShape(22.dp),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(gradientColors))
-                .padding(18.dp),
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = mono.pill,
+                modifier = Modifier.size(58.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = mono.ink,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = accentColor.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                    modifier = Modifier.size(62.dp),
+                    shape = RoundedCornerShape(50),
+                    color = mono.pill,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = title,
-                            tint = accentColor,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = accentColor.copy(alpha = 0.2f),
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp,
-                                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                                letterSpacing = if (monospace) 1.sp else 0.4.sp,
-                            ),
-                            color = accentColor,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.84f),
-                        maxLines = 2,
-                    )
-                    Text(
-                        text = detailText,
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.4.sp,
                         ),
-                        color = accentColor.copy(alpha = 0.92f),
+                        color = mono.ink,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = mono.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mono.muted,
+                    maxLines = 2,
+                )
+                Text(
+                    text = detailText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = mono.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.14f),
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Play $title",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+            Surface(
+                shape = CircleShape,
+                color = mono.pill,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Play $title",
+                        tint = mono.ink,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }
@@ -486,6 +492,7 @@ private fun GameModeCard(
 
 @Composable
 private fun SleepingProfileHero(
+    mono: MonoPalette,
     displayName: String,
     avatarBase64: String?,
     isPro: Boolean,
@@ -504,27 +511,20 @@ private fun SleepingProfileHero(
     )
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(22.dp),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp)),
+            .clip(RoundedCornerShape(22.dp)),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF312E81)),
-                    ),
-                ),
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             if (CosmeticMediaSupport.isValidCosmeticSource(designUrl)) {
                 AnimatedCosmeticImage(
                     source = designUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = 0.42f,
+                    alpha = if (mono.isNight) 0.22f else 0.12f,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -535,9 +535,8 @@ private fun SleepingProfileHero(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Customized Avatar with floating Zzz animation above it
                 Box(
-                    modifier = Modifier.size(74.dp),
+                    modifier = Modifier.size(72.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     ArenaAvatar(
@@ -547,16 +546,15 @@ private fun SleepingProfileHero(
                         ringStyleId = ringStyleId,
                         animStyleId = animStyleId,
                         decorationUrl = decorationUrl,
-                        size = 58.dp,
+                        size = 56.dp,
                     )
-                    // Floating Zzz glyphs rising gracefully while sleeping
                     listOf(0f, 0.36f, 0.72f).forEachIndexed { i, offset ->
                         val p = (zzzAnim + offset) % 1f
                         Text(
                             text = if (i == 0) "Z" else "z",
                             fontSize = (10 + i * 3).sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFFEF08A),
+                            color = mono.ink,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = (-2 + p * 10f).dp, y = (6 - p * 22f).dp)
@@ -572,41 +570,43 @@ private fun SleepingProfileHero(
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
+                        color = mono.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Lv.${stats.guardianLevel} • ${guardianRankTitle(stats.guardianLevel)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = mono.muted,
                         maxLines = 1,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HeroBadge(
                             text = "Best ${stats.bestNightMinutes}m",
-                            bg = Color(0xFFFDE047).copy(alpha = 0.22f),
-                            fg = Color(0xFFFEF08A),
+                            bg = mono.pill,
+                            fg = mono.ink,
                         )
                         HeroBadge(
                             text = "Pure ${stats.pureSleepMinutes}m",
-                            bg = Color.White.copy(alpha = 0.16f),
-                            fg = Color.White,
+                            bg = mono.pill,
+                            fg = mono.ink,
                         )
                     }
                 }
 
-                // Prominent Pure Sleep minutes counter
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "${stats.pureSleepMinutes}m",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color(0xFFFEF08A),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = mono.ink,
                     )
                     Text(
                         text = "SLEPT",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = mono.muted,
                     )
                 }
             }
@@ -615,7 +615,7 @@ private fun SleepingProfileHero(
 }
 
 @Composable
-private fun HeroBadge(text: String, bg: Color, fg: Color) {
+private fun HeroBadge(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
     Surface(shape = RoundedCornerShape(50), color = bg) {
         Text(
             text = text,

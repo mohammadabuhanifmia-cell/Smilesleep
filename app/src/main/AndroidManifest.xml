@@ -317,6 +317,15 @@
 
         <service
             android:name=".smartcontrols.SmartControlsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Enforces user-configured daily app screen time limits, app lock, focus mode, and sleep restriction guards while Smilesleep is closed." />
+        </service>
+
+        <receiver
+            android:name=".smartcontrols.SmartControlsWatchdogReceiver"
             android:exported="false" />
 
         <receiver

@@ -1,6 +1,10 @@
 package com.example.smartcontrols
 
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageEvents
@@ -9,6 +13,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -30,6 +35,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,13 +139,17 @@ class SmartControlsService : Service(), SensorEventListener {
         AppLockPrefs.load(this)
         SmartVaultPrefs.load(this)
         lastEventQueryMs = System.currentTimeMillis() - 4_000L
-        cancelLegacyServiceNotification(this)
+        if (isAnySmartControlActive(this)) {
+            promoteToForeground()
+            scheduleWatchdog(this, 60_000L)
+        }
         registerScreenStateReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            cancelLegacyServiceNotification(this)
+            cancelWatchdog(this)
+            stopForegroundSafely()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -147,14 +160,23 @@ class SmartControlsService : Service(), SensorEventListener {
         SmartVaultPrefs.load(this)
 
         if (!isAnySmartControlActive(this)) {
-            cancelLegacyServiceNotification(this)
+            cancelWatchdog(this)
+            stopForegroundSafely()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        cancelLegacyServiceNotification(this)
+        promoteToForeground()
+        scheduleWatchdog(this, 60_000L)
         applyCurrentConfigs()
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (isAnySmartControlActive(this)) {
+            scheduleWatchdog(this, 1_000L)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -171,14 +193,55 @@ class SmartControlsService : Service(), SensorEventListener {
 
     fun applyCurrentConfigs() {
         if (!isAnySmartControlActive(this)) {
-            cancelLegacyServiceNotification(this)
+            cancelWatchdog(this)
+            stopForegroundSafely()
             stopSelf()
             return
         }
-        cancelLegacyServiceNotification(this)
+        promoteToForeground()
         updateOverlay()
         updateWakeSensorRegistration()
         startMonitorLoopIfNeeded()
+    }
+
+    private fun promoteToForeground() {
+        ensureNotificationChannel(this)
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_smilesleep)
+            .setContentTitle("Smilesleep Guard Active")
+            .setContentText("Screen Time limits & Smart Controls running in background")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setContentIntent(openAppIntent)
+            .build()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(FOREGROUND_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(FOREGROUND_NOTIF_ID, notification)
+            }
+        }
+    }
+
+    private fun stopForegroundSafely() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
     }
 
     private fun shouldPollForegroundApps(): Boolean {
@@ -244,6 +307,10 @@ class SmartControlsService : Service(), SensorEventListener {
         activeForegroundPackage = rawPkg.lowercase(Locale.US)
 
         if (rawPkg == packageName) return
+
+        if (isLauncherPackage(rawPkg)) {
+            lastBlockedPackage = ""
+        }
 
         // Reset unlocked session if user switched to another app or the launcher
         if (unlockedPackage.isNotEmpty() && rawPkg != unlockedPackage) {
@@ -787,8 +854,9 @@ class SmartControlsService : Service(), SensorEventListener {
     companion object {
         private const val ACTION_SYNC = "com.example.smartcontrols.ACTION_SYNC"
         private const val ACTION_STOP = "com.example.smartcontrols.ACTION_STOP"
-        private const val LEGACY_CHANNEL_ID = "smilesleep_smart_controls"
-        private const val LEGACY_NOTIF_ID_SERVICE = 9501
+        private const val CHANNEL_ID = "smilesleep_smart_controls_guard"
+        private const val FOREGROUND_NOTIF_ID = 9502
+        private const val WATCHDOG_REQUEST_CODE = 9503
         private const val POLL_INTERVAL_MS = 280L
 
         @Volatile
@@ -809,12 +877,50 @@ class SmartControlsService : Service(), SensorEventListener {
             "snapchat", "chrome", "firefox", "edge",
         )
 
-        private fun cancelLegacyServiceNotification(context: Context) {
-            val nm = context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            runCatching { nm.cancel(LEGACY_NOTIF_ID_SERVICE) }
+        private fun ensureNotificationChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+                val nm = context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    val ch = NotificationChannel(
+                        CHANNEL_ID,
+                        "Screen Time & Smart Guard",
+                        NotificationManager.IMPORTANCE_MIN,
+                    ).apply {
+                        setShowBadge(false)
+                        enableVibration(false)
+                        enableLights(false)
+                        setSound(null, null)
+                    }
+                    nm.createNotificationChannel(ch)
+                }
             }
+        }
+
+        fun scheduleWatchdog(context: Context, delayMs: Long = 60_000L) {
+            val appCtx = context.applicationContext
+            val am = appCtx.getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = PendingIntent.getBroadcast(
+                appCtx,
+                WATCHDOG_REQUEST_CODE,
+                Intent(appCtx, SmartControlsWatchdogReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(1_000L)
+            runCatching {
+                am.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pi)
+            }
+        }
+
+        fun cancelWatchdog(context: Context) {
+            val appCtx = context.applicationContext
+            val am = appCtx.getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = PendingIntent.getBroadcast(
+                appCtx,
+                WATCHDOG_REQUEST_CODE,
+                Intent(appCtx, SmartControlsWatchdogReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            runCatching { am.cancel(pi) }
         }
 
         fun isAnySmartControlActive(context: Context): Boolean {
@@ -829,17 +935,18 @@ class SmartControlsService : Service(), SensorEventListener {
 
         fun syncFromPrefs(context: Context) {
             val appCtx = context.applicationContext
-            cancelLegacyServiceNotification(appCtx)
             val active = isAnySmartControlActive(appCtx)
             if (active) {
+                scheduleWatchdog(appCtx, 60_000L)
                 val running = instance
                 if (running != null) {
                     running.applyCurrentConfigs()
                 } else {
                     val intent = Intent(appCtx, SmartControlsService::class.java).setAction(ACTION_SYNC)
-                    runCatching { appCtx.startService(intent) }
+                    runCatching { ContextCompat.startForegroundService(appCtx, intent) }
                 }
             } else {
+                cancelWatchdog(appCtx)
                 if (instance != null || _serviceRunning.value) {
                     runCatching {
                         appCtx.startService(

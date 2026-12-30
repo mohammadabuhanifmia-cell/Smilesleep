@@ -38,6 +38,7 @@ object SubscriptionPricingHelper {
     const val ICON_ROCKET_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqCVFy0HLgV2NK9pT0tZXOJ5WFos18zvBm74dR"
     const val ICON_MASTERCARD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqf0qQ4EgjPMRyXtCLOSaN2HpsVxZI17iKoT0J"
     const val ICON_SMILESLEEP_CARD_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqhH8mys6fHcGxtLuykg1QNnlP4zpwBDAUWqR3"
+    const val ICON_ONLINE_PAYMENT_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqoGaXCCDI9gpPCKZY2vnb3oVdhOiW7LmEeGQj"
     const val PRO_BADGE_SVG_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqo1c3teDI9gpPCKZY2vnb3oVdhOiW7LmEeGQj"
     const val PRO_SUBSCRIBED_ICON_SVG_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciq87BcsIX3JHnGuyUwQ91lBfoW5vit0a2eYRm7"
     const val SCREEN_TIME_ILLUSTRATION_URL = "https://oaicc5ypfj.ufs.sh/f/ras2cg6mWciqZVgoFW1NgzMR61tIupXaGxl7VbZfKsQCYwOF"

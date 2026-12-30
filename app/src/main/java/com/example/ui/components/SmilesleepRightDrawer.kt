@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,11 +54,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaUserProfile
 import com.example.data.DreamGuardStats
@@ -66,6 +69,7 @@ import com.example.ui.theme.SmileTheme
 import com.example.ui.theme.ThemeMode
 import com.example.util.FormatUtils
 import com.example.util.LocalWeatherSnapshot
+import com.example.util.SperxPricingHelper
 
 @Composable
 fun SmilesleepRightDrawer(
@@ -76,6 +80,8 @@ fun SmilesleepRightDrawer(
     dreamGuardStats: DreamGuardStats,
     isProActive: Boolean,
     todaySleepMinutes: Int = 0,
+    todayScreenTimeMillis: Long = 0L,
+    sperxBalance: Long = 0L,
     avgSleepMinutes: Int = 0,
     themeMode: ThemeMode,
     weather: LocalWeatherSnapshot? = null,
@@ -215,25 +221,41 @@ fun SmilesleepRightDrawer(
 
                             HorizontalDivider(color = divider)
 
-                            // Clean monochrome stats row
+                            // Clean 3-stat monochrome summary: Today Sleep, Screen Time, Sperx
+                            val screenTimeLabel = remember(todayScreenTimeMillis) {
+                                if (todayScreenTimeMillis <= 0L) {
+                                    "—"
+                                } else {
+                                    val mins = (todayScreenTimeMillis / 60_000L).toInt().coerceAtLeast(1)
+                                    FormatUtils.formatMinutesReadable(mins)
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                DrawerStatColumn("Sleep", "${dreamGuardStats.pureSleepMinutes}m", ink, muted)
-                                DrawerStatColumn("Coins", "${dreamGuardStats.dreamCoins}", ink, muted)
-                                DrawerStatColumn("Level", "${dreamGuardStats.guardianLevel}", ink, muted)
                                 DrawerStatColumn(
-                                    "Today",
-                                    if (todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
-                                    ink,
-                                    muted,
+                                    label = "Today Sleep",
+                                    value = if (todaySleepMinutes > 0) FormatUtils.formatMinutesReadable(todaySleepMinutes) else "—",
+                                    ink = ink,
+                                    muted = muted,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 DrawerStatColumn(
-                                    "Avg",
-                                    if (avgSleepMinutes > 0) FormatUtils.formatMinutesReadable(avgSleepMinutes) else "—",
-                                    ink,
-                                    muted,
+                                    label = "Screen Time",
+                                    value = screenTimeLabel,
+                                    ink = ink,
+                                    muted = muted,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DrawerStatColumn(
+                                    label = "Sperx",
+                                    value = SperxPricingHelper.formatSperx(sperxBalance),
+                                    ink = ink,
+                                    muted = muted,
+                                    leadingIconRes = R.drawable.ic_sperx_coin,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
 
@@ -320,13 +342,14 @@ fun SmilesleepRightDrawer(
                         }
                     }
 
-                    // Monochrome Featured Action: Dream Guard
+                    // Standard Monochrome Card: Dream Guard
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = accentBg,
+                        shape = RoundedCornerShape(20.dp),
+                        color = card,
+                        border = BorderStroke(1.dp, divider),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable {
                                 onDismiss()
                                 onOpenDreamGuard()
@@ -342,9 +365,9 @@ fun SmilesleepRightDrawer(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(accentFg.copy(alpha = 0.12f)),
+                                    .background(pill),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 CachedLogoImage(
@@ -358,23 +381,31 @@ fun SmilesleepRightDrawer(
                                 Text(
                                     text = "Dream Guard",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = accentFg,
+                                    color = ink,
                                     maxLines = 1,
                                 )
                                 Text(
-                                    text = "Play and earn coins",
+                                    text = "Play, earn coins & withdraw Sperx",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = accentFg.copy(alpha = 0.72f),
+                                    color = muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.SportsEsports,
-                                contentDescription = null,
-                                tint = accentFg,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = pill,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SportsEsports,
+                                        contentDescription = null,
+                                        tint = ink,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -596,18 +627,35 @@ private fun DrawerStatColumn(
     value: String,
     ink: Color,
     muted: Color,
+    leadingIconRes: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = ink,
-            maxLines = 1,
-            softWrap = false,
-        )
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (leadingIconRes != null) {
+                Image(
+                    painter = painterResource(id = leadingIconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = ink,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

@@ -1,6 +1,7 @@
 package com.example.ui.screens.dreamguard
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,19 +48,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.ArenaCosmeticItem
 import com.example.data.ArenaDirectoryMember
 import com.example.data.DreamGuardStats
 import com.example.data.guardianRankTitle
 import com.example.ui.components.ArenaAvatar
 import com.example.ui.components.CosmeticMediaSupport
-import com.example.ui.theme.SmileTheme
+import com.example.ui.components.rememberMonoPalette
 
 @Composable
 fun DreamGuardShopTab(
@@ -67,8 +70,7 @@ fun DreamGuardShopTab(
     onBuyPowerUp: (kind: String, cost: Int) -> Unit,
     onLevelUpGuardian: (cost: Int) -> Unit,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val mono = rememberMonoPalette()
     val guardianCost = upgradeCostFor(65, stats.guardianLevel - 1)
 
     LazyColumn(
@@ -80,31 +82,39 @@ fun DreamGuardShopTab(
         item {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = smile.amberSoft.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, smile.amberIcon.copy(alpha = 0.25f)),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ShoppingBag,
-                        contentDescription = null,
-                        tint = smile.amberIcon,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = mono.pill,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingBag,
+                                contentDescription = null,
+                                tint = mono.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Power-Up Shop",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = mono.ink,
                         )
                         Text(
                             text = "Spend Dream Coins on boosts for Mind Quiz & Monster Duels.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mono.muted,
                         )
                     }
                 }
@@ -114,9 +124,9 @@ fun DreamGuardShopTab(
         // Guardian Level-Up Card
         item {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = smile.blueSoft,
-                border = BorderStroke(1.2.dp, primary.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(20.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -126,28 +136,28 @@ fun DreamGuardShopTab(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(primary.copy(alpha = 0.16f)),
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(mono.pill),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
-                            tint = primary,
-                            modifier = Modifier.size(26.dp),
+                            tint = mono.ink,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Guardian Lv. ${stats.guardianLevel}",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = mono.ink,
                         )
                         Text(
                             text = "${guardianRankTitle(stats.guardianLevel)} • Prestige rank badge",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = mono.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -167,7 +177,7 @@ fun DreamGuardShopTab(
             Text(
                 text = "GAME POWER-UPS",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = mono.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
         }
@@ -181,7 +191,6 @@ fun DreamGuardShopTab(
                 cost = 25,
                 coins = stats.dreamCoins,
                 icon = Icons.Rounded.Lightbulb,
-                accent = Color(0xFF4F46E5),
                 testTag = "dg_buy_hint5050",
                 onBuy = { onBuyPowerUp("hint5050", 25) },
             )
@@ -195,7 +204,6 @@ fun DreamGuardShopTab(
                 cost = 30,
                 coins = stats.dreamCoins,
                 icon = Icons.Rounded.Shield,
-                accent = Color(0xFF0EA5E9),
                 testTag = "dg_buy_shield",
                 onBuy = { onBuyPowerUp("shield", 30) },
             )
@@ -209,7 +217,6 @@ fun DreamGuardShopTab(
                 cost = 35,
                 coins = stats.dreamCoins,
                 icon = Icons.Rounded.Visibility,
-                accent = Color(0xFF8B5CF6),
                 testTag = "dg_buy_peek",
                 onBuy = { onBuyPowerUp("peek", 35) },
             )
@@ -223,7 +230,6 @@ fun DreamGuardShopTab(
                 cost = 40,
                 coins = stats.dreamCoins,
                 icon = Icons.Rounded.AutoAwesome,
-                accent = Color(0xFFD97706),
                 testTag = "dg_buy_coin_boost",
                 onBuy = { onBuyPowerUp("coinBoost", 40) },
             )
@@ -260,11 +266,11 @@ private fun UpgradeCard(
     testTag: String,
     onBuy: () -> Unit,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -276,7 +282,7 @@ private fun UpgradeCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.14f)),
+                    .background(mono.pill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(23.dp))
@@ -289,14 +295,14 @@ private fun UpgradeCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                         maxLines = 1,
                     )
-                    Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = 0.14f)) {
+                    Surface(shape = RoundedCornerShape(50), color = mono.pill) {
                         Text(
                             text = if (level == 0) "Locked" else "Lv.$level/$maxLevel",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                            color = accent,
+                            color = mono.ink,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -306,7 +312,7 @@ private fun UpgradeCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -331,15 +337,14 @@ private fun PowerUpCard(
     cost: Int,
     coins: Int,
     icon: ImageVector,
-    accent: Color,
     testTag: String,
     onBuy: () -> Unit,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = smile.cardSurface,
-        border = BorderStroke(1.dp, smile.divider),
+        color = mono.card,
+        border = BorderStroke(1.dp, mono.divider),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -351,12 +356,12 @@ private fun PowerUpCard(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.14f)),
+                    .background(mono.pill),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+                Icon(imageVector = icon, contentDescription = null, tint = mono.ink, modifier = Modifier.size(22.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -364,16 +369,16 @@ private fun PowerUpCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = 0.14f)) {
+                    Surface(shape = RoundedCornerShape(50), color = mono.pill) {
                         Text(
                             text = "x$owned",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
-                            color = accent,
+                            color = mono.ink,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -383,14 +388,14 @@ private fun PowerUpCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = badge,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-                    color = accent,
+                    color = mono.muted,
                 )
             }
             CoinBuyButton(
@@ -412,12 +417,13 @@ private fun CoinBuyButton(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (enabled) smile.amberIcon else smile.mutedPill,
+        color = if (enabled) mono.accentBg else mono.pill,
         modifier = Modifier
-            .height(40.dp)
+            .minimumInteractiveComponentSize()
+            .height(42.dp)
             .clip(RoundedCornerShape(50))
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTag),
@@ -425,18 +431,17 @@ private fun CoinBuyButton(
         Row(
             modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MonetizationOn,
-                contentDescription = null,
-                tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
+            Image(
+                painter = painterResource(id = R.drawable.ic_dream_coin),
+                contentDescription = "Dream Coin",
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (enabled) mono.accentFg else mono.muted,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -450,8 +455,7 @@ fun DreamGuardLeaderboardTab(
     cosmetics: List<ArenaCosmeticItem>,
     myUid: String?,
 ) {
-    val smile = SmileTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
+    val mono = rememberMonoPalette()
     var sortBy by remember { mutableIntStateOf(0) } // 0 = Pure Sleep, 1 = Dream Coins
 
     val ranked = remember(directory, sortBy) {
@@ -483,10 +487,10 @@ fun DreamGuardLeaderboardTab(
                 val active = sortBy == idx
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (active) primary else smile.mutedPill,
+                    color = if (active) mono.accentBg else mono.pill,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable { sortBy = idx },
                 ) {
@@ -494,7 +498,7 @@ fun DreamGuardLeaderboardTab(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (active) mono.accentFg else mono.muted,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -518,18 +522,18 @@ fun DreamGuardLeaderboardTab(
                     Icon(
                         imageVector = Icons.Rounded.EmojiEvents,
                         contentDescription = null,
-                        tint = smile.amberIcon.copy(alpha = 0.7f),
+                        tint = mono.muted,
                         modifier = Modifier.size(48.dp),
                     )
                     Text(
                         text = "No Dream Guardians yet",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mono.ink,
                     )
                     Text(
                         text = "Play a round of Dream Guard while signed in to claim the #1 spot on the live cloud leaderboard.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mono.muted,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -546,7 +550,7 @@ fun DreamGuardLeaderboardTab(
                         0 -> Color(0xFFF59E0B)
                         1 -> Color(0xFF94A3B8)
                         2 -> Color(0xFFD97706)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> mono.muted
                     }
                     val deco = remember(member, cosmetics) {
                         CosmeticMediaSupport.resolveCosmeticSource(
@@ -557,8 +561,8 @@ fun DreamGuardLeaderboardTab(
                     }
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = if (isMe) smile.blueSoft else smile.cardSurface,
-                        border = BorderStroke(if (isMe) 1.4.dp else 1.dp, if (isMe) primary.copy(alpha = 0.5f) else smile.divider),
+                        color = mono.card,
+                        border = BorderStroke(if (isMe) 1.5.dp else 1.dp, if (isMe) mono.ink else mono.divider),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -583,28 +587,40 @@ fun DreamGuardLeaderboardTab(
                                 Text(
                                     text = if (isMe) "${member.displayName} (You)" else member.displayName,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = mono.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "Lv.${member.guardianLevel} • ${guardianRankTitle(member.guardianLevel)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mono.muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = if (sortBy == 0) "${member.pureSleepMinutes}m" else "${member.dreamCoins}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (sortBy == 0) primary else smile.amberIcon,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (sortBy != 0) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_dream_coin),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = if (sortBy == 0) "${member.pureSleepMinutes}m" else "${member.dreamCoins}",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = mono.ink,
+                                    )
+                                }
                                 Text(
                                     text = if (sortBy == 0) "Pure Sleep" else "Coins",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mono.muted,
                                 )
                             }
                         }
@@ -627,12 +643,12 @@ fun DreamGuardResultDialog(
     onOpenUpgrades: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val smile = SmileTheme.colors
+    val mono = rememberMonoPalette()
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = smile.cardSurface,
-            border = BorderStroke(1.2.dp, if (victory) Color(0xFFF59E0B).copy(alpha = 0.55f) else smile.divider),
+            shape = RoundedCornerShape(24.dp),
+            color = mono.card,
+            border = BorderStroke(1.dp, mono.divider),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -642,22 +658,22 @@ fun DreamGuardResultDialog(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(60.dp)
                         .clip(CircleShape)
-                        .background(if (victory) Color(0xFFFEF08A).copy(alpha = 0.35f) else smile.blueSoft),
+                        .background(mono.pill),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (victory) Icons.Rounded.WbSunny else Icons.Rounded.Bedtime,
                         contentDescription = null,
-                        tint = if (victory) Color(0xFFD97706) else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp),
+                        tint = mono.ink,
+                        modifier = Modifier.size(30.dp),
                     )
                 }
                 Text(
                     text = if (victory) "Golden Dawn Victory!" else "Restful Intermission",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = mono.ink,
                     textAlign = TextAlign.Center,
                 )
                 Text(
@@ -667,12 +683,12 @@ fun DreamGuardResultDialog(
                         "The nightmares woke you early — all earned sleep & coins were saved."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mono.muted,
                     textAlign = TextAlign.Center,
                 )
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = smile.mutedPill,
+                    shape = RoundedCornerShape(16.dp),
+                    color = mono.pill,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -691,7 +707,7 @@ fun DreamGuardResultDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = smile.mutedPill,
+                        color = mono.pill,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -702,7 +718,7 @@ fun DreamGuardResultDialog(
                             Text(
                                 text = "Shop",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = mono.ink,
                                 maxLines = 1,
                             )
                         }
@@ -710,7 +726,10 @@ fun DreamGuardResultDialog(
                     Button(
                         onClick = onPlayAgain,
                         shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = mono.accentBg,
+                            contentColor = mono.accentFg,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),

@@ -442,6 +442,75 @@ class FirestoreWalletRepository(context: Context) {
         Result.failure(e)
     }
 
+    suspend fun creditRewardToCard(
+        sperxAmount: Long,
+        title: String,
+        paymentMethodLabel: String,
+        totalPaidLabel: String,
+    ): Result<WalletTransaction> = try {
+        val uid = requireUid()
+        require(sperxAmount in 1L..50_000L) { "Enter a valid Sperx reward amount." }
+        val cardRef = db.collection(COLLECTION_WALLET_CARDS).document(uid)
+        val txId = "tx_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val txRef = db.collection(COLLECTION_WALLET_TRANSACTIONS).document(txId)
+        val txCode = generateTxCode()
+        val cleanTitle = title.trim().ifBlank { "Dream Guard Reward" }.take(80)
+        val cleanMethod = paymentMethodLabel.trim().ifBlank { "Dream Guard" }.take(60)
+        val cleanPaid = totalPaidLabel.trim().ifBlank { "$sperxAmount SPX" }.take(32)
+
+        val resultTx = db.runTransaction { transaction ->
+            val snap = transaction.get(cardRef)
+            if (!snap.exists()) {
+                throw IllegalStateException("Create your Smilesleep Credit Card in Payment Methods first.")
+            }
+            val prevBalance = (snap.getLong("sperxBalance") ?: 0L).coerceAtLeast(0L)
+            val newBalance = prevBalance + sperxAmount
+            transaction.update(
+                cardRef,
+                mapOf(
+                    "sperxBalance" to newBalance,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            transaction.set(
+                txRef,
+                hashMapOf(
+                    "userId" to uid,
+                    "txCode" to txCode,
+                    "txType" to "reward_withdraw",
+                    "title" to cleanTitle,
+                    "paymentMethodLabel" to cleanMethod,
+                    "previousBalance" to prevBalance,
+                    "amountDelta" to sperxAmount,
+                    "newBalance" to newBalance,
+                    "totalPaidLabel" to cleanPaid,
+                    "currencyCode" to "SPX",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            WalletTransaction(
+                id = txId,
+                userId = uid,
+                txCode = txCode,
+                txType = "reward_withdraw",
+                title = cleanTitle,
+                paymentMethodLabel = cleanMethod,
+                previousBalance = prevBalance,
+                amountDelta = sperxAmount,
+                newBalance = newBalance,
+                totalPaidLabel = cleanPaid,
+                currencyCode = "SPX",
+                createdAt = System.currentTimeMillis(),
+            )
+        }.await()
+
+        Result.success(resultTx)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     suspend fun saveExternalCard(
         holderName: String,
         cardNumberDigits: String,

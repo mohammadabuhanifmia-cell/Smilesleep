@@ -183,8 +183,11 @@ class FirestoreGiftRepository(context: Context) {
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        if (!senderAvatarBase64.isNullOrBlank() && senderAvatarBase64.length <= 240_000) {
-            payload["senderAvatarBase64"] = senderAvatarBase64
+        // Keep gift payload compact so checkout writes never stall on slow mobile networks;
+        // recipients resolve full avatars live from arenaDirectory/profiles.
+        val compactAvatar = senderAvatarBase64?.takeIf { it.isNotBlank() && it.length <= 16_000 }
+        if (compactAvatar != null) {
+            payload["senderAvatarBase64"] = compactAvatar
         }
         db.collection(COLLECTION_PRO_GIFTS).document(giftId).set(payload).await()
         Result.success(
@@ -193,7 +196,7 @@ class FirestoreGiftRepository(context: Context) {
                 senderUid = uid,
                 senderName = payload["senderName"] as String,
                 senderHandle = payload["senderHandle"] as String,
-                senderAvatarBase64 = senderAvatarBase64?.takeIf { it.length <= 240_000 },
+                senderAvatarBase64 = compactAvatar,
                 recipientUid = payload["recipientUid"] as String,
                 recipientName = payload["recipientName"] as String,
                 recipientHandle = payload["recipientHandle"] as String,
@@ -209,7 +212,15 @@ class FirestoreGiftRepository(context: Context) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(e)
+        val friendly = when {
+            e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true ->
+                "Please sign in again or check recipient details."
+            e.message?.contains("UNAVAILABLE", ignoreCase = true) == true ||
+                e.message?.contains("DEADLINE_EXCEEDED", ignoreCase = true) == true ->
+                "Could not reach server. Please check your internet connection."
+            else -> e.message?.takeIf { it.isNotBlank() } ?: "Could not send gift. Please try again."
+        }
+        Result.failure(IllegalStateException(friendly, e))
     }
 
     suspend fun markGiftOpened(giftId: String): Result<Unit> = try {

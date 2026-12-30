@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Visibility
@@ -435,8 +434,12 @@ fun MonsterMatchMode(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = smile.amberIcon, modifier = Modifier.size(15.dp))
-                    Text("+$coinsEarned", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = smile.amberIcon)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_dream_coin),
+                        contentDescription = "Dream Coins",
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text("+$coinsEarned", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }

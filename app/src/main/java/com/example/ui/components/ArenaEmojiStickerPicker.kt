@@ -59,9 +59,13 @@ fun ArenaEmojiStickerPicker(
     onInsertEmoji: (String) -> Unit,
     onSendSticker: (ArenaStickerItem) -> Unit,
     onDismiss: () -> Unit,
+    initialTab: Int = 0,
+    isReactionMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Animated, 1=Classic, 2=Stickers
+    var selectedTab by remember(initialTab, isReactionMode) {
+        mutableIntStateOf(if (isReactionMode) 1 else initialTab)
+    } // 0=Animated, 1=Classic, 2=Stickers
 
     Surface(
         modifier = modifier
@@ -96,13 +100,15 @@ fun ArenaEmojiStickerPicker(
                     onClick = { selectedTab = 1 },
                     modifier = Modifier.weight(1f),
                 )
-                PickerTabPill(
-                    label = "Stickers",
-                    icon = Icons.Rounded.Mood,
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    modifier = Modifier.weight(1f),
-                )
+                if (!isReactionMode) {
+                    PickerTabPill(
+                        label = "Stickers",
+                        icon = Icons.Rounded.Mood,
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("emoji_picker_close_button"),
@@ -117,9 +123,10 @@ fun ArenaEmojiStickerPicker(
 
             // Helpful subtle hint
             Text(
-                text = when (selectedTab) {
-                    0 -> "Tap any animated emoji to send instantly"
-                    1 -> "Tap to add to your message"
+                text = when {
+                    isReactionMode -> "Tap any emoji to react to the selected message"
+                    selectedTab == 0 -> "Tap any animated emoji to send instantly"
+                    selectedTab == 1 -> "Tap to add to your message"
                     else -> "Tap any calm sticker to send instantly"
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -144,7 +151,13 @@ fun ArenaEmojiStickerPicker(
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                                    .clickable { onSendSticker(item) }
+                                    .clickable {
+                                        if (isReactionMode) {
+                                            onInsertEmoji(item.altEmoji)
+                                        } else {
+                                            onSendSticker(item)
+                                        }
+                                    }
                                     .padding(6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.PhoneDisabled
@@ -31,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -87,9 +91,10 @@ fun PhoneRestrictionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -119,6 +124,16 @@ fun PhoneRestrictionSheet(
                         text = "Full-screen calm lock with emergency dialer & camera only",
                         style = MaterialTheme.typography.bodySmall,
                         color = mono.muted,
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("phone_restrict_close_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close Phone Restriction Mode",
+                        tint = mono.ink,
                     )
                 }
             }
@@ -171,15 +186,20 @@ fun PhoneRestrictionSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = mono.pill,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = 58.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable { showTimeDialog = "start" }
                                 .testTag("phone_restrict_start_time"),
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text("From", style = MaterialTheme.typography.labelSmall, color = mono.muted)
                                 Text(
                                     text = formatMinutesOfDay(cfg.scheduleStartMinutes),
@@ -189,15 +209,20 @@ fun PhoneRestrictionSheet(
                             }
                         }
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = mono.pill,
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = 58.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable { showTimeDialog = "end" }
                                 .testTag("phone_restrict_end_time"),
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text("To", style = MaterialTheme.typography.labelSmall, color = mono.muted)
                                 Text(
                                     text = formatMinutesOfDay(cfg.scheduleEndMinutes),
@@ -217,110 +242,119 @@ fun PhoneRestrictionSheet(
                 border = BorderStroke(1.dp, mono.divider),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Mosque, contentDescription = null, tint = mono.ink, modifier = Modifier.size(20.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Prayer Auto-Restriction (15 min)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = mono.ink,
-                        )
-                        Text(
-                            text = "Locks the phone for 15 minutes when Fajr, Dhuhr, Asr, Maghrib, or Isha arrives",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mono.muted,
-                        )
-                    }
-                    Switch(
-                        checked = cfg.prayerAutoLockEnabled,
-                        onCheckedChange = { enabled ->
-                            PhoneRestrictionPrefs.update(context) { it.copy(prayerAutoLockEnabled = enabled) }
-                            SmartControlsService.syncFromPrefs(context)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = mono.accentFg,
-                            checkedTrackColor = mono.accentBg,
-                        ),
-                        modifier = Modifier.testTag("phone_restrict_prayer_switch"),
-                    )
-                }
-
-                // Local Prayer Times & 15-min restriction windows
-                val (prayerLocation, fardEntries) = remember(context, cfg.prayerAutoLockEnabled) {
-                    PhoneRestrictionPrefs.todayFardPrayerEntries(context)
-                }
-                val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
-                if (fardEntries.isNotEmpty()) {
-                    HorizontalDivider(color = mono.divider, modifier = Modifier.padding(horizontal = 16.dp))
-                    Column(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Icon(Icons.Rounded.Mosque, contentDescription = null, tint = mono.ink, modifier = Modifier.size(20.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "Today's Prayer Windows",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                text = "Prayer Auto-Restriction (15 min)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = mono.ink,
                             )
                             Text(
-                                text = prayerLocation,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Locks the phone for 15 minutes when Fajr, Dhuhr, Asr, Maghrib, or Isha arrives",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = mono.muted,
-                                maxLines = 1,
                             )
                         }
-                        val nowMs = System.currentTimeMillis()
-                        fardEntries.forEach { entry ->
-                            val startStr = timeFmt.format(Date(entry.triggerMillis))
-                            val endMs = entry.triggerMillis + PhoneRestrictionPrefs.PRAYER_LOCK_DURATION_MS
-                            val endStr = timeFmt.format(Date(endMs))
-                            val isActiveNow = cfg.prayerAutoLockEnabled && nowMs in entry.triggerMillis until endMs
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isActiveNow) mono.accentBg else mono.pill,
+                        Switch(
+                            checked = cfg.prayerAutoLockEnabled,
+                            onCheckedChange = { enabled ->
+                                PhoneRestrictionPrefs.update(context) { it.copy(prayerAutoLockEnabled = enabled) }
+                                SmartControlsService.syncFromPrefs(context)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = mono.accentFg,
+                                checkedTrackColor = mono.accentBg,
+                            ),
+                            modifier = Modifier.testTag("phone_restrict_prayer_switch"),
+                        )
+                    }
+
+                    // Local Prayer Times & 15-min restriction windows
+                    val (prayerLocation, fardEntries) = remember(context, cfg.prayerAutoLockEnabled) {
+                        PhoneRestrictionPrefs.todayFardPrayerEntries(context)
+                    }
+                    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.US) }
+                    if (fardEntries.isNotEmpty()) {
+                        HorizontalDivider(color = mono.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                Text(
+                                    text = "Today's Prayer Windows",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.ink,
+                                )
+                                Text(
+                                    text = prayerLocation,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mono.muted,
+                                    maxLines = 1,
+                                )
+                            }
+                            val nowMs = System.currentTimeMillis()
+                            fardEntries.forEach { entry ->
+                                val startStr = timeFmt.format(Date(entry.triggerMillis))
+                                val endMs = entry.triggerMillis + PhoneRestrictionPrefs.PRAYER_LOCK_DURATION_MS
+                                val endStr = timeFmt.format(Date(endMs))
+                                val isActiveNow = cfg.prayerAutoLockEnabled && nowMs in entry.triggerMillis until endMs
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isActiveNow) mono.accentBg else mono.pill,
+                                    border = if (isActiveNow) null else BorderStroke(1.dp, mono.divider),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = entry.prayer.englishName,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = if (isActiveNow) mono.accentFg else mono.ink,
+                                            )
+                                            Text(
+                                                text = if (isActiveNow) {
+                                                    "Restricting now until $endStr"
+                                                } else {
+                                                    "Locks 15 min: $startStr → $endStr"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isActiveNow) mono.accentFg.copy(alpha = 0.82f) else mono.muted,
+                                            )
+                                        }
                                         Text(
-                                            text = entry.prayer.englishName,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            text = startStr,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
                                             color = if (isActiveNow) mono.accentFg else mono.ink,
                                         )
-                                        Text(
-                                            text = if (isActiveNow) {
-                                                "Restricting now until $endStr"
-                                            } else {
-                                                "Locks 15 min: $startStr → $endStr"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isActiveNow) mono.accentFg.copy(alpha = 0.8f) else mono.muted,
-                                        )
                                     }
-                                    Text(
-                                        text = startStr,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = if (isActiveNow) mono.accentFg else mono.ink,
-                                    )
                                 }
                             }
                         }
@@ -423,9 +457,10 @@ fun PhoneRestrictionSheet(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (active) mono.accentBg else mono.pill,
+                        border = if (active) null else BorderStroke(1.dp, mono.divider),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { durationMinutes = mins },
                     ) {

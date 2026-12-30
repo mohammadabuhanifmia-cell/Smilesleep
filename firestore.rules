@@ -1133,6 +1133,10 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'text', 'isEdited', 'deletedForEveryone', 'deletedForUids', 'reactions', 'deliveredToUids', 'readByUids', 'challengeStatus', 'updatedAt'
               ])
+              && (
+                incoming().deletedForEveryone == existing().deletedForEveryone
+                || request.time <= existing().createdAt + duration.value(24, 'h')
+              )
             ) || (
               (isLoungeChat(chatId) || isEventChat(chatId) || request.auth.uid in existing().memberUids)
               && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1566,7 +1570,7 @@ service cloud.firestore {
         ])
         && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
         && d.txCode is string && d.txCode.size() >= 6 && d.txCode.size() <= 32
-        && d.txType in ['topup', 'gift_purchase', 'refund']
+        && d.txType in ['topup', 'gift_purchase', 'refund', 'reward_withdraw']
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
         && d.paymentMethodLabel is string && d.paymentMethodLabel.size() >= 1 && d.paymentMethodLabel.size() <= 60
         && d.previousBalance is number && d.previousBalance >= 0

@@ -300,8 +300,11 @@ object RoboModerator {
         replyToSenderName: String? = null,
         mediaUrl: String? = null,
         actionRoute: String? = null,
+        actionButtonsJson: String? = null,
+        broadcastTag: String? = null,
+        explicitId: String? = null,
     ): ArenaMessage = ArenaMessage(
-        id = "robo_${createdAt}_${UUID.randomUUID().toString().take(6)}",
+        id = explicitId?.takeIf { it.isNotBlank() } ?: "robo_${createdAt}_${UUID.randomUUID().toString().take(6)}",
         chatId = chatId,
         senderUid = ROBO_UID,
         senderName = ROBO_NAME,
@@ -315,6 +318,8 @@ object RoboModerator {
         replyToSenderName = replyToSenderName,
         mediaUrl = mediaUrl?.takeIf { it.startsWith("https://") },
         actionRoute = actionRoute?.takeIf { it.isNotBlank() },
+        actionButtonsJson = actionButtonsJson?.takeIf { it.isNotBlank() && it != "[]" },
+        broadcastTag = broadcastTag?.takeIf { it.isNotBlank() },
         createdAt = createdAt,
         readByUids = listOf(ROBO_UID),
     )
@@ -357,6 +362,8 @@ object RoboModerator {
                             messageType = rawType,
                             mediaUrl = o.optString("mediaUrl").takeIf { it.startsWith("https://") },
                             actionRoute = rawAction,
+                            actionButtonsJson = o.optString("actionButtonsJson").ifBlank { null },
+                            broadcastTag = o.optString("broadcastTag").ifBlank { null },
                             createdAt = o.optLong("createdAt", 0L),
                         ),
                     )
@@ -381,6 +388,8 @@ object RoboModerator {
                     put("type", m.messageType.ifBlank { "TEXT" })
                     if (!m.mediaUrl.isNullOrBlank()) put("mediaUrl", m.mediaUrl)
                     if (!m.actionRoute.isNullOrBlank()) put("actionRoute", m.actionRoute)
+                    if (!m.actionButtonsJson.isNullOrBlank()) put("actionButtonsJson", m.actionButtonsJson)
+                    if (!m.broadcastTag.isNullOrBlank()) put("broadcastTag", m.broadcastTag)
                     put("createdAt", m.createdAt)
                 },
             )

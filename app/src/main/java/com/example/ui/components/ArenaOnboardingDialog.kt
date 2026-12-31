@@ -152,6 +152,7 @@ fun ArenaProfileSetupDialog(
         profileEffectUrl: String?,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
+    onSaveCosmetics: (ArenaEquippedCosmetics, (Boolean, String) -> Unit) -> Unit = { _, done -> done(true, "Saved") },
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -538,70 +539,72 @@ fun ArenaProfileSetupDialog(
                     )
                 }
 
-                Button(
-                    onClick = {
-                        localError = null
-                        val cleanHandle = normalizeArenaHandle(handle)
-                        val digits = normalizeArenaPhone(phoneNumber)
-                        when {
-                            displayName.trim().isEmpty() -> {
-                                localError = "Please enter your display name."
-                                activeSectionSheet = "identity"
+                if (existingProfile == null) {
+                    Button(
+                        onClick = {
+                            localError = null
+                            val cleanHandle = normalizeArenaHandle(handle)
+                            val digits = normalizeArenaPhone(phoneNumber)
+                            when {
+                                displayName.trim().isEmpty() -> {
+                                    localError = "Please enter your display name."
+                                    activeSectionSheet = "identity"
+                                }
+                                cleanHandle.length < 3 -> {
+                                    localError = "@username must be at least 3 characters."
+                                    activeSectionSheet = "identity"
+                                }
+                                digits.length !in 6..18 -> {
+                                    localError = "Enter a valid phone number (6–18 digits)."
+                                    activeSectionSheet = "identity"
+                                }
+                                birthDate.isBlank() -> {
+                                    localError = "Please pick your date."
+                                    activeSectionSheet = "identity"
+                                }
+                                else -> onSaveProfile(
+                                    cleanHandle,
+                                    displayName.trim(),
+                                    phoneNumber.trim(),
+                                    birthDate,
+                                    bio.trim(),
+                                    avatarBase64,
+                                    proRingStyle,
+                                    proAnimStyle,
+                                    nameplateId,
+                                    nameplateUrl,
+                                    profileDesignId,
+                                    profileDesignUrl,
+                                    avatarDecorationId,
+                                    avatarDecorationUrl,
+                                    profileEffectId,
+                                    profileEffectUrl,
+                                ) { ok, msg ->
+                                    if (ok) onDismiss() else localError = msg
+                                }
                             }
-                            cleanHandle.length < 3 -> {
-                                localError = "@username must be at least 3 characters."
-                                activeSectionSheet = "identity"
-                            }
-                            digits.length !in 6..18 -> {
-                                localError = "Enter a valid phone number (6–18 digits)."
-                                activeSectionSheet = "identity"
-                            }
-                            birthDate.isBlank() -> {
-                                localError = "Please pick your date 📅."
-                                activeSectionSheet = "identity"
-                            }
-                            else -> onSaveProfile(
-                                cleanHandle,
-                                displayName.trim(),
-                                phoneNumber.trim(),
-                                birthDate,
-                                bio.trim(),
-                                avatarBase64,
-                                proRingStyle,
-                                proAnimStyle,
-                                nameplateId,
-                                nameplateUrl,
-                                profileDesignId,
-                                profileDesignUrl,
-                                avatarDecorationId,
-                                avatarDecorationUrl,
-                                profileEffectId,
-                                profileEffectUrl,
-                            ) { ok, msg ->
-                                if (ok) onDismiss() else localError = msg
-                            }
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentBg,
+                            contentColor = accentFg,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("arena_save_profile_button"),
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(color = accentFg, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                text = "Save & Enter Chat Arena",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
-                    },
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentBg,
-                        contentColor = accentFg,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("arena_save_profile_button"),
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(color = accentFg, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text(
-                            text = if (existingProfile == null) "Save & Enter Chat Arena" else "Save Profile Changes",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
                         }
@@ -761,6 +764,64 @@ fun ArenaProfileSetupDialog(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
+
+                        if (existingProfile != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = {
+                                    localError = null
+                                    val cleanHandle = normalizeArenaHandle(handle)
+                                    val digits = normalizeArenaPhone(phoneNumber)
+                                    when {
+                                        displayName.trim().isEmpty() -> localError = "Please enter your display name."
+                                        cleanHandle.length < 3 -> localError = "@username must be at least 3 characters."
+                                        digits.length !in 6..18 -> localError = "Enter a valid phone number (6–18 digits)."
+                                        birthDate.isBlank() -> localError = "Please pick your date."
+                                        else -> onSaveProfile(
+                                            cleanHandle,
+                                            displayName.trim(),
+                                            phoneNumber.trim(),
+                                            birthDate,
+                                            bio.trim(),
+                                            avatarBase64,
+                                            proRingStyle,
+                                            proAnimStyle,
+                                            nameplateId,
+                                            nameplateUrl,
+                                            profileDesignId,
+                                            profileDesignUrl,
+                                            avatarDecorationId,
+                                            avatarDecorationUrl,
+                                            profileEffectId,
+                                            profileEffectUrl,
+                                        ) { ok, msg ->
+                                            if (ok) activeSectionSheet = null else localError = msg
+                                        }
+                                    }
+                                },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accentBg,
+                                    contentColor = accentFg,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("arena_save_identity_button"),
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(color = accentFg, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(
+                                        text = "Save Identity",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     "studio" -> {
@@ -1079,6 +1140,32 @@ fun ArenaProfileSetupDialog(
             onCroppedBase64 = { base64 ->
                 avatarBase64 = base64
                 pendingCropUri = null
+                if (existingProfile != null) {
+                    val cleanHandle = normalizeArenaHandle(handle)
+                    val digits = normalizeArenaPhone(phoneNumber)
+                    if (displayName.trim().isNotEmpty() && cleanHandle.length >= 3 && digits.length in 6..18 && birthDate.isNotBlank()) {
+                        onSaveProfile(
+                            cleanHandle,
+                            displayName.trim(),
+                            phoneNumber.trim(),
+                            birthDate,
+                            bio.trim(),
+                            base64,
+                            proRingStyle,
+                            proAnimStyle,
+                            nameplateId,
+                            nameplateUrl,
+                            profileDesignId,
+                            profileDesignUrl,
+                            avatarDecorationId,
+                            avatarDecorationUrl,
+                            profileEffectId,
+                            profileEffectUrl,
+                        ) { ok, msg ->
+                            if (!ok) localError = msg
+                        }
+                    }
+                }
             },
             onDismiss = { pendingCropUri = null },
         )
@@ -1120,15 +1207,32 @@ fun ArenaProfileSetupDialog(
             ),
             onPurchaseCosmetic = onPurchaseCosmetic,
             onOpenSubscription = onOpenSubscription,
-            onApply = { eq ->
-                nameplateId = eq.nameplateId
-                nameplateUrl = eq.nameplateUrl
-                profileDesignId = eq.profileDesignId
-                profileDesignUrl = eq.profileDesignUrl
-                avatarDecorationId = eq.avatarDecorationId
-                avatarDecorationUrl = eq.avatarDecorationUrl
-                profileEffectId = eq.profileEffectId
-                profileEffectUrl = eq.profileEffectUrl
+            onApply = { eq, done ->
+                if (existingProfile != null) {
+                    onSaveCosmetics(eq) { ok, msg ->
+                        if (ok) {
+                            nameplateId = eq.nameplateId
+                            nameplateUrl = eq.nameplateUrl
+                            profileDesignId = eq.profileDesignId
+                            profileDesignUrl = eq.profileDesignUrl
+                            avatarDecorationId = eq.avatarDecorationId
+                            avatarDecorationUrl = eq.avatarDecorationUrl
+                            profileEffectId = eq.profileEffectId
+                            profileEffectUrl = eq.profileEffectUrl
+                        }
+                        done(ok, msg)
+                    }
+                } else {
+                    nameplateId = eq.nameplateId
+                    nameplateUrl = eq.nameplateUrl
+                    profileDesignId = eq.profileDesignId
+                    profileDesignUrl = eq.profileDesignUrl
+                    avatarDecorationId = eq.avatarDecorationId
+                    avatarDecorationUrl = eq.avatarDecorationUrl
+                    profileEffectId = eq.profileEffectId
+                    profileEffectUrl = eq.profileEffectUrl
+                    done(true, "Applied")
+                }
             },
             onDismiss = { showStudioFullscreen = false },
         )

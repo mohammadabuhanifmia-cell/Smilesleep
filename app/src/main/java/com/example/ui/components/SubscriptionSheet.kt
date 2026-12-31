@@ -124,6 +124,7 @@ fun SubscriptionSheet(
     receivedGifts: List<ProGift> = emptyList(),
     senderProfilesByUid: Map<String, ArenaUserProfile> = emptyMap(),
     walletCard: WalletCard? = null,
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
     initialFocusCards: Boolean = false,
     promptReason: String?,
     onSelectCountry: (String) -> Unit,
@@ -400,6 +401,7 @@ fun SubscriptionSheet(
                 CreditTopUpFormContent(
                     pricing = pricing,
                     walletCard = walletCard,
+                    paymentControls = paymentControls,
                     isSignedIn = isSignedIn,
                     isSigningIn = isSigningIn,
                     selectedMethod = selectedPaymentMethod,
@@ -1218,6 +1220,7 @@ private data class CreditPackOption(
 private fun CreditTopUpFormContent(
     pricing: CountryPricing,
     walletCard: WalletCard?,
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
     isSignedIn: Boolean,
     isSigningIn: Boolean = false,
     selectedMethod: String,
@@ -1483,22 +1486,27 @@ private fun CreditTopUpFormContent(
         color = mono.ink,
     )
 
-    // Two checkout tabs: Smilesleep Credit Card vs Online Payment
+    // Two checkout tabs: Smilesleep Credit Card (always on) vs Online Payment (controlled by Admin)
+    val externalEnabled = paymentControls.canUseAnyExternalPayment()
+    LaunchedEffect(externalEnabled) {
+        if (!externalEnabled && checkoutChannel == 1) checkoutChannel = 0
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        listOf(0 to "Smilesleep Card", 1 to "Online Payment").forEach { (idx, label) ->
-            val active = checkoutChannel == idx
+        listOf(0 to "Smilesleep Card", 1 to if (externalEnabled) "Online Payment" else "Online (Off)").forEach { (idx, label) ->
+            val enabled = idx == 0 || externalEnabled
+            val active = checkoutChannel == idx && enabled
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (active) mono.accentBg else mono.card,
+                color = if (active) mono.accentBg else mono.card.copy(alpha = if (enabled) 1f else 0.55f),
                 border = BorderStroke(1.dp, if (active) mono.ink else mono.divider),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable {
+                    .clickable(enabled = enabled) {
                         checkoutChannel = idx
                         feedback = null
                     }
@@ -1508,13 +1516,24 @@ private fun CreditTopUpFormContent(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (active) mono.accentFg else mono.ink,
+                        color = when {
+                            active -> mono.accentFg
+                            enabled -> mono.ink
+                            else -> mono.muted
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
+    }
+    if (!externalEnabled) {
+        Text(
+            text = "Online & local payment methods are currently unavailable. Use your Smilesleep Credit Card to complete purchases.",
+            style = MaterialTheme.typography.labelSmall,
+            color = mono.muted,
+        )
     }
 
     successMessage?.let { okMsg ->
@@ -1604,7 +1623,8 @@ private fun CreditTopUpFormContent(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             localMethods.forEach { method ->
-                val selected = selectedMethod == method
+                val allowed = paymentControls.isMethodAllowed(method)
+                val selected = selectedMethod == method && allowed
                 val iconUrl = SubscriptionPricingHelper.iconUrlForMethod(method)
                 val fallbackId = when {
                     method.contains("bKash", ignoreCase = true) -> "bkash"
@@ -1619,18 +1639,18 @@ private fun CreditTopUpFormContent(
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (selected) mono.pill else mono.card,
+                    color = if (selected) mono.pill else mono.card.copy(alpha = if (allowed) 1f else 0.55f),
                     border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) mono.ink else mono.divider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectMethod(method) },
+                        .clickable(enabled = allowed) { onSelectMethod(method) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = selected, onClick = { onSelectMethod(method) })
+                        RadioButton(selected = selected, onClick = { if (allowed) onSelectMethod(method) }, enabled = allowed)
                         Spacer(Modifier.width(4.dp))
                         PaymentMethodIconBadge(
                             url = iconUrl,
@@ -1639,12 +1659,20 @@ private fun CreditTopUpFormContent(
                             contentDescription = method,
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = method,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = mono.ink,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = method,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (allowed) mono.ink else mono.muted,
+                            )
+                            if (!allowed) {
+                                Text(
+                                    text = "Currently unavailable",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFDC2626),
+                                )
+                            }
+                        }
                         if (selected) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
@@ -1704,7 +1732,7 @@ private fun CreditTopUpFormContent(
                     }
                 }
             },
-            enabled = !busy,
+            enabled = !busy && paymentControls.isMethodAllowed(selectedMethod),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = mono.accentBg,

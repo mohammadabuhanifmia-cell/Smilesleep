@@ -3,6 +3,7 @@ package com.example
 import com.example.data.ActiveCityJourney
 import com.example.data.CitySpec
 import com.example.data.CityTravelCatalog
+import com.example.data.JourneyStatus
 import com.example.data.MIN_JOURNEY_DURATION_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,7 +92,7 @@ class CityTravelEngineTest {
     }
 
     @Test
-    fun `active journey snapshot tracks progress and finalizes cleanly at arrival timestamp`() {
+    fun `active journey snapshot tracks progress, gradual fuel usage, and finalizes cleanly`() {
         val startMs = 1_700_000_000_000L
         val durationMs = 3_600_000L // 1 hour
         val journey = ActiveCityJourney(
@@ -111,11 +112,14 @@ class CityTravelEngineTest {
             fuelUsedPct = 22.0,
             startTimeMs = startMs,
             durationMs = durationMs,
+            fuelAtSegmentStartPct = 80.0,
         )
 
         val beforeStart = journey.computeSnapshot(startMs - 5_000L)
         assertEquals(0f, beforeStart.fraction, 0.0001f)
         assertEquals(0.0, beforeStart.distanceTravelledKm, 0.01)
+        assertEquals(80.0, beforeStart.fuelRemainingPct, 0.01)
+        assertEquals(0.0, beforeStart.fuelUsedSoFarPct, 0.01)
         assertFalse(beforeStart.hasArrived)
 
         val midpoint = journey.computeSnapshot(startMs + durationMs / 2L)
@@ -123,14 +127,126 @@ class CityTravelEngineTest {
         assertEquals(110.0, midpoint.distanceTravelledKm, 0.1)
         assertEquals(110.0, midpoint.remainingDistanceKm, 0.1)
         assertEquals(1_800_000L, midpoint.remainingMs)
+        assertEquals(69.0, midpoint.fuelRemainingPct, 0.05) // 80 - 11
+        assertEquals(11.0, midpoint.fuelUsedSoFarPct, 0.05)
+        assertEquals(JourneyStatus.TRAVELLING, midpoint.status)
         assertFalse(midpoint.hasArrived)
 
         val arrived = journey.computeSnapshot(startMs + durationMs + 10_000L)
         assertTrue(arrived.hasArrived)
+        assertEquals(JourneyStatus.ARRIVED, arrived.status)
         assertEquals(1f, arrived.fraction, 0.0001f)
         assertEquals(220.0, arrived.distanceTravelledKm, 0.01)
+        assertEquals(58.0, arrived.fuelRemainingPct, 0.05) // 80 - 22
+        assertEquals(22.0, arrived.fuelUsedSoFarPct, 0.05)
         assertEquals(0.0, arrived.remainingDistanceKm, 0.01)
         assertEquals(0L, arrived.remainingMs)
+    }
+
+    @Test
+    fun `insufficient fuel journey stops at exact outage point and resumes after refuel`() {
+        val startMs = 1_700_000_000_000L
+        val durationMs = 7_200_000L // 2 hours for 240 km -> 120 km/h
+        val journey = ActiveCityJourney(
+            id = "j_low_fuel",
+            countryCode = "EG",
+            fromCity = "Cairo",
+            toCity = "Alexandria",
+            fromLat = 30.0444,
+            fromLon = 31.2357,
+            toLat = 31.2001,
+            toLon = 29.9187,
+            carId = "lexus_lc500",
+            carName = "Lexus LC 500",
+            carImageUrl = "https://example.com/lexus.png",
+            cruisingSpeedKmh = 120,
+            totalDistanceKm = 240.0,
+            fuelUsedPct = 24.0,
+            startTimeMs = startMs,
+            durationMs = durationMs,
+            fuelAtSegmentStartPct = 6.0, // only covers 60 km (30 minutes)
+        )
+
+        assertTrue(journey.willRunOutOfFuel)
+        assertNull(journey.nextArrivalTimestampMs)
+        assertEquals(startMs + 1_800_000L, journey.nextOutOfFuelTimestampMs)
+
+        // Halfway to outage (15 min -> 30 km, 3% used -> 3% left)
+        val moving = journey.computeSnapshot(startMs + 900_000L)
+        assertEquals(JourneyStatus.TRAVELLING, moving.status)
+        assertEquals(30.0, moving.distanceTravelledKm, 0.1)
+        assertEquals(3.0, moving.fuelRemainingPct, 0.05)
+
+        // 1 hour after outage time: must still stay stopped at 60 km with 0% fuel!
+        val outSnap = journey.computeSnapshot(startMs + 5_400_000L)
+        assertTrue(outSnap.hasRunOutOfFuel)
+        assertFalse(outSnap.hasArrived)
+        assertEquals(JourneyStatus.OUT_OF_FUEL, outSnap.status)
+        assertEquals(60.0, outSnap.distanceTravelledKm, 0.1)
+        assertEquals(0.0, outSnap.fuelRemainingPct, 0.01)
+
+        // Refuel +30% in place, then resume at t1: needs 180 km more (18% fuel, 90 min)
+        val t1 = startMs + 6_000_000L
+        val refueled = journey.refuelInPlace(30.0, t1)
+        assertTrue(refueled.isStopped) // waits for Continue tap
+        assertFalse(refueled.willRunOutOfFuel)
+
+        val resumed = refueled.resumeAt(t1)
+        assertFalse(resumed.isStopped)
+        val midAfterResume = resumed.computeSnapshot(t1 + 2_700_000L) // +45 min (+90 km -> 150 km total)
+        assertEquals(150.0, midAfterResume.distanceTravelledKm, 0.5)
+        assertEquals(21.0, midAfterResume.fuelRemainingPct, 0.1) // 30 - 9
+        assertEquals(15.0, midAfterResume.fuelUsedSoFarPct, 0.1) // 6 + 9
+    }
+
+    @Test
+    fun `stop pauses progress without advancing time and return reverses back to origin`() {
+        val startMs = 1_700_000_000_000L
+        val journey = ActiveCityJourney(
+            id = "j_stop_ret",
+            countryCode = "BD",
+            fromCity = "Dhaka",
+            toCity = "Chattogram",
+            fromLat = 23.8103,
+            fromLon = 90.4125,
+            toLat = 22.3569,
+            toLon = 91.7832,
+            carId = "bmw_7_series",
+            carName = "BMW 7 Series",
+            carImageUrl = "https://example.com/bmw.png",
+            cruisingSpeedKmh = 120,
+            totalDistanceKm = 240.0,
+            fuelUsedPct = 24.0,
+            startTimeMs = startMs,
+            durationMs = 7_200_000L, // 2h -> 2 km/min
+            fuelAtSegmentStartPct = 50.0,
+        )
+
+        // Drive 30 min -> 60 km done, 44% left. Press Stop.
+        val stopMs = startMs + 1_800_000L
+        val paused = journey.pauseAt(stopMs)
+        assertTrue(paused.isStopped)
+        val waitSnap = paused.computeSnapshot(stopMs + 10_000_000L)
+        assertEquals(JourneyStatus.STOPPED, waitSnap.status)
+        assertEquals(60.0, waitSnap.distanceTravelledKm, 0.1)
+        assertEquals(44.0, waitSnap.fuelRemainingPct, 0.05)
+
+        // Tap Return while 60 km away from Dhaka
+        val retStartMs = stopMs + 10_000_000L
+        val returning = paused.reverseToOriginAt(retStartMs)
+        assertTrue(returning.isReturning)
+        assertEquals("Dhaka", returning.toCity)
+        assertEquals(60.0, returning.totalDistanceKm, 0.2)
+        assertEquals(44.0, returning.fuelAtSegmentStartPct, 0.05)
+        // Return duration = 60 km / 120 km/h = 30 min (1,800,000 ms)
+        val halfwayBack = returning.computeSnapshot(retStartMs + 900_000L)
+        assertEquals(JourneyStatus.RETURNING, halfwayBack.status)
+        assertEquals(30.0, halfwayBack.distanceTravelledKm, 0.2)
+        assertEquals(41.0, halfwayBack.fuelRemainingPct, 0.1)
+
+        val arrivedHome = returning.computeSnapshot(retStartMs + 1_800_000L)
+        assertTrue(arrivedHome.hasArrived)
+        assertEquals(38.0, arrivedHome.fuelRemainingPct, 0.1)
     }
 
     @Test
@@ -161,7 +277,7 @@ class CityTravelEngineTest {
         val encodedCity = CityTravelCatalog.encodeCurrentCityByCountry(mapOf("eg" to "Alexandria"))
         assertEquals("Alexandria", CityTravelCatalog.parseCurrentCityByCountry(encodedCity)["EG"])
 
-        // ActiveCityJourney round-trip
+        // ActiveCityJourney round-trip including new fields
         val journey = ActiveCityJourney(
             id = "trip_99",
             countryCode = "SA",
@@ -180,6 +296,17 @@ class CityTravelEngineTest {
             startTimeMs = 1_700_000_000_000L,
             durationMs = 26_485_714L,
             arrivalNotified = true,
+            outOfFuelNotified = false,
+            originCityName = "Riyadh",
+            originLat = 24.7136,
+            originLon = 46.6753,
+            isReturning = true,
+            isStopped = true,
+            distanceDoneBeforeSegmentKm = 120.5,
+            fuelAtSegmentStartPct = 62.5,
+            fuelUsedBeforeSegmentPct = 12.1,
+            segmentStartTimeMs = 1_700_000_500_000L,
+            stoppedAtMs = 1_700_000_800_000L,
         )
         val decoded = ActiveCityJourney.fromJsonString(journey.toJson().toString())
         assertNotNull(decoded)
@@ -187,3 +314,4 @@ class CityTravelEngineTest {
         assertNull(ActiveCityJourney.fromJsonString("{}"))
     }
 }
+

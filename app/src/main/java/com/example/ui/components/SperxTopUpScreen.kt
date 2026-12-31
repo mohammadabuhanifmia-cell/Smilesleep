@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -81,6 +82,7 @@ import com.example.util.SubscriptionPricingHelper
 fun SperxTopUpScreen(
     walletCard: WalletCard,
     initialCountryCode: String,
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
     isProcessing: Boolean,
     onPerformTopUp: (
         sperxAmount: Long,
@@ -462,15 +464,16 @@ fun SperxTopUpScreen(
                     color = mono.muted,
                 )
                 rate.checkoutMethods.forEach { method ->
-                    val chosen = selectedMethod == method
+                    val allowed = paymentControls.isMethodAllowed(method)
+                    val chosen = selectedMethod == method && allowed
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (chosen) mono.pill else mono.card,
+                        color = if (chosen) mono.pill else mono.card.copy(alpha = if (allowed) 1f else 0.55f),
                         border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) mono.ink else mono.divider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { selectedMethod = method }
+                            .clickable(enabled = allowed) { selectedMethod = method }
                             .testTag("topup_method_${method.lowercase().replace(Regex("[^a-z0-9]"), "_")}"),
                     ) {
                         Row(
@@ -500,12 +503,20 @@ fun SperxTopUpScreen(
                                     contentDescription = method,
                                 )
                             }
-                            Text(
-                                text = method,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = mono.ink,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = method,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (allowed) mono.ink else mono.muted,
+                                )
+                                if (!allowed) {
+                                    Text(
+                                        text = "Currently unavailable",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFDC2626),
+                                    )
+                                }
+                            }
                             if (chosen) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = mono.ink)
                             }
@@ -516,7 +527,7 @@ fun SperxTopUpScreen(
                 Spacer(Modifier.height(4.dp))
 
                 Button(
-                    enabled = !isProcessing,
+                    enabled = !isProcessing && paymentControls.isMethodAllowed(selectedMethod),
                     onClick = {
                         val methodLabel = if (selectedMethod.contains("Smilesleep", ignoreCase = true)) {
                             "Card •••• ${walletCard.last4}"

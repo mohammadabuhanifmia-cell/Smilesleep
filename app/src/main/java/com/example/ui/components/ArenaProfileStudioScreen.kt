@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +95,7 @@ fun ArenaProfileStudioDialog(
     initialEquipped: ArenaEquippedCosmetics,
     onPurchaseCosmetic: (ArenaCosmeticItem, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
     onOpenSubscription: () -> Unit,
-    onApply: (ArenaEquippedCosmetics) -> Unit,
+    onApply: (ArenaEquippedCosmetics, (Boolean, String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -108,6 +109,8 @@ fun ArenaProfileStudioDialog(
     var draft by remember(initialEquipped) { mutableStateOf(initialEquipped) }
     var previewItem by remember { mutableStateOf<ArenaCosmeticItem?>(null) }
 
+    var isApplying by remember { mutableStateOf(false) }
+    var applyError by remember { mutableStateOf<String?>(null) }
     var verifyPhase by remember { mutableStateOf(PaymentVerificationPhase.IDLE) }
     var verifyError by remember { mutableStateOf<String?>(null) }
     var verifySuccessTitle by remember { mutableStateOf("Collectible Unlocked!") }
@@ -398,7 +401,7 @@ fun ArenaProfileStudioDialog(
                                             .height(114.dp)
                                             .background(
                                                 Brush.verticalGradient(
-                                                    listOf(Color(0xFF0E1B33), Color(0xFF1A2B4C)),
+                                                    listOf(Color(0xFF141417), Color(0xFF1F1F24)),
                                                 ),
                                             ),
                                         contentAlignment = Alignment.Center,
@@ -420,7 +423,7 @@ fun ArenaProfileStudioDialog(
                                             isOwned && !isFree -> {
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = Color(0xFF0F172A).copy(alpha = 0.84f),
+                                                    color = Color(0xFF0B0B0D).copy(alpha = 0.84f),
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
                                                         .padding(8.dp),
@@ -473,7 +476,7 @@ fun ArenaProfileStudioDialog(
                                             else -> {
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                                                    color = Color(0xFF0B0B0D).copy(alpha = 0.88f),
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
                                                         .padding(8.dp),
@@ -578,17 +581,35 @@ fun ArenaProfileStudioDialog(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (!applyError.isNullOrBlank()) {
+                        Text(
+                            text = applyError!!,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFDC2626),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Button(
                         onClick = {
-                            onApply(draft)
-                            onDismiss()
+                            if (isApplying) return@Button
+                            applyError = null
+                            isApplying = true
+                            onApply(draft) { ok, msg ->
+                                isApplying = false
+                                if (ok) {
+                                    onDismiss()
+                                } else {
+                                    applyError = msg.ifBlank { "Could not save your style. Please try again." }
+                                }
+                            }
                         },
+                        enabled = !isApplying,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accentBg,
@@ -599,14 +620,29 @@ fun ArenaProfileStudioDialog(
                             .height(50.dp)
                             .testTag("studio_apply_button"),
                     ) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Apply Selected Style",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        if (isApplying) {
+                            CircularProgressIndicator(
+                                color = accentFg,
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Saving Style…",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Apply Selected Style",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }

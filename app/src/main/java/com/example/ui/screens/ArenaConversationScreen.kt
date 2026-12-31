@@ -3424,6 +3424,24 @@ private fun ArenaMessageBubble(
                         )
                     }
                 } else {
+                    if (RoboModerator.isRoboUid(message.senderUid) && !message.broadcastTag.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (smile.isNight) Color.White.copy(alpha = 0.14f) else Color(0xFF0F0F0F),
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        ) {
+                            Text(
+                                text = message.broadcastTag.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.5.sp,
+                                ),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                     if (RoboModerator.isRoboUid(message.senderUid) && message.mediaUrl?.startsWith("https://") == true) {
                         AsyncImage(
                             model = message.mediaUrl,
@@ -3563,23 +3581,67 @@ private fun ArenaMessageBubble(
                         OutlinedButton(
                             onClick = { onNavigateActionRoute(route) },
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            border = BorderStroke(1.dp, (if (smile.isNight) Color.White else Color(0xFF0F0F0F)).copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.OpenInNew,
                                 contentDescription = null,
-                                tint = primary,
+                                tint = if (smile.isNight) Color.White else Color(0xFF0F0F0F),
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (route == "SETTINGS_UPDATE") "View Update" else "Explore Event",
                                 fontWeight = FontWeight.Bold,
-                                color = primary,
+                                color = if (smile.isNight) Color.White else Color(0xFF0F0F0F),
                                 maxLines = 1,
                                 softWrap = false,
                             )
+                        }
+                    }
+                    val dynamicButtons = remember(message.actionButtonsJson) {
+                        com.example.data.RoboBroadcast.decodeButtonsJson(message.actionButtonsJson)
+                    }
+                    if (RoboModerator.isRoboUid(message.senderUid) && dynamicButtons.isNotEmpty()) {
+                        val btnInk = if (smile.isNight) Color.White else Color(0xFF0F0F0F)
+                        val btnBg = if (smile.isNight) Color.White.copy(alpha = 0.08f) else Color(0xFFF4F4F5)
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            dynamicButtons.forEachIndexed { idx, btn ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = btnBg,
+                                    border = BorderStroke(0.8.dp, btnInk.copy(alpha = 0.16f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onNavigateActionRoute(btn.target) }
+                                        .testTag("robo_broadcast_btn_${message.id}_$idx"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            tint = btnInk,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = btn.label,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = btnInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     val isAiRedirect = RoboModerator.isRoboUid(message.senderUid) &&

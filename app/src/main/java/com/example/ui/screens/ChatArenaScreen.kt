@@ -132,6 +132,7 @@ import com.example.arena.RoboModerator
 import com.example.data.isRegionalLoungeChatId
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.ArenaAvatar
+import com.example.ui.components.ArenaEquippedCosmetics
 import com.example.ui.components.ArenaEventInteractiveDialog
 import com.example.ui.components.ArenaMessageStatusTicks
 import com.example.ui.components.ArenaNameplateBanner
@@ -224,6 +225,7 @@ fun ChatArenaScreen(
         profileEffectUrl: String?,
         onDone: (Boolean, String) -> Unit,
     ) -> Unit,
+    onSaveCosmetics: (ArenaEquippedCosmetics, (Boolean, String) -> Unit) -> Unit = { _, done -> done(true, "Saved") },
     onFindMember: (String, (Result<ArenaUserProfile?>) -> Unit) -> Unit,
     onLoadPeerProfile: (String, (ArenaUserProfile?) -> Unit) -> Unit,
     onSaveContactNickname: (ArenaUserProfile, String, (Boolean, String) -> Unit) -> Unit,
@@ -2154,6 +2156,7 @@ fun ChatArenaScreen(
             onOpenSubscription = onOpenSubscription,
             onSaveStatus = onSaveStatus,
             onSaveProfile = onSaveProfile,
+            onSaveCosmetics = onSaveCosmetics,
             onDismiss = { showProfileDialog = false },
         )
     }

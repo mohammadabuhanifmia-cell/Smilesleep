@@ -1265,11 +1265,84 @@ service cloud.firestore {
         && (!('updatedAt' in d) || d.updatedAt is timestamp);
     }
 
+    function isValidPaymentControlsDoc(d) {
+      return d.keys().hasAll(['onlinePaymentEnabled', 'localPaymentEnabled', 'updatedAtMs', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['onlinePaymentEnabled', 'localPaymentEnabled', 'updatedAtMs', 'updatedBy', 'updatedAt'])
+        && d.onlinePaymentEnabled is bool
+        && d.localPaymentEnabled is bool
+        && d.updatedAtMs is number && d.updatedAtMs >= 0
+        && d.updatedBy is string && d.updatedBy.size() <= 128
+        && d.updatedAt is timestamp;
+    }
+
     match /app_config/{docId} {
-      allow get: if docId == 'app_update';
+      allow get: if docId == 'app_update' || docId == 'payment_controls';
       allow list: if false;
-      allow create, update: if isAdmin() && docId == 'app_update' && isValidAppUpdateDoc(incoming());
-      allow delete: if isAdmin() && docId == 'app_update';
+      allow create, update: if isAdmin() && (
+        (docId == 'app_update' && isValidAppUpdateDoc(incoming())) ||
+        (docId == 'payment_controls' && isValidPaymentControlsDoc(incoming()) && incoming().updatedBy == request.auth.uid)
+      );
+      allow delete: if isAdmin() && (docId == 'app_update' || docId == 'payment_controls');
+    }
+
+    function isValidRoboBroadcastDoc(d) {
+      return d.keys().hasAll(['message', 'imageUrl', 'tag', 'buttons', 'audienceType', 'targetCountryCode', 'createdBy', 'createdAtMs', 'createdAt'])
+        && d.keys().hasOnly(['message', 'imageUrl', 'tag', 'buttons', 'audienceType', 'targetCountryCode', 'createdBy', 'createdAtMs', 'createdAt'])
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 1500
+        && d.imageUrl is string && (d.imageUrl == '' || isHttpsUrl(d.imageUrl))
+        && d.tag is string && d.tag.size() <= 28
+        && d.buttons is list && d.buttons.size() <= 4
+        && d.audienceType in ['all', 'country']
+        && d.targetCountryCode is string && (d.audienceType == 'all' || (d.targetCountryCode.size() >= 2 && d.targetCountryCode.size() <= 8))
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAtMs is number && d.createdAtMs >= 0
+        && d.createdAt is timestamp;
+    }
+
+    match /robo_broadcasts/{broadcastId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(broadcastId)
+        && isValidRoboBroadcastDoc(incoming())
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidId(broadcastId)
+        && isValidRoboBroadcastDoc(incoming())
+        && incoming().createdBy == existing().createdBy;
+      allow delete: if isAdmin();
+    }
+
+    function isValidAdminNotificationDoc(d) {
+      return d.keys().hasAll(['title', 'message', 'imageUrl', 'audienceType', 'targetUid', 'targetDisplayName', 'targetCountryCode', 'createdBy', 'createdAtMs', 'createdAt'])
+        && d.keys().hasOnly(['title', 'message', 'imageUrl', 'audienceType', 'targetUid', 'targetDisplayName', 'targetCountryCode', 'createdBy', 'createdAtMs', 'createdAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 100
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 600
+        && d.imageUrl is string && (d.imageUrl == '' || isHttpsUrl(d.imageUrl))
+        && d.audienceType in ['all', 'user', 'country']
+        && d.targetUid is string && (d.audienceType != 'user' || (d.targetUid.size() >= 1 && d.targetUid.size() <= 128))
+        && d.targetDisplayName is string && d.targetDisplayName.size() <= 80
+        && d.targetCountryCode is string && (d.audienceType != 'country' || (d.targetCountryCode.size() >= 2 && d.targetCountryCode.size() <= 8))
+        && d.createdBy is string && d.createdBy.size() <= 128
+        && d.createdAtMs is number && d.createdAtMs >= 0
+        && d.createdAt is timestamp;
+    }
+
+    match /admin_notifications/{notifId} {
+      allow get, list: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.audienceType in ['all', 'country'] ||
+          resource.data.targetUid == request.auth.uid
+        )
+      );
+      allow create: if isAdmin()
+        && isValidId(notifId)
+        && isValidAdminNotificationDoc(incoming())
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidId(notifId)
+        && isValidAdminNotificationDoc(incoming())
+        && incoming().createdBy == existing().createdBy;
+      allow delete: if isAdmin();
     }
 
     match /app_updates/{updateId} {

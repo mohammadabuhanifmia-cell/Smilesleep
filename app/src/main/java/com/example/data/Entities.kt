@@ -1208,6 +1208,8 @@ data class ArenaMessage(
     val mediaMime: String? = null,
     val mediaSizeBytes: Long = 0L,
     val actionRoute: String? = null,
+    val actionButtonsJson: String? = null,
+    val broadcastTag: String? = null,
     val isAutoReply: Boolean = false,
     val isEdited: Boolean = false,
     val deletedForEveryone: Boolean = false,

@@ -1566,3 +1566,206 @@ test("pro_gifts: sender creates, outsider denied, recipient opens and redeems", 
     })
   );
 });
+
+test("app_config/payment_controls allows public get, blocks list & non-admin writes, enforces schema for admin", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 2000);
+  const validPayload = {
+    onlinePaymentEnabled: false,
+    localPaymentEnabled: true,
+    updatedAtMs: Date.now() - 1000,
+    updatedBy: "admin-1",
+    updatedAt: past,
+  };
+
+  // List denied
+  await assertFails(alice.collection("app_config").get());
+
+  // Non-admin write denied
+  await assertFails(
+    alice.collection("app_config").doc("payment_controls").set({
+      ...validPayload,
+      updatedBy: "alice-1",
+    })
+  );
+
+  // Admin missing field denied
+  await assertFails(
+    admin.collection("app_config").doc("payment_controls").set({
+      onlinePaymentEnabled: false,
+      updatedAtMs: Date.now() - 1000,
+      updatedBy: "admin-1",
+      updatedAt: past,
+    })
+  );
+
+  // Admin spoofed updatedBy denied
+  await assertFails(
+    admin.collection("app_config").doc("payment_controls").set({
+      ...validPayload,
+      updatedBy: "someone-else",
+    })
+  );
+
+  // Admin valid write succeeds
+  await assertSucceeds(
+    admin.collection("app_config").doc("payment_controls").set(validPayload)
+  );
+
+  // Public unauth get succeeds (so checkout screens can read kill-switches immediately)
+  await assertSucceeds(unauth.collection("app_config").doc("payment_controls").get());
+  await assertSucceeds(alice.collection("app_config").doc("payment_controls").get());
+
+  // Non-admin delete denied; admin delete allowed
+  await assertFails(alice.collection("app_config").doc("payment_controls").delete());
+  await assertSucceeds(admin.collection("app_config").doc("payment_controls").delete());
+});
+
+test("robo_broadcasts requires sign-in to read, admin-only validated writes, max 4 buttons & https image", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 2000);
+  const validBc = {
+    message: "Welcome to our calm winter event!",
+    imageUrl: "https://cdn.example.com/banner.jpg",
+    tag: "EVENT",
+    buttons: [
+      { label: "Open Events", target: "ARENA_EVENTS", isExternal: false },
+      { label: "Visit Site", target: "https://smilesleep.example.com", isExternal: true },
+    ],
+    audienceType: "country",
+    targetCountryCode: "BD",
+    createdBy: "admin-1",
+    createdAtMs: Date.now() - 1000,
+    createdAt: past,
+  };
+
+  // Unauth read & write denied
+  await assertFails(unauth.collection("robo_broadcasts").get());
+  await assertFails(unauth.collection("robo_broadcasts").doc("bc_1").set(validBc));
+
+  // Non-admin write denied
+  await assertFails(
+    alice.collection("robo_broadcasts").doc("bc_1").set({ ...validBc, createdBy: "alice-1" })
+  );
+
+  // Too many buttons denied
+  await assertFails(
+    admin.collection("robo_broadcasts").doc("bc_too_many").set({
+      ...validBc,
+      buttons: [
+        { label: "1", target: "explore", isExternal: false },
+        { label: "2", target: "nightly", isExternal: false },
+        { label: "3", target: "alarm", isExternal: false },
+        { label: "4", target: "prayer", isExternal: false },
+        { label: "5", target: "library", isExternal: false },
+      ],
+    })
+  );
+
+  // Non-https image denied
+  await assertFails(
+    admin.collection("robo_broadcasts").doc("bc_http").set({
+      ...validBc,
+      imageUrl: "http://insecure.example.com/pic.jpg",
+    })
+  );
+
+  // Missing country code when audienceType == country denied
+  await assertFails(
+    admin.collection("robo_broadcasts").doc("bc_nocountry").set({
+      ...validBc,
+      targetCountryCode: "",
+    })
+  );
+
+  // Valid admin create succeeds; signed-in user reads; non-admin delete denied; admin delete succeeds
+  await assertSucceeds(admin.collection("robo_broadcasts").doc("bc_1").set(validBc));
+  await assertSucceeds(alice.collection("robo_broadcasts").get());
+  await assertFails(alice.collection("robo_broadcasts").doc("bc_1").delete());
+  await assertSucceeds(admin.collection("robo_broadcasts").doc("bc_1").delete());
+});
+
+test("admin_notifications isolates user-targeted notices and allows admin management", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const alice = testEnv
+    .authenticatedContext("alice-1", { email: "alice@example.com", email_verified: true })
+    .firestore();
+  const bob = testEnv
+    .authenticatedContext("bob-1", { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const admin = testEnv
+    .authenticatedContext("admin-1", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const past = new Date(Date.now() - 2000);
+
+  const userNotif = {
+    title: "Account Update",
+    message: "Your custom sleep reward is ready.",
+    imageUrl: "",
+    audienceType: "user",
+    targetUid: "alice-1",
+    targetDisplayName: "Alice",
+    targetCountryCode: "",
+    createdBy: "admin-1",
+    createdAtMs: Date.now() - 1500,
+    createdAt: past,
+  };
+  const allNotif = {
+    ...userNotif,
+    audienceType: "all",
+    targetUid: "",
+    targetDisplayName: "",
+  };
+  const countryNotif = {
+    ...userNotif,
+    audienceType: "country",
+    targetUid: "",
+    targetDisplayName: "",
+    targetCountryCode: "BD",
+  };
+
+  // Unauth & non-admin writes denied
+  await assertFails(unauth.collection("admin_notifications").doc("n1").set(allNotif));
+  await assertFails(
+    alice.collection("admin_notifications").doc("n1").set({ ...allNotif, createdBy: "alice-1" })
+  );
+
+  // Admin publishes all 3 audience types
+  await assertSucceeds(admin.collection("admin_notifications").doc("n_user").set(userNotif));
+  await assertSucceeds(admin.collection("admin_notifications").doc("n_all").set(allNotif));
+  await assertSucceeds(admin.collection("admin_notifications").doc("n_country").set(countryNotif));
+
+  // Bob CANNOT read Alice's private user notification or query unfiltered list
+  await assertFails(bob.collection("admin_notifications").doc("n_user").get());
+  await assertFails(bob.collection("admin_notifications").get());
+
+  // Alice CAN read her own targeted notification + 'all' + 'country' queries
+  await assertSucceeds(alice.collection("admin_notifications").doc("n_user").get());
+  await assertSucceeds(
+    alice.collection("admin_notifications").where("targetUid", "==", "alice-1").get()
+  );
+  await assertSucceeds(
+    alice.collection("admin_notifications").where("audienceType", "==", "all").get()
+  );
+  await assertSucceeds(
+    alice.collection("admin_notifications").where("audienceType", "==", "country").get()
+  );
+
+  // Admin can list all and delete
+  await assertSucceeds(admin.collection("admin_notifications").get());
+  await assertFails(alice.collection("admin_notifications").doc("n_user").delete());
+  await assertSucceeds(admin.collection("admin_notifications").doc("n_user").delete());
+});
+

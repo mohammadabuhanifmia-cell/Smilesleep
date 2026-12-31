@@ -129,6 +129,11 @@ private enum class CityTravelStep {
     DESTINATION_PICKER,
 }
 
+private enum class GarageSubTab {
+    MY_CARS,
+    SHOWROOM,
+}
+
 @Composable
 fun CityTravelFlowOverlay(
     countryCode: String,
@@ -158,6 +163,9 @@ fun CityTravelFlowOverlay(
         onStarted: (ActiveCityJourney) -> Unit,
         onError: (String) -> Unit,
     ) -> Unit,
+    onPauseJourney: () -> Unit = {},
+    onResumeJourney: (onError: (String) -> Unit) -> Unit = {},
+    onReturnJourney: () -> Unit = {},
     onArrivalDetected: () -> Unit,
     onSignInClick: () -> Unit,
     onOpenTopUp: () -> Unit,
@@ -172,21 +180,31 @@ fun CityTravelFlowOverlay(
     val activeJourney = remember(preferences.travelActiveJourneyJson) {
         ActiveCityJourney.fromJsonString(preferences.travelActiveJourneyJson)
     }
+    val activeJourneyLocked = remember(activeJourney) {
+        activeJourney != null && !activeJourney.computeSnapshot(System.currentTimeMillis()).hasArrived
+    }
 
     var viewingJourneyScreen by remember(openActiveJourneyInitially, activeJourney?.id) {
         mutableStateOf(
-            activeJourney != null && (openActiveJourneyInitially || System.currentTimeMillis() < activeJourney.endTimeMs),
+            activeJourney != null && (openActiveJourneyInitially || activeJourneyLocked),
         )
     }
 
     if (viewingJourneyScreen && activeJourney != null) {
-        val fuelMap = remember(preferences.travelCarFuelJson) {
-            CityTravelCatalog.parseCarFuelMap(preferences.travelCarFuelJson)
-        }
         CityTravelJourneyScreen(
             journey = activeJourney,
-            currentCarFuelPct = (fuelMap[activeJourney.carId] ?: 0.0).coerceIn(0.0, 100.0),
+            walletCard = walletCard,
+            isSignedIn = isSignedIn,
+            isBusy = isBusy,
             onArrivalDetected = onArrivalDetected,
+            onPauseJourney = onPauseJourney,
+            onResumeJourney = onResumeJourney,
+            onReturnJourney = onReturnJourney,
+            onBuyFuel = { fuel, pct, onDone ->
+                onBuyFuel(activeJourney.carId, fuel, pct, onDone)
+            },
+            onSignInClick = onSignInClick,
+            onOpenTopUp = onOpenTopUp,
             onClose = onDismiss,
         )
         return
@@ -417,21 +435,30 @@ fun CityTravelFlowOverlay(
                                     ownedCarIds = ownedCarIds,
                                     selectedCarId = selectedOwnedCar?.id,
                                     fuelMap = fuelMap,
+                                    activeJourney = activeJourney.takeIf { activeJourneyLocked },
                                     mono = mono,
+                                    onSelectCar = { car -> onSelectOwnedCar(car.id) },
                                     onBuyCar = { car ->
                                         checkoutCar = car
                                         step = CityTravelStep.CAR_CHECKOUT
                                     },
                                     onUseCarForDestinations = { car ->
-                                        onSelectOwnedCar(car.id)
-                                        launchError = null
-                                        step = CityTravelStep.DESTINATION_PICKER
+                                        if (!activeJourneyLocked) {
+                                            onSelectOwnedCar(car.id)
+                                            launchError = null
+                                            step = CityTravelStep.DESTINATION_PICKER
+                                        }
                                     },
                                     onOpenFuelDepot = { car ->
-                                        onSelectOwnedCar(car.id)
-                                        launchError = null
-                                        step = CityTravelStep.FUEL_DEPOT
+                                        if (activeJourneyLocked && activeJourney?.carId == car.id) {
+                                            viewingJourneyScreen = true
+                                        } else {
+                                            if (!activeJourneyLocked) onSelectOwnedCar(car.id)
+                                            launchError = null
+                                            step = CityTravelStep.FUEL_DEPOT
+                                        }
                                     },
+                                    onOpenActiveJourney = { viewingJourneyScreen = true },
                                 )
                                 CityTravelStep.CAR_CHECKOUT -> {
                                     val targetCar = checkoutCar ?: CityTravelCatalog.cars.first()
@@ -450,7 +477,11 @@ fun CityTravelFlowOverlay(
                                         onBack = { step = CityTravelStep.CAR_GARAGE },
                                         onPurchased = {
                                             launchError = null
-                                            step = CityTravelStep.DESTINATION_PICKER
+                                            step = if (activeJourneyLocked) {
+                                                CityTravelStep.CAR_GARAGE
+                                            } else {
+                                                CityTravelStep.DESTINATION_PICKER
+                                            }
                                         },
                                     )
                                 }
@@ -471,7 +502,11 @@ fun CityTravelFlowOverlay(
                                         },
                                         onContinueDestinations = {
                                             launchError = null
-                                            step = CityTravelStep.DESTINATION_PICKER
+                                            step = if (activeJourneyLocked) {
+                                                CityTravelStep.CAR_GARAGE
+                                            } else {
+                                                CityTravelStep.DESTINATION_PICKER
+                                            }
                                         },
                                     )
                                 }
@@ -670,14 +705,21 @@ private fun CarGarageStepContent(
     ownedCarIds: Set<String>,
     selectedCarId: String?,
     fuelMap: Map<String, Double>,
+    activeJourney: ActiveCityJourney?,
     mono: MonoPalette,
+    onSelectCar: (TravelCarSpec) -> Unit,
     onBuyCar: (TravelCarSpec) -> Unit,
     onUseCarForDestinations: (TravelCarSpec) -> Unit,
     onOpenFuelDepot: (TravelCarSpec) -> Unit,
+    onOpenActiveJourney: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cars = CityTravelCatalog.cars
+    val ownedCars = remember(ownedCarIds) { cars.filter { it.id in ownedCarIds } }
+    var subTab by remember(ownedCarIds.isEmpty()) {
+        mutableStateOf(if (ownedCarIds.isNotEmpty()) GarageSubTab.MY_CARS else GarageSubTab.SHOWROOM)
+    }
     val initialIndex = remember(selectedCarId) {
         val idx = cars.indexOfFirst { it.id == selectedCarId }
         if (idx >= 0) idx else 0
@@ -686,6 +728,7 @@ private fun CarGarageStepContent(
     val currentCar = cars[pagerState.currentPage]
     val isOwned = currentCar.id in ownedCarIds
     val carFuel = (fuelMap[currentCar.id] ?: 0.0).coerceIn(0.0, 100.0)
+    val carSwitchLocked = activeJourney != null
 
     Column(
         modifier = Modifier
@@ -694,6 +737,326 @@ private fun CarGarageStepContent(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Segmented Header: My Cars vs Showroom
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = mono.pill,
+            border = BorderStroke(1.dp, mono.divider),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf(
+                    GarageSubTab.MY_CARS to "My Cars (${ownedCars.size})",
+                    GarageSubTab.SHOWROOM to "Showroom (${cars.size})",
+                ).forEach { (tab, label) ->
+                    val active = subTab == tab
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) mono.card else Color.Transparent,
+                        border = if (active) BorderStroke(1.dp, mono.divider) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { subTab = tab }
+                            .testTag("garage_tab_${tab.name.lowercase()}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                ),
+                                color = if (active) mono.ink else mono.muted,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lock banner if journey in progress
+        if (activeJourney != null) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.ink.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenActiveJourney() }
+                    .testTag("garage_active_trip_lock_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(shape = CircleShape, color = mono.accentBg, modifier = Modifier.size(38.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = mono.accentFg, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Active Trip • Car Switching Locked",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
+                        )
+                        Text(
+                            text = "${activeJourney.carName}: ${activeJourney.fromCity} → ${activeJourney.toCity}. Tap to open.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Open trip", tint = mono.ink)
+                }
+            }
+        }
+
+        if (subTab == GarageSubTab.MY_CARS) {
+            if (ownedCars.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = mono.card,
+                    border = BorderStroke(1.dp, mono.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(shape = CircleShape, color = mono.pill, modifier = Modifier.size(58.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = mono.ink, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                        Text(
+                            text = "No Cars in Your Garage Yet",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = mono.ink,
+                        )
+                        Text(
+                            text = "Browse the Car Showroom to buy your first luxury car using Sperx or card.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mono.muted,
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(
+                            onClick = { subTab = GarageSubTab.SHOWROOM },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = mono.accentBg, contentColor = mono.accentFg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("my_cars_empty_browse_button"),
+                        ) {
+                            Text("Browse Showroom", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                ownedCars.forEach { car ->
+                    val isSelected = car.id == selectedCarId
+                    val isTripCar = activeJourney?.carId == car.id
+                    val liveSnap = activeJourney?.takeIf { it.carId == car.id }?.computeSnapshot(System.currentTimeMillis())
+                    val thisFuel = (liveSnap?.fuelRemainingPct ?: (fuelMap[car.id] ?: 0.0)).coerceIn(0.0, 100.0)
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = mono.card,
+                        border = BorderStroke(
+                            width = if (isSelected || isTripCar) 1.6.dp else 1.dp,
+                            color = if (isSelected || isTripCar) mono.ink else mono.divider,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("my_car_card_${car.id}"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(car.imageUrl)
+                                        .crossfade(true)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .build(),
+                                    contentDescription = car.name,
+                                    contentScale = ContentScale.Fit,
+                                    loading = {
+                                        ShimmerSkeletonBox(modifier = Modifier.size(92.dp, 62.dp), shape = RoundedCornerShape(12.dp))
+                                    },
+                                    modifier = Modifier.size(96.dp, 66.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = car.name,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = mono.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (isTripCar) {
+                                            Surface(shape = RoundedCornerShape(50), color = mono.accentBg) {
+                                                Text(
+                                                    text = "On Trip",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                                    color = mono.accentFg,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        } else if (isSelected) {
+                                            Surface(shape = RoundedCornerShape(50), color = mono.pill) {
+                                                Text(
+                                                    text = "Active",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                                    color = mono.ink,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "${car.brand} • ${car.cruisingSpeedKmh} km/h",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = mono.muted,
+                                    )
+                                }
+                            }
+
+                            // Per-car fuel gauge
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Fuel Tank",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mono.muted,
+                                    )
+                                    Text(
+                                        text = "${String.format(Locale.US, "%.1f", thisFuel)}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (thisFuel <= 10.0) Color(0xFFDC2626) else mono.ink,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (thisFuel / 100.0).toFloat().coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = if (thisFuel <= 10.0) Color(0xFFDC2626) else mono.ink,
+                                    trackColor = mono.pill,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onOpenFuelDepot(car) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, mono.divider),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("my_car_refuel_${car.id}"),
+                                ) {
+                                    Icon(Icons.Rounded.LocalGasStation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Refuel", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+
+                                if (isTripCar) {
+                                    Button(
+                                        onClick = onOpenActiveJourney,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = mono.accentBg, contentColor = mono.accentFg),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1.25f)
+                                            .height(48.dp),
+                                    ) {
+                                        Text("Open Trip", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                } else {
+                                    Button(
+                                        enabled = !carSwitchLocked,
+                                        onClick = {
+                                            onSelectCar(car)
+                                            onUseCarForDestinations(car)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = mono.accentBg,
+                                            contentColor = mono.accentFg,
+                                            disabledContainerColor = mono.pill,
+                                            disabledContentColor = mono.muted,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1.25f)
+                                            .height(48.dp)
+                                            .testTag("my_car_drive_${car.id}"),
+                                    ) {
+                                        Text(
+                                            text = if (carSwitchLocked) "Locked" else if (isSelected) "Drive This Car" else "Select & Drive",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Buy another car CTA
+                if (ownedCars.size < cars.size) {
+                    OutlinedButton(
+                        onClick = { subTab = GarageSubTab.SHOWROOM },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, mono.divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("my_cars_buy_another_button"),
+                    ) {
+                        Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Buy Another Car in Showroom", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            return@Column
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -701,16 +1064,12 @@ private fun CarGarageStepContent(
         ) {
             Column {
                 Text(
-                    text = "Choose Your Car",
+                    text = "Car Showroom",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = mono.ink,
                 )
                 Text(
-                    text = if (ownedCarIds.isEmpty()) {
-                        "Pick a vehicle to start driving between cities"
-                    } else {
-                        "${ownedCarIds.size} of ${cars.size} cars owned"
-                    },
+                    text = "${ownedCarIds.size} of ${cars.size} cars owned",
                     style = MaterialTheme.typography.bodySmall,
                     color = mono.muted,
                 )
@@ -922,9 +1281,21 @@ private fun CarGarageStepContent(
         // Actions
         if (isOwned) {
             Button(
-                onClick = { onUseCarForDestinations(currentCar) },
+                enabled = !carSwitchLocked || activeJourney?.carId == currentCar.id,
+                onClick = {
+                    if (activeJourney?.carId == currentCar.id) {
+                        onOpenActiveJourney()
+                    } else {
+                        onUseCarForDestinations(currentCar)
+                    }
+                },
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = mono.accentBg, contentColor = mono.accentFg),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = mono.accentBg,
+                    contentColor = mono.accentFg,
+                    disabledContainerColor = mono.pill,
+                    disabledContentColor = mono.muted,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -932,7 +1303,16 @@ private fun CarGarageStepContent(
             ) {
                 Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Drive This Car • Choose Destination", fontWeight = FontWeight.ExtraBold)
+                Text(
+                    text = when {
+                        activeJourney?.carId == currentCar.id -> "Open Active Trip"
+                        carSwitchLocked -> "Car Locked During Active Trip"
+                        else -> "Drive This Car • Choose Destination"
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             OutlinedButton(
                 onClick = { onOpenFuelDepot(currentCar) },
@@ -964,45 +1344,6 @@ private fun CarGarageStepContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-
-        // Owned quick switch strip if user owns multiple cars
-        val ownedCars = remember(ownedCarIds) { cars.filter { it.id in ownedCarIds } }
-        if (ownedCars.isNotEmpty()) {
-            Text(
-                text = "Your Owned Cars",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = mono.ink,
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(ownedCars, key = { it.id }) { owned ->
-                    val idx = cars.indexOfFirst { it.id == owned.id }
-                    val isViewing = idx == pagerState.currentPage
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isViewing) mono.pill else mono.card,
-                        border = BorderStroke(if (isViewing) 1.5.dp else 1.dp, if (isViewing) mono.ink else mono.divider),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                if (idx >= 0) scope.launch { pagerState.animateScrollToPage(idx) }
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = mono.ink, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = owned.name,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = mono.ink,
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -1412,6 +1753,7 @@ private fun DestinationPickerStepContent(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, mono.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -1419,13 +1761,20 @@ private fun DestinationPickerStepContent(
                         ) {
                             Icon(Icons.Rounded.LocalGasStation, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Refuel", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Refuel",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         OutlinedButton(
                             onClick = onSwitchCar,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, mono.divider),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = mono.ink),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -1433,7 +1782,13 @@ private fun DestinationPickerStepContent(
                         ) {
                             Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Change Car", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Change Car",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -1486,13 +1841,7 @@ private fun DestinationPickerStepContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .clickable {
-                        if (enoughFuel) {
-                            onSelectDestination(city)
-                        } else {
-                            onOpenRefuel()
-                        }
-                    }
+                    .clickable { onSelectDestination(city) }
                     .testTag("dest_city_${city.name.lowercase().replace(" ", "_")}"),
             ) {
                 Row(
@@ -1545,12 +1894,19 @@ private fun DestinationPickerStepContent(
                         Text(
                             text = "${String.format(Locale.US, "%.1f", distanceKm)} km • ${CityTravelCatalog.formatDurationHuman(durationMs)} • Uses ${String.format(Locale.US, "%.1f", reqFuel)}% fuel",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (enoughFuel) mono.ink else Color(0xFFDC2626),
+                            color = if (enoughFuel) mono.ink else Color(0xFFB45309),
                         )
+                        if (!enoughFuel) {
+                            Text(
+                                text = "Low tank (${String.format(Locale.US, "%.0f", currentFuelPct)}%) — stops mid-way until refueled",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = Color(0xFFDC2626),
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (enoughFuel) mono.accentBg else mono.pill,
+                        color = mono.accentBg,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1558,14 +1914,14 @@ private fun DestinationPickerStepContent(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = if (enoughFuel) "Drive" else "Refuel",
+                                text = "Drive",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (enoughFuel) mono.accentFg else mono.ink,
+                                color = mono.accentFg,
                             )
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
-                                tint = if (enoughFuel) mono.accentFg else mono.ink,
+                                tint = mono.accentFg,
                                 modifier = Modifier.size(16.dp),
                             )
                         }

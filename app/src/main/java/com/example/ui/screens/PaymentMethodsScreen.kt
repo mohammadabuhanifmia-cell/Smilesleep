@@ -129,6 +129,7 @@ fun PaymentMethodsOverlay(
     countryCode: String,
     walletCard: WalletCard?,
     transactions: List<WalletTransaction>,
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
     isBusy: Boolean,
     onCreateCard: (
         holderName: String,
@@ -344,6 +345,7 @@ fun PaymentMethodsOverlay(
                         SperxTopUpScreen(
                             walletCard = card,
                             initialCountryCode = countryCode,
+                            paymentControls = paymentControls,
                             isProcessing = isBusy,
                             onPerformTopUp = onPerformTopUp,
                             onReceiptReady = { receipt ->

@@ -487,6 +487,9 @@ private fun SmilesleepMainApp(
     val homeBanners by vm.homeBanners.collectAsStateWithLifecycle()
     val homeBannersLoaded by vm.homeBannersLoaded.collectAsStateWithLifecycle()
     val advertisements by vm.advertisements.collectAsStateWithLifecycle()
+    val roboBroadcasts by vm.roboBroadcasts.collectAsStateWithLifecycle()
+    val adminTargetedNotifications by vm.adminTargetedNotifications.collectAsStateWithLifecycle()
+    val paymentControls by vm.paymentControls.collectAsStateWithLifecycle()
     val xpHistory by vm.xpHistory.collectAsStateWithLifecycle()
     val joinedEventIds by vm.joinedEventIds.collectAsStateWithLifecycle()
     val countryMemberCounts by vm.countryMemberCounts.collectAsStateWithLifecycle()
@@ -828,7 +831,7 @@ private fun SmilesleepMainApp(
         if (granted) {
             vm.scanDeviceMusic()
         } else {
-            vm.showMessage("Use Pick Files to import individual songs anytime.")
+            vm.showMessage("Audio access denied. Open Settings to allow or use Pick Files.")
         }
     }
 
@@ -849,10 +852,10 @@ private fun SmilesleepMainApp(
         }
     }
     val requestAudio: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (!PermissionHelper.hasAudioPermission(context)) {
             audioPermLauncher.launch(PermissionHelper.audioPermissionName())
         } else {
-            safAudioPicker.launch(arrayOf("audio/*"))
+            vm.scanDeviceMusic()
         }
     }
     val requestExactAlarm: () -> Unit = {
@@ -1138,7 +1141,7 @@ private fun SmilesleepMainApp(
                                     exploreSection = 1
                                     currentTab = AppDestination.EXPLORE
                                 }
-                                clean.equals("alarms", ignoreCase = true) -> currentTab = AppDestination.ALARMS
+                                clean.equals("alarms", ignoreCase = true) || clean.equals("alarm", ignoreCase = true) -> currentTab = AppDestination.ALARMS
                                 clean.equals("prayer", ignoreCase = true) -> showPrayerAdhan = true
                                 clean.equals("sleep_mode", ignoreCase = true) -> showSleepMode = true
                                 clean.equals("sky_lanterns", ignoreCase = true) -> showSkyLanterns = true
@@ -1149,6 +1152,10 @@ private fun SmilesleepMainApp(
                                 clean.equals("nightly", ignoreCase = true) -> currentTab = AppDestination.NIGHTLY
                                 clean.equals("subscription", ignoreCase = true) -> vm.triggerSubscriptionPrompt(null)
                                 clean.equals("settings", ignoreCase = true) -> currentTab = AppDestination.SETTINGS
+                                clean.equals("travel", ignoreCase = true) -> showCityTravel = true
+                                clean.equals("wallet", ignoreCase = true) -> vm.openPaymentMethods()
+                                clean.equals("ARENA_EVENTS", ignoreCase = true) -> currentTab = AppDestination.ARENA
+                                clean.equals("SETTINGS_UPDATE", ignoreCase = true) -> currentTab = AppDestination.SETTINGS
                                 clean.equals("breathing", ignoreCase = true) -> showBreathingSheet = true
                                 clean.equals("timer", ignoreCase = true) -> showTimerSheet = true
                                 clean.equals("credits", ignoreCase = true) -> showCredits = true
@@ -1373,6 +1380,7 @@ private fun SmilesleepMainApp(
                                             searchQuery = searchQuery,
                                             onSearchQueryChange = vm::setSearchQuery,
                                             onRequestAudioPermission = requestAudio,
+                                            onOpenAudioSettings = { PermissionHelper.openAppSettings(context) },
                                             onScanDeviceMusic = vm::scanDeviceMusic,
                                             onPickSafFiles = { safAudioPicker.launch(arrayOf("audio/*")) },
                                             onOpenAddSheet = { showAddAudioSheet = true },
@@ -1471,6 +1479,7 @@ private fun SmilesleepMainApp(
                                 onSignInClick = onSignInClick,
                                 onOpenSubscription = { vm.triggerSubscriptionPrompt(null) },
                                 onSaveProfile = vm::saveMyArenaProfile,
+                                onSaveCosmetics = vm::saveMyArenaCosmetics,
                                 onFindMember = vm::findArenaMember,
                                 onLoadPeerProfile = vm::loadPeerArenaProfile,
                                 onSaveContactNickname = vm::saveArenaContactNickname,
@@ -2466,6 +2475,17 @@ private fun SmilesleepMainApp(
                     onUpdateAd = vm::adminUpdateAdvertisement,
                     onToggleAdActive = vm::adminToggleAdvertisementActive,
                     onDeleteAd = vm::adminDeleteAdvertisement,
+                    roboBroadcasts = roboBroadcasts,
+                    onPublishRoboBroadcast = vm::adminPublishRoboBroadcast,
+                    onDeleteRoboBroadcast = vm::adminDeleteRoboBroadcast,
+                    adminTargetedNotifications = adminTargetedNotifications,
+                    arenaDirectory = arenaDirectory,
+                    onPublishTargetedNotification = vm::adminPublishTargetedNotification,
+                    onDeleteTargetedNotification = vm::adminDeleteTargetedNotification,
+                    paymentControls = paymentControls,
+                    onUpdatePaymentControls = { online, local ->
+                        vm.adminUpdatePaymentControls(online, local)
+                    },
                     onDismiss = { showAdmin = false },
                 )
             }
@@ -2781,6 +2801,7 @@ private fun SmilesleepMainApp(
                 receivedGifts = receivedProGifts,
                 senderProfilesByUid = senderProfilesByUid,
                 walletCard = walletCard,
+                paymentControls = paymentControls,
                 initialFocusCards = openSubscriptionFocusCards,
                 promptReason = subscriptionPromptReason,
                 onSelectCountry = vm::setPreferredCountry,
@@ -2816,6 +2837,7 @@ private fun SmilesleepMainApp(
                 sentGifts = sentProGifts,
                 walletCard = walletCard,
                 savedCards = savedPaymentCards,
+                paymentControls = paymentControls,
                 isSending = giftSending,
                 onFindMember = vm::findArenaMember,
                 onOpenWallet = {
@@ -2846,6 +2868,9 @@ private fun SmilesleepMainApp(
                 onStartJourney = { dest, onStarted, onErr ->
                     vm.startCityJourney(effectiveHomeServerCode, dest, onStarted, onErr)
                 },
+                onPauseJourney = vm::pauseCityJourney,
+                onResumeJourney = vm::resumeCityJourney,
+                onReturnJourney = vm::returnCityJourney,
                 onArrivalDetected = vm::checkAndFinalizeArrivedJourney,
                 onSignInClick = onSignInClick,
                 onOpenTopUp = { vm.openPaymentMethods() },
@@ -2863,6 +2888,7 @@ private fun SmilesleepMainApp(
                 countryCode = entitlement.countryCode,
                 walletCard = walletCard,
                 transactions = walletTransactions,
+                paymentControls = paymentControls,
                 isBusy = walletBusy,
                 onCreateCard = vm::createWalletCard,
                 onPerformTopUp = vm::performWalletTopUp,

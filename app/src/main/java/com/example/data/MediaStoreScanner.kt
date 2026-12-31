@@ -2,69 +2,151 @@ package com.example.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class DeviceAudioScanResult(
+    val tracks: List<TrackEntity>,
+    val succeeded: Boolean,
+    val errorMessage: String? = null,
+)
+
 class MediaStoreScanner(private val context: Context) {
 
-    suspend fun scanDeviceAudio(): List<TrackEntity> = withContext(Dispatchers.IO) {
-        val tracks = mutableListOf<TrackEntity>()
-        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DATE_ADDED,
-        )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 10000"
+    suspend fun scanDeviceAudio(): List<TrackEntity> = scanDeviceAudioDetailed().tracks
+
+    suspend fun scanDeviceAudioDetailed(): DeviceAudioScanResult = withContext(Dispatchers.IO) {
+        val collectionsToTry = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            }
+            add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        }.distinct()
+
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.IS_MUSIC)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.MediaColumns.IS_PENDING)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.MediaColumns.IS_TRASHED)
+            }
+        }.toTypedArray()
+
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+        val seenUris = HashSet<String>()
+        val tracks = mutableListOf<TrackEntity>()
+        var anyQuerySucceeded = false
+        var lastError: String? = null
+        val artworkBase = Uri.parse("content://media/external/audio/albumart")
 
-        runCatching {
-            context.contentResolver.query(collection, projection, selection, null, sortOrder)?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+        for (collection in collectionsToTry) {
+            val res = runCatching {
+                context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
+                    anyQuerySucceeded = true
+                    val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                    val displayCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                    val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+                    val dateCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+                    val pendingCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+                    } else {
+                        -1
+                    }
+                    val trashedCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
+                    } else {
+                        -1
+                    }
 
-                val artworkBase = Uri.parse("content://media/external/audio/albumart")
+                    if (idCol < 0) return@use
 
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(collection, id)
-                    val albumId = cursor.getLong(albumCol)
-                    val artUri = ContentUris.withAppendedId(artworkBase, albumId).toString()
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Audio Track"
-                    val artist = cursor.getString(artistCol)
-                        ?.takeUnless { it.isBlank() || it == "<unknown>" } ?: "Device Audio"
-                    val duration = cursor.getLong(durCol)
-                    val size = cursor.getLong(sizeCol)
-                    val added = cursor.getLong(dateCol) * 1000L
+                    while (cursor.moveToNext()) {
+                        val isPending = pendingCol >= 0 && !cursor.isNull(pendingCol) && cursor.getInt(pendingCol) == 1
+                        val isTrashed = trashedCol >= 0 && !cursor.isNull(trashedCol) && cursor.getInt(trashedCol) == 1
+                        if (isPending || isTrashed) continue
 
-                    tracks.add(
-                        TrackEntity(
-                            title = title,
-                            artist = artist,
-                            sourceType = TrackSourceType.LOCAL_MEDIASTORE.name,
-                            uri = contentUri.toString(),
-                            thumbnailUri = artUri,
-                            durationMs = duration,
-                            fileSizeBytes = size,
-                            addedAt = if (added > 0L) added else System.currentTimeMillis(),
-                        ),
-                    )
+                        val id = cursor.getLongOrZero(idCol)
+                        if (id <= 0L) continue
+
+                        val size = cursor.getLongOrZero(sizeCol)
+                        val duration = cursor.getLongOrZero(durCol)
+                        val displayName = cursor.getStringOrNull(displayCol)?.trim().orEmpty()
+                        // Skip completely empty or phantom MediaStore rows
+                        if (size <= 0L && duration <= 0L && displayName.isBlank()) continue
+
+                        val canonicalUri = ContentUris.withAppendedId(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            id,
+                        ).toString()
+                        if (!seenUris.add(canonicalUri)) continue
+
+                        val rawTitle = cursor.getStringOrNull(titleCol)?.trim()
+                        val cleanedDisplay = displayName.substringBeforeLast('.').trim()
+                        val title = when {
+                            !rawTitle.isNullOrBlank() && rawTitle != "<unknown>" -> rawTitle
+                            cleanedDisplay.isNotBlank() -> cleanedDisplay
+                            else -> "Audio Track"
+                        }
+
+                        val rawArtist = cursor.getStringOrNull(artistCol)?.trim()
+                        val artist = rawArtist
+                            ?.takeUnless { it.isBlank() || it.equals("<unknown>", ignoreCase = true) }
+                            ?: "Device Audio"
+
+                        val albumId = cursor.getLongOrZero(albumCol)
+                        val artUri = if (albumId > 0L) {
+                            ContentUris.withAppendedId(artworkBase, albumId).toString()
+                        } else {
+                            null
+                        }
+
+                        val addedSec = cursor.getLongOrZero(dateCol)
+                        val addedMs = if (addedSec > 0L) addedSec * 1000L else System.currentTimeMillis()
+
+                        tracks.add(
+                            TrackEntity(
+                                title = title,
+                                artist = artist,
+                                sourceType = TrackSourceType.LOCAL_MEDIASTORE.name,
+                                uri = canonicalUri,
+                                thumbnailUri = artUri,
+                                durationMs = duration.coerceAtLeast(0L),
+                                fileSizeBytes = size.coerceAtLeast(0L),
+                                addedAt = addedMs,
+                            ),
+                        )
+                    }
                 }
             }
+            if (res.isFailure) {
+                lastError = res.exceptionOrNull()?.localizedMessage ?: "Audio storage query failed"
+            }
+            if (tracks.isNotEmpty()) break
         }
-        tracks
+
+        DeviceAudioScanResult(
+            tracks = tracks,
+            succeeded = anyQuerySucceeded,
+            errorMessage = if (anyQuerySucceeded) null else lastError,
+        )
     }
 
     suspend fun inspectSafAudioUri(uri: Uri): TrackEntity = withContext(Dispatchers.IO) {
@@ -81,7 +163,7 @@ class MediaStoreScanner(private val context: Context) {
                 if (c.moveToFirst()) {
                     val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIdx >= 0) {
+                    if (nameIdx >= 0 && !c.isNull(nameIdx)) {
                         displayName = c.getString(nameIdx)?.substringBeforeLast('.')?.ifBlank { displayName } ?: displayName
                     }
                     if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
@@ -116,4 +198,14 @@ class MediaStoreScanner(private val context: Context) {
             addedAt = System.currentTimeMillis(),
         )
     }
+}
+
+private fun Cursor.getStringOrNull(colIdx: Int): String? {
+    if (colIdx < 0 || isNull(colIdx)) return null
+    return runCatching { getString(colIdx) }.getOrNull()
+}
+
+private fun Cursor.getLongOrZero(colIdx: Int): Long {
+    if (colIdx < 0 || isNull(colIdx)) return 0L
+    return runCatching { getLong(colIdx) }.getOrDefault(0L)
 }

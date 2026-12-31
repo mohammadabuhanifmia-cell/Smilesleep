@@ -393,6 +393,54 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["label", "hour", "minute", "repeatDaysMask", "enabled", "ringtoneUri", "ringtoneTitle", "fadeInSeconds", "snoozeMinutes", "vibrate", "oneShotSleepWake", "localCreatedAt", "updatedAt"]
+    },
+    "RoboBroadcast": {
+      "title": "Robo Broadcast",
+      "description": "Admin-published broadcast delivered into the official Robo chat channel with optional image, tag, and WhatsApp-style action buttons.",
+      "type": "object",
+      "properties": {
+        "message": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "tag": { "type": "string" },
+        "buttons": { "type": "array", "items": { "type": "object" } },
+        "audienceType": { "type": "string", "enum": ["all", "country"] },
+        "targetCountryCode": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["message", "imageUrl", "tag", "buttons", "audienceType", "targetCountryCode", "createdBy", "createdAtMs", "createdAt"]
+    },
+    "AdminTargetedNotification": {
+      "title": "Admin Targeted Notification",
+      "description": "Admin-published push/in-app notification targeted to everyone, a specific user, or a specific country lounge.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "audienceType": { "type": "string", "enum": ["all", "user", "country"] },
+        "targetUid": { "type": "string" },
+        "targetDisplayName": { "type": "string" },
+        "targetCountryCode": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "imageUrl", "audienceType", "targetUid", "targetDisplayName", "targetCountryCode", "createdBy", "createdAtMs", "createdAt"]
+    },
+    "PaymentControls": {
+      "title": "Payment Controls",
+      "description": "Global Admin switches controlling Online Payment and Local Payment availability (Smilesleep Credit Card stays always enabled).",
+      "type": "object",
+      "properties": {
+        "onlinePaymentEnabled": { "type": "boolean" },
+        "localPaymentEnabled": { "type": "boolean" },
+        "updatedAtMs": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["onlinePaymentEnabled", "localPaymentEnabled", "updatedAtMs", "updatedBy", "updatedAt"]
     }
   },
   "auth": {
@@ -510,6 +558,18 @@
     "/saved_payment_cards/{cardId}": {
       "schema": "SavedPaymentCard",
       "description": "Owner-only masked external card metadata (no raw CVV persisted) for faster online gift checkout."
+    },
+    "/robo_broadcasts/{broadcastId}": {
+      "schema": "RoboBroadcast",
+      "description": "Signed-in readable, admin-writable official Robo broadcasts with optional image, tag, and action buttons."
+    },
+    "/admin_notifications/{notifId}": {
+      "schema": "AdminTargetedNotification",
+      "description": "Admin-writable targeted notifications readable by admins, matching recipients, and global/country audiences."
+    },
+    "/app_config/payment_controls": {
+      "schema": "PaymentControls",
+      "description": "Global Online/Local payment toggle configuration readable by all clients and writable only by admins."
     }
   }
 }

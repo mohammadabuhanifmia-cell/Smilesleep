@@ -5,7 +5,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
@@ -73,6 +79,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1923,33 +1930,96 @@ private fun HomeLiveCityJourneyCard(
     onClick: () -> Unit,
     onArrived: () -> Unit,
 ) {
+    val context = LocalContext.current
     var nowMs by remember(journey.id) { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(journey.id) {
+    var triggeredEvent by remember(
+        journey.id,
+        journey.segmentStartTimeMs,
+        journey.isStopped,
+        journey.fuelAtSegmentStartPct,
+    ) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(
+        journey.id,
+        journey.segmentStartTimeMs,
+        journey.isStopped,
+        journey.fuelAtSegmentStartPct,
+        journey.isReturning,
+    ) {
         while (true) {
-            nowMs = System.currentTimeMillis()
-            if (nowMs >= journey.endTimeMs) {
+            val current = System.currentTimeMillis()
+            nowMs = current
+            val s = journey.computeSnapshot(current)
+            if ((s.hasArrived || (s.hasRunOutOfFuel && !journey.isStopped)) && !triggeredEvent) {
+                triggeredEvent = true
                 onArrived()
-                break
             }
+            if (s.hasArrived || journey.isStopped) break
             delay(1_000L)
         }
     }
+
     val snap = remember(journey, nowMs) { journey.computeSnapshot(nowMs) }
-    val remText = if (snap.hasArrived) {
-        "Arriving..."
-    } else {
-        "${com.example.data.CityTravelCatalog.formatDurationHuman(snap.remainingMs)} left"
+    val isMoving = snap.status == com.example.data.JourneyStatus.TRAVELLING ||
+        snap.status == com.example.data.JourneyStatus.RETURNING
+
+    val infiniteTransition = rememberInfiniteTransition(label = "home_car_highway")
+    val roadPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "road_phase",
+    )
+    val carBob by infiniteTransition.animateFloat(
+        initialValue = -1.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "car_bob",
+    )
+
+    val statusLabel = when (snap.status) {
+        com.example.data.JourneyStatus.TRAVELLING -> "Travelling"
+        com.example.data.JourneyStatus.RETURNING -> "Returning"
+        com.example.data.JourneyStatus.STOPPED -> "Stopped"
+        com.example.data.JourneyStatus.OUT_OF_FUEL -> "Out of Fuel"
+        com.example.data.JourneyStatus.ARRIVED -> "Arrived"
+    }
+    val statusBg = when (snap.status) {
+        com.example.data.JourneyStatus.OUT_OF_FUEL -> Color(0xFFDC2626)
+        com.example.data.JourneyStatus.ARRIVED -> Color(0xFF16A34A)
+        com.example.data.JourneyStatus.STOPPED -> mono.pill
+        else -> mono.accentBg
+    }
+    val statusFg = when (snap.status) {
+        com.example.data.JourneyStatus.OUT_OF_FUEL -> Color.White
+        com.example.data.JourneyStatus.ARRIVED -> Color.White
+        com.example.data.JourneyStatus.STOPPED -> mono.ink
+        else -> mono.accentFg
+    }
+    val remText = when (snap.status) {
+        com.example.data.JourneyStatus.ARRIVED -> "Arriving..."
+        com.example.data.JourneyStatus.OUT_OF_FUEL -> "Out of fuel • Tap to refuel"
+        com.example.data.JourneyStatus.STOPPED -> "Paused • Tap to continue"
+        else -> "${com.example.data.CityTravelCatalog.formatDurationHuman(snap.remainingMs)} left"
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = mono.card,
-        border = BorderStroke(1.dp, mono.divider),
+        border = BorderStroke(1.dp, if (snap.status == com.example.data.JourneyStatus.OUT_OF_FUEL) Color(0xFFDC2626).copy(alpha = 0.5f) else mono.divider),
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() }
             .testTag("home_live_city_journey_card"),
     ) {
@@ -1957,56 +2027,138 @@ private fun HomeLiveCityJourneyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Header row: Route, Car name & Status Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = mono.pill,
-                        modifier = Modifier.size(38.dp),
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${journey.fromCity} → ${journey.toCity}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = mono.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${journey.carName} • ${journey.cruisingSpeedKmh} km/h",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mono.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(shape = RoundedCornerShape(50), color = statusBg) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.DirectionsCar,
-                                contentDescription = null,
-                                tint = mono.ink,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        if (snap.status == com.example.data.JourneyStatus.OUT_OF_FUEL) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = statusFg, modifier = Modifier.size(13.dp))
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${journey.fromCity} → ${journey.toCity}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = mono.ink,
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = statusFg,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${journey.carName} • ${journey.cruisingSpeedKmh} km/h",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mono.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }
-                Surface(shape = RoundedCornerShape(50), color = mono.accentBg) {
-                    Text(
-                        text = "${(snap.fraction * 100f).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = mono.accentFg,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            }
+
+            // Animated Highway Strip with Actual Car Image
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF141416),
+                border = BorderStroke(1.dp, mono.divider),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Animated road dashes
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cy = size.height * 0.72f
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.14f),
+                            start = Offset(0f, size.height * 0.42f),
+                            end = Offset(size.width, size.height * 0.42f),
+                            strokeWidth = 2f,
+                        )
+                        val activeOffset = if (isMoving) roadPhase * 44f else 0f
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.55f),
+                            start = Offset(0f, cy),
+                            end = Offset(size.width, cy),
+                            strokeWidth = 4f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 20f), activeOffset),
+                        )
+                    }
+
+                    // Actual car image gliding cleanly over the lane
+                    val bobPx = if (isMoving) carBob * 2.2f else 0f
+                    coil.compose.SubcomposeAsyncImage(
+                        model = coil.request.ImageRequest.Builder(context)
+                            .data(journey.carImageUrl)
+                            .crossfade(true)
+                            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .build(),
+                        contentDescription = journey.carName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(width = 136.dp, height = 62.dp)
+                            .graphicsLayer {
+                                translationY = bobPx
+                                if (journey.isReturning) {
+                                    scaleX = -1f
+                                }
+                            },
                     )
+
+                    // Percentage pill on right & warning if stopped/out of fuel on left
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.68f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                    ) {
+                        Text(
+                            text = "${(snap.fraction * 100f).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+
+                    if (snap.status == com.example.data.JourneyStatus.OUT_OF_FUEL) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFDC2626),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = "Out of fuel warning",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(14.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2016,7 +2168,7 @@ private fun HomeLiveCityJourneyCard(
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(50)),
-                color = mono.ink,
+                color = if (snap.status == com.example.data.JourneyStatus.OUT_OF_FUEL) Color(0xFFDC2626) else mono.ink,
                 trackColor = mono.pill,
             )
 
@@ -2026,14 +2178,14 @@ private fun HomeLiveCityJourneyCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${String.format(java.util.Locale.US, "%.1f", snap.distanceTravelledKm)} / ${String.format(java.util.Locale.US, "%.1f", journey.totalDistanceKm)} km",
+                    text = "${String.format(java.util.Locale.US, "%.1f", snap.distanceTravelledKm)} / ${String.format(java.util.Locale.US, "%.1f", journey.totalDistanceKm)} km • Fuel ${String.format(java.util.Locale.US, "%.0f", snap.fuelRemainingPct)}%",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = mono.ink,
                 )
                 Text(
-                    text = "$remText • Tap to watch",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = mono.muted,
+                    text = remText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (snap.status == com.example.data.JourneyStatus.OUT_OF_FUEL) Color(0xFFDC2626) else mono.muted,
                 )
             }
         }

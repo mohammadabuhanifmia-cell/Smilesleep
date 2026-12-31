@@ -829,6 +829,54 @@ class FirestoreArenaRepository(context: Context) {
         Result.failure(mapError(e, "Could not update your status."))
     }
 
+    suspend fun updateMyArenaCosmetics(
+        nameplateId: String?,
+        nameplateUrl: String?,
+        profileDesignId: String?,
+        profileDesignUrl: String?,
+        avatarDecorationId: String?,
+        avatarDecorationUrl: String?,
+        profileEffectId: String?,
+        profileEffectUrl: String?,
+    ): Result<Unit> = try {
+        val uid = requireUid()
+        val safeNameplateId = nameplateId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeNameplateUrl = nameplateUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeDesignId = profileDesignId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeDesignUrl = profileDesignUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeDecoId = avatarDecorationId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeDecoUrl = avatarDecorationUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+        val safeEffectId = profileEffectId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+        val safeEffectUrl = profileEffectUrl?.trim()?.takeIf { FirestoreExploreRepository.isValidHttpsUrl(it) }
+
+        val profileRef = db.collection(COLLECTION_PROFILES).document(uid)
+        val dirRef = db.collection(COLLECTION_DIRECTORY).document(uid)
+        val dirSnap = runCatching { dirRef.get().await() }.getOrNull()
+
+        val fields = mutableMapOf<String, Any>(
+            "nameplateId" to (safeNameplateId ?: FieldValue.delete()),
+            "nameplateUrl" to (safeNameplateUrl ?: FieldValue.delete()),
+            "profileDesignId" to (safeDesignId ?: FieldValue.delete()),
+            "profileDesignUrl" to (safeDesignUrl ?: FieldValue.delete()),
+            "avatarDecorationId" to (safeDecoId ?: FieldValue.delete()),
+            "avatarDecorationUrl" to (safeDecoUrl ?: FieldValue.delete()),
+            "profileEffectId" to (safeEffectId ?: FieldValue.delete()),
+            "profileEffectUrl" to (safeEffectUrl ?: FieldValue.delete()),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        val batch = db.batch()
+        batch.update(profileRef, fields)
+        if (dirSnap?.exists() == true) {
+            batch.update(dirRef, fields)
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(mapError(e, "Could not save your profile style."))
+    }
+
     suspend fun updateDreamGuardStats(stats: DreamGuardStats): Result<Unit> = try {
         val uid = requireUid()
         val cleanSleep = stats.pureSleepMinutes.coerceAtLeast(0)

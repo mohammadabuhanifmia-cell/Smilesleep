@@ -4,6 +4,14 @@
 const params = new URLSearchParams(location.search);
 const passedCarUrl = params.get("carUrl");
 const passedSpeedKmh = parseFloat(params.get("speed") || "120");
+let isPaused = params.get("paused") === "1";
+window.setDrivePaused = function(paused) {
+  const next = !!paused;
+  if (isPaused && !next) {
+    start = 0;
+  }
+  isPaused = next;
+};
 const CARS = [passedCarUrl && passedCarUrl.trim() ? passedCarUrl.trim() : "DEFAULT"];
 const SECONDS_PER_CAR = 3600;
 const TOP_SPEED = isFinite(passedSpeedKmh) ? Math.max(16, Math.min(38, passedSpeedKmh / 4.8)) : 24;
@@ -51,6 +59,7 @@ function draw(){scene();
  x.translate(cx,base);x.rotate(-sn*.014*k);
  x.drawImage(car.img,car.sx,car.sy,car.sw,car.sh,-W/2,-H+bob,W,H);x.restore()}
 function tick(now){if(!start)start=last=now;const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(isPaused){v=0;draw();requestAnimationFrame(tick);return;}
  const q=Math.min(1,(now-start)/1000/START_SECONDS);v=TOP_SPEED*q*q*(3-2*q);
  dist+=v*dt;time+=dt;phase+=dt*(v/TOP_SPEED)*Math.PI*2/10;draw();requestAnimationFrame(tick)}
 (async()=>{

@@ -39,6 +39,10 @@ import com.example.data.AppColorPalette
 import com.example.data.AppNotificationEntity
 import com.example.data.AdminMessageSearchHit
 import com.example.data.AdminSecurityConfig
+import com.example.data.AdminTargetedNotification
+import com.example.data.PaymentControlFlags
+import com.example.data.RoboActionButton
+import com.example.data.RoboBroadcast
 import com.example.data.ArenaAnnouncement
 import com.example.data.ArenaChatRoom
 import com.example.data.ArenaCloudWallpaper
@@ -666,6 +670,18 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     val advertisements: StateFlow<List<AppAdvertisement>> = _advertisements.asStateFlow()
     private var advertisementsListenerJob: Job? = null
 
+    private val _roboBroadcasts = MutableStateFlow<List<RoboBroadcast>>(emptyList())
+    val roboBroadcasts: StateFlow<List<RoboBroadcast>> = _roboBroadcasts.asStateFlow()
+    private var roboBroadcastsListenerJob: Job? = null
+
+    private val _adminTargetedNotifications = MutableStateFlow<List<AdminTargetedNotification>>(emptyList())
+    val adminTargetedNotifications: StateFlow<List<AdminTargetedNotification>> = _adminTargetedNotifications.asStateFlow()
+    private var adminNotificationsListenerJob: Job? = null
+
+    private val _paymentControls = MutableStateFlow(PaymentControlFlags())
+    val paymentControls: StateFlow<PaymentControlFlags> = _paymentControls.asStateFlow()
+    private var paymentControlsListenerJob: Job? = null
+
     val xpHistory: StateFlow<List<XpHistoryEntry>> = preferences
         .map { prefs -> decodeXpHistoryJson(prefs.xpHistoryJson) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1012,6 +1028,20 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        // Load cached & live global Payment Control flags (Card always remains enabled)
+        viewModelScope.launch {
+            val cached = repo.preferencesFlow.first().paymentControlsJson
+            if (cached.isNotBlank()) {
+                _paymentControls.value = PaymentControlFlags.fromJson(cached)
+            }
+        }
+        paymentControlsListenerJob = viewModelScope.launch {
+            repo.cloudAdminExtras.observePaymentControls().collect { flags ->
+                _paymentControls.value = flags
+                repo.preferencesStore.setPaymentControlsJson(flags.toJson())
+            }
+        }
+
         // Start real-time In-App Update listener & restore downloaded APK state (if still newer than installed)
         viewModelScope.launch {
             val prefs = repo.preferencesFlow.first()
@@ -1126,8 +1156,13 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun refreshPermissions() {
-        _permissions.value = PermissionHelper.checkSummary(app)
+        val prevAudioGranted = _permissions.value.audioLibraryGranted
+        val next = PermissionHelper.checkSummary(app)
+        _permissions.value = next
         _downloadedBytes.value = repo.getDownloadStorageBytes()
+        if (!prevAudioGranted && next.audioLibraryGranted) {
+            scanDeviceMusic()
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -1372,14 +1407,26 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
 
     fun scanDeviceMusic() {
         if (!PermissionHelper.hasAudioPermission(app)) {
+            _permissions.value = PermissionHelper.checkSummary(app)
             showMessage("Grant audio access to scan songs on your phone.")
             return
         }
+        if (_isScanningDevice.value) return
         viewModelScope.launch {
             _isScanningDevice.value = true
-            val count = repo.scanAndImportDeviceMusic()
-            _isScanningDevice.value = false
-            showMessage(if (count > 0) "Synced $count audio files from your device" else "No audio files found on device")
+            try {
+                val summary = repo.scanAndImportDeviceMusicDetailed()
+                when {
+                    summary.errorMessage != null -> showMessage("Scan failed: ${summary.errorMessage}")
+                    summary.scannedCount == 0 -> showMessage("No audio files found in device storage")
+                    summary.newlyAddedCount > 0 -> showMessage(
+                        "Found ${summary.scannedCount} track${if (summary.scannedCount == 1) "" else "s"} (${summary.newlyAddedCount} new added)",
+                    )
+                    else -> showMessage("Synced ${summary.scannedCount} audio track${if (summary.scannedCount == 1) "" else "s"} on device")
+                }
+            } finally {
+                _isScanningDevice.value = false
+            }
         }
     }
 
@@ -2634,6 +2681,77 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        roboBroadcastsListenerJob?.cancel()
+        roboBroadcastsListenerJob = viewModelScope.launch {
+            repo.cloudAdminExtras.observeRoboBroadcasts().collect { list ->
+                _roboBroadcasts.value = list
+                val prefsSnap = repo.preferencesFlow.first()
+                val countryCc = _activeLoungeCountryCode.value
+                    .ifBlank { _detectedCountryCode.value }
+                    .ifBlank { prefsSnap.preferredCountryCode }
+                    .uppercase()
+                val unseen = list
+                    .filter { it.matchesUser(countryCc) && it.id !in prefsSnap.seenRoboBroadcastIds }
+                    .sortedBy { it.createdAtMs }
+                if (unseen.isNotEmpty()) {
+                    val existing = RoboModerator.parsePrivateMessages(prefsSnap.roboPrivateMessagesJson).toMutableList()
+                    var changed = false
+                    unseen.forEach { bc ->
+                        val stableId = "robo_bc_${bc.id}"
+                        if (existing.none { it.id == stableId }) {
+                            existing += RoboModerator.buildRoboMessage(
+                                chatId = RoboModerator.ROBO_CHAT_ID,
+                                text = bc.message,
+                                mediaUrl = bc.imageUrl.ifBlank { null },
+                                actionButtonsJson = RoboBroadcast.encodeButtonsJson(bc.buttons),
+                                broadcastTag = bc.tag.ifBlank { null },
+                                createdAt = bc.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                explicitId = stableId,
+                            )
+                            changed = true
+                        }
+                        repo.preferencesStore.markRoboBroadcastSeen(bc.id)
+                    }
+                    if (changed) {
+                        val updated = existing.takeLast(80)
+                        repo.preferencesStore.setRoboPrivateMessagesJson(RoboModerator.encodePrivateMessages(updated))
+                        _roomMessagesByChatId.value = _roomMessagesByChatId.value + (RoboModerator.ROBO_CHAT_ID to updated)
+                        if (_activeArenaChatId.value == RoboModerator.ROBO_CHAT_ID) {
+                            _cloudArenaMessages.value = updated
+                        }
+                    }
+                }
+            }
+        }
+
+        adminNotificationsListenerJob?.cancel()
+        adminNotificationsListenerJob = viewModelScope.launch {
+            val isAdmin = _isAdminUser.value
+            repo.cloudAdminExtras.observeAdminNotificationsForUser(user.uid, isAdmin).collect { list ->
+                _adminTargetedNotifications.value = list
+                val prefsSnap = repo.preferencesFlow.first()
+                val countryCc = _activeLoungeCountryCode.value
+                    .ifBlank { _detectedCountryCode.value }
+                    .ifBlank { prefsSnap.preferredCountryCode }
+                    .uppercase()
+                list.filter { it.matchesUser(user.uid, countryCc) && it.id !in prefsSnap.seenAdminNotificationIds }
+                    .sortedBy { it.createdAtMs }
+                    .forEach { notif ->
+                        repo.preferencesStore.markAdminNotificationSeen(notif.id)
+                        repo.insertNotification(
+                            AppNotificationEntity(
+                                title = notif.title,
+                                body = notif.message,
+                                type = "ADMIN_NOTICE",
+                                targetScreen = NotificationTarget.HOME.name,
+                                createdAt = notif.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                            ),
+                        )
+                        com.example.alarm.AdminNotificationSyncWorker.postAdminOsNotification(app, notif)
+                    }
+            }
+        }
+
         arenaDmRoomsListenerJob = viewModelScope.launch {
             repo.observeMyArenaDmRooms(user.uid).collect { res ->
                 res.onSuccess { rooms ->
@@ -2691,6 +2809,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         arenaCosmeticsListenerJob?.cancel()
         ownedCosmeticsListenerJob?.cancel()
         arenaDirectoryListenerJob?.cancel()
+        roboBroadcastsListenerJob?.cancel()
+        adminNotificationsListenerJob?.cancel()
         arenaDmRoomsListenerJob?.cancel()
         arenaGlobalRoomListenerJob?.cancel()
         arenaMessagesListenerJob?.cancel()
@@ -5134,6 +5254,35 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun saveMyArenaCosmetics(
+        equipped: com.example.ui.components.ArenaEquippedCosmetics,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _arenaBusy.value = true
+            _arenaError.value = null
+            val res = repo.updateMyArenaCosmetics(
+                nameplateId = equipped.nameplateId,
+                nameplateUrl = equipped.nameplateUrl,
+                profileDesignId = equipped.profileDesignId,
+                profileDesignUrl = equipped.profileDesignUrl,
+                avatarDecorationId = equipped.avatarDecorationId,
+                avatarDecorationUrl = equipped.avatarDecorationUrl,
+                profileEffectId = equipped.profileEffectId,
+                profileEffectUrl = equipped.profileEffectUrl,
+            )
+            _arenaBusy.value = false
+            res.onSuccess {
+                showMessage("Profile style updated!")
+                onDone(true, "Saved")
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not save your profile style."
+                _arenaError.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
     fun findArenaMember(query: String, onResult: (Result<ArenaUserProfile?>) -> Unit) {
         viewModelScope.launch {
             _arenaBusy.value = true
@@ -7303,6 +7452,105 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun adminPublishRoboBroadcast(
+        message: String,
+        imageUrl: String,
+        tag: String,
+        buttons: List<RoboActionButton>,
+        audienceType: String,
+        targetCountryCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repo.cloudAdminExtras.publishRoboBroadcast(
+                message = message,
+                imageUrl = imageUrl,
+                tag = tag,
+                buttons = buttons,
+                audienceType = audienceType,
+                targetCountryCode = targetCountryCode,
+            ).onSuccess {
+                showMessage("Robo broadcast sent!")
+                onDone(true, "Broadcast sent to Firestore.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not send broadcast.")
+            }
+        }
+    }
+
+    fun adminDeleteRoboBroadcast(broadcast: RoboBroadcast) {
+        viewModelScope.launch {
+            repo.cloudAdminExtras.deleteRoboBroadcast(broadcast.id)
+                .onSuccess { showMessage("Deleted Robo broadcast") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun adminPublishTargetedNotification(
+        title: String,
+        message: String,
+        imageUrl: String,
+        audienceType: String,
+        targetUid: String,
+        targetDisplayName: String,
+        targetCountryCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repo.cloudAdminExtras.publishAdminNotification(
+                title = title,
+                message = message,
+                imageUrl = imageUrl,
+                audienceType = audienceType,
+                targetUid = targetUid,
+                targetDisplayName = targetDisplayName,
+                targetCountryCode = targetCountryCode,
+            ).onSuccess {
+                showMessage("Notification published!")
+                onDone(true, "Published to Firestore. Active apps receive immediately; backgrounded apps sync via WorkManager.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not send notification.")
+            }
+        }
+    }
+
+    fun adminDeleteTargetedNotification(notif: AdminTargetedNotification) {
+        viewModelScope.launch {
+            repo.cloudAdminExtras.deleteAdminNotification(notif.id)
+                .onSuccess { showMessage("Deleted notification record") }
+                .onFailure { err -> showMessage(err.message ?: "Delete failed") }
+        }
+    }
+
+    fun adminUpdatePaymentControls(
+        onlinePaymentEnabled: Boolean,
+        localPaymentEnabled: Boolean,
+        onDone: (Boolean, String) -> Unit = { _, _ -> },
+    ) {
+        viewModelScope.launch {
+            val prev = _paymentControls.value
+            val optimistic = prev.copy(
+                onlinePaymentEnabled = onlinePaymentEnabled,
+                localPaymentEnabled = localPaymentEnabled,
+            )
+            _paymentControls.value = optimistic
+            repo.cloudAdminExtras.updatePaymentControls(
+                onlinePaymentEnabled = onlinePaymentEnabled,
+                localPaymentEnabled = localPaymentEnabled,
+            ).onSuccess { saved ->
+                _paymentControls.value = saved
+                repo.preferencesStore.setPaymentControlsJson(saved.toJson())
+                showMessage("Payment controls updated")
+                onDone(true, "Saved")
+            }.onFailure { err ->
+                _paymentControls.value = prev
+                val msg = err.message ?: "Could not update payment controls."
+                showMessage(msg)
+                onDone(false, msg)
+            }
+        }
+    }
+
     private fun decodeDreamGuardJson(raw: String): DreamGuardStats {
         if (raw.isBlank()) return DreamGuardStats()
         return runCatching {
@@ -8511,8 +8759,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         return list.firstOrNull()?.name.orEmpty()
     }
 
+    fun isCityJourneyInProgress(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val journey = ActiveCityJourney.fromJsonString(preferences.value.travelActiveJourneyJson) ?: return false
+        return !journey.computeSnapshot(nowMs).hasArrived
+    }
+
     fun selectTravelCar(carId: String) {
         if (carId !in preferences.value.travelOwnedCarIds) return
+        if (isCityJourneyInProgress()) return
         viewModelScope.launch {
             repo.preferencesStore.setSelectedTravelCarId(carId)
         }
@@ -8527,9 +8781,14 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         if (_travelBusy.value) return
         val prefs = preferences.value
+        val activeJourneyInProgress = isCityJourneyInProgress()
         if (car.id in prefs.travelOwnedCarIds) {
-            viewModelScope.launch { repo.preferencesStore.setSelectedTravelCarId(car.id) }
-            onDone(true, "${car.name} is already in your garage!")
+            if (!activeJourneyInProgress) {
+                viewModelScope.launch { repo.preferencesStore.setSelectedTravelCarId(car.id) }
+                onDone(true, "${car.name} is already in your garage!")
+            } else {
+                onDone(true, "${car.name} is already in your garage (active car locked during trip).")
+            }
             return
         }
         val user = Firebase.auth.currentUser
@@ -8560,6 +8819,12 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
                 repo.preferencesStore.addOwnedTravelCar(car.id, initialFuelPercent = 100.0)
+                if (activeJourneyInProgress) {
+                    // Restore active journey car as selected while keeping newly bought car in ownedCars + 100% tank
+                    ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson)?.let { aj ->
+                        repo.preferencesStore.setSelectedTravelCarId(aj.carId)
+                    }
+                }
                 onDone(true, "${car.name} unlocked with a full 100% tank!")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -8584,8 +8849,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             onDone(false, "Select an owned car first.")
             return
         }
+        val now = System.currentTimeMillis()
+        val activeJourney = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson)
+            ?.takeIf { it.carId == carId && !it.computeSnapshot(now).hasArrived }
         val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs.travelCarFuelJson)
-        val currentFuel = (fuelMap[carId] ?: 0.0).coerceIn(0.0, 100.0)
+        val currentFuel = if (activeJourney != null) {
+            activeJourney.computeSnapshot(now).fuelRemainingPct
+        } else {
+            (fuelMap[carId] ?: 0.0).coerceIn(0.0, 100.0)
+        }
         val maxAdd = (100.0 - currentFuel).coerceAtLeast(0.0)
         val safeAdd = percentToAdd.coerceAtLeast(0.0)
         if (safeAdd <= 0.0 || maxAdd <= 0.05) {
@@ -8622,8 +8894,15 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
                     onDone(false, err.message ?: "Insufficient Sperx balance.")
                     return@launch
                 }
-                val newPct = (currentFuel + safeAdd).coerceIn(0.0, 100.0)
+                val actionNow = System.currentTimeMillis()
+                val baseAfterWait = activeJourney?.computeSnapshot(actionNow)?.fuelRemainingPct ?: currentFuel
+                val newPct = (baseAfterWait + safeAdd).coerceIn(0.0, 100.0)
                 repo.preferencesStore.setCarFuelPercent(carId, newPct)
+                if (activeJourney != null) {
+                    val updatedJourney = activeJourney.refuelInPlace(safeAdd, actionNow)
+                    repo.preferencesStore.setActiveCityJourney(updatedJourney)
+                    JourneyArrivalScheduler.syncJourneyAlarm(app, updatedJourney)
+                }
                 onDone(true, "Added +${kotlin.math.round(safeAdd).toInt()}% ${fuel.name} to ${car.name}!")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -8646,8 +8925,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val prefs = preferences.value
         val existingJourney = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson)
         val now = System.currentTimeMillis()
-        if (existingJourney != null && now < existingJourney.endTimeMs) {
-            onError("You are already on the road to ${existingJourney.toCity}!")
+        if (existingJourney != null && !existingJourney.computeSnapshot(now).hasArrived) {
+            onError("You already have an active trip to ${existingJourney.toCity}!")
             return
         }
         val cities = CityTravelCatalog.resolveCitiesForCountry(code, prefs.travelCitiesCacheJson)
@@ -8673,14 +8952,8 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         val requiredFuel = CityTravelCatalog.requiredFuelPercent(distanceKm)
         val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs.travelCarFuelJson)
         val currentFuel = (fuelMap[car.id] ?: 0.0).coerceIn(0.0, 100.0)
-        if (currentFuel + 0.001 < requiredFuel) {
-            onError(
-                "Need ${String.format(java.util.Locale.US, "%.1f", requiredFuel)}% fuel " +
-                    "(you have ${String.format(java.util.Locale.US, "%.1f", currentFuel)}%). Refuel first!",
-            )
-            return
-        }
         val durationMs = CityTravelCatalog.estimatedDurationMs(distanceKm, car.cruisingSpeedKmh)
+        val startEmpty = currentFuel <= 0.05
         val journey = ActiveCityJourney(
             id = "trip_${now}_${car.id}",
             countryCode = code,
@@ -8699,13 +8972,23 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
             startTimeMs = now,
             durationMs = durationMs,
             arrivalNotified = false,
+            outOfFuelNotified = false,
+            originCityName = fromCity.name,
+            originLat = fromCity.lat,
+            originLon = fromCity.lon,
+            isReturning = false,
+            isStopped = startEmpty,
+            distanceDoneBeforeSegmentKm = 0.0,
+            fuelAtSegmentStartPct = currentFuel,
+            fuelUsedBeforeSegmentPct = 0.0,
+            segmentStartTimeMs = now,
+            stoppedAtMs = if (startEmpty) now else 0L,
         )
         _travelBusy.value = true
         viewModelScope.launch {
             try {
-                repo.preferencesStore.setCarFuelPercent(car.id, (currentFuel - requiredFuel).coerceAtLeast(0.0))
                 repo.preferencesStore.setActiveCityJourney(journey)
-                JourneyArrivalScheduler.scheduleArrival(app, journey)
+                JourneyArrivalScheduler.syncJourneyAlarm(app, journey)
                 onStarted(journey)
             } finally {
                 _travelBusy.value = false
@@ -8713,27 +8996,105 @@ class SmilesleepViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun pauseCityJourney() {
+        val prefs = preferences.value
+        val journey = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson) ?: return
+        val now = System.currentTimeMillis()
+        val snap = journey.computeSnapshot(now)
+        if (snap.hasArrived || journey.isStopped) return
+        val paused = journey.pauseAt(now)
+        viewModelScope.launch {
+            repo.preferencesStore.setCarFuelPercent(journey.carId, paused.fuelAtSegmentStartPct)
+            repo.preferencesStore.setActiveCityJourney(paused)
+            JourneyArrivalScheduler.cancelArrival(app)
+        }
+    }
+
+    fun resumeCityJourney(onError: (String) -> Unit = {}) {
+        val prefs = preferences.value
+        val journey = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson) ?: return
+        val now = System.currentTimeMillis()
+        val snap = journey.computeSnapshot(now)
+        if (snap.hasArrived) {
+            checkAndFinalizeArrivedJourney()
+            return
+        }
+        val fuelMap = CityTravelCatalog.parseCarFuelMap(prefs.travelCarFuelJson)
+        val liveFuel = kotlin.math.max(snap.fuelRemainingPct, fuelMap[journey.carId] ?: 0.0)
+        if (liveFuel <= 0.05) {
+            onError("Your tank is empty! Refuel first to continue.")
+            return
+        }
+        val resumed = journey.copy(fuelAtSegmentStartPct = liveFuel).resumeAt(now)
+        viewModelScope.launch {
+            repo.preferencesStore.setActiveCityJourney(resumed)
+            JourneyArrivalScheduler.syncJourneyAlarm(app, resumed)
+        }
+    }
+
+    fun returnCityJourney() {
+        val prefs = preferences.value
+        val journey = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson) ?: return
+        if (journey.isReturning) return
+        val now = System.currentTimeMillis()
+        val snap = journey.computeSnapshot(now)
+        if (snap.hasArrived) {
+            checkAndFinalizeArrivedJourney()
+            return
+        }
+        val reversed = journey.reverseToOriginAt(now)
+        viewModelScope.launch {
+            repo.preferencesStore.setCarFuelPercent(reversed.carId, reversed.fuelAtSegmentStartPct)
+            repo.preferencesStore.setActiveCityJourney(reversed)
+            JourneyArrivalScheduler.syncJourneyAlarm(app, reversed)
+        }
+    }
+
     fun checkAndFinalizeArrivedJourney() {
         val prefs = preferences.value
         val journey = ActiveCityJourney.fromJsonString(prefs.travelActiveJourneyJson) ?: return
         val now = System.currentTimeMillis()
-        if (now < journey.endTimeMs) return
-        viewModelScope.launch {
-            repo.preferencesStore.setCurrentCityForCountry(journey.countryCode, journey.toCity)
-            if (!journey.arrivalNotified) {
-                JourneyArrivalScheduler.postArrivalNotification(app, journey)
-                repo.insertNotification(
-                    AppNotificationEntity(
-                        title = "You arrived in ${journey.toCity}!",
-                        body = "${journey.fromCity} → ${journey.toCity} in ${journey.carName} is complete.",
-                        type = "CITY_TRAVEL",
-                        targetScreen = NotificationTarget.HOME.name,
-                    ),
-                )
+        val snap = journey.computeSnapshot(now)
+        if (snap.hasArrived) {
+            viewModelScope.launch {
+                repo.preferencesStore.setCurrentCityForCountry(journey.countryCode, journey.toCity)
+                repo.preferencesStore.setCarFuelPercent(journey.carId, snap.fuelRemainingPct)
+                if (!journey.arrivalNotified) {
+                    JourneyArrivalScheduler.postArrivalNotification(app, journey)
+                    repo.insertNotification(
+                        AppNotificationEntity(
+                            title = if (journey.isReturning) "Returned to ${journey.toCity}!" else "You arrived in ${journey.toCity}!",
+                            body = "${journey.fromCity} → ${journey.toCity} in ${journey.carName} is complete.",
+                            type = "CITY_TRAVEL",
+                            targetScreen = NotificationTarget.HOME.name,
+                        ),
+                    )
+                }
+                _cityTravelArrivalBanner.value = journey
+                repo.preferencesStore.setActiveCityJourney(null)
+                JourneyArrivalScheduler.cancelArrival(app)
             }
-            _cityTravelArrivalBanner.value = journey
-            repo.preferencesStore.setActiveCityJourney(null)
-            JourneyArrivalScheduler.cancelArrival(app)
+        } else if (snap.hasRunOutOfFuel && !journey.isStopped) {
+            viewModelScope.launch {
+                val pausedOut = journey.pauseAt(now).copy(
+                    fuelAtSegmentStartPct = 0.0,
+                    outOfFuelNotified = true,
+                )
+                repo.preferencesStore.setCarFuelPercent(journey.carId, 0.0)
+                repo.preferencesStore.setActiveCityJourney(pausedOut)
+                if (!journey.outOfFuelNotified) {
+                    JourneyArrivalScheduler.postOutOfFuelNotification(app, pausedOut)
+                    repo.insertNotification(
+                        AppNotificationEntity(
+                            title = "${journey.carName} ran out of fuel",
+                            body = "Your car stopped on the road to ${journey.toCity}. Open City Travel to refuel.",
+                            type = "CITY_TRAVEL",
+                            targetScreen = NotificationTarget.HOME.name,
+                        ),
+                    )
+                }
+                JourneyArrivalScheduler.cancelArrival(app)
+            }
         }
     }
 

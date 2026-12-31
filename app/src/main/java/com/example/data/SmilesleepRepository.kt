@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.data.firebase.FirestoreAdminExtrasRepository
 import com.example.data.firebase.FirestoreArenaRepository
 import com.example.data.firebase.FirestoreExploreRepository
 import com.example.ui.theme.ThemeMode
@@ -17,6 +18,7 @@ class SmilesleepRepository(
     private val downloadManager: AudioDownloadManager,
     val cloudExplore: FirestoreExploreRepository,
     val cloudArena: FirestoreArenaRepository,
+    val cloudAdminExtras: FirestoreAdminExtrasRepository,
 ) {
     val tracksFlow: Flow<List<TrackEntity>> = db.trackDao().observeAllTracks()
     val mixPresetsFlow: Flow<List<MixPresetEntity>> = db.mixPresetDao().observeAll()
@@ -37,16 +39,72 @@ class SmilesleepRepository(
 
     suspend fun getTrackById(id: Long): TrackEntity? = db.trackDao().getById(id)
 
-    suspend fun scanAndImportDeviceMusic(): Int {
-        val found = scanner.scanDeviceAudio()
+    data class DeviceScanSummary(
+        val scannedCount: Int,
+        val newlyAddedCount: Int,
+        val updatedCount: Int,
+        val errorMessage: String? = null,
+    )
+
+    suspend fun scanAndImportDeviceMusic(): Int = scanAndImportDeviceMusicDetailed().scannedCount
+
+    suspend fun scanAndImportDeviceMusicDetailed(): DeviceScanSummary {
+        val scanResult = scanner.scanDeviceAudioDetailed()
+        if (!scanResult.succeeded) {
+            return DeviceScanSummary(
+                scannedCount = 0,
+                newlyAddedCount = 0,
+                updatedCount = 0,
+                errorMessage = scanResult.errorMessage ?: "Unable to read audio library",
+            )
+        }
         var inserted = 0
-        for (track in found) {
-            if (db.trackDao().getByUri(track.uri) == null) {
+        var updated = 0
+        for (track in scanResult.tracks) {
+            val existing = db.trackDao().getByUri(track.uri)
+            if (existing == null) {
                 db.trackDao().insert(track)
                 inserted++
+            } else {
+                val betterTitle = if (existing.title == "Audio Track" && track.title != "Audio Track") {
+                    track.title
+                } else {
+                    existing.title
+                }
+                val betterArtist = if (existing.artist == "Device Audio" && track.artist != "Device Audio") {
+                    track.artist
+                } else {
+                    existing.artist
+                }
+                val betterDuration = if (track.durationMs > 0L) track.durationMs else existing.durationMs
+                val betterSize = if (track.fileSizeBytes > 0L) track.fileSizeBytes else existing.fileSizeBytes
+                val betterThumb = existing.thumbnailUri ?: track.thumbnailUri
+                if (
+                    betterTitle != existing.title ||
+                    betterArtist != existing.artist ||
+                    betterDuration != existing.durationMs ||
+                    betterSize != existing.fileSizeBytes ||
+                    betterThumb != existing.thumbnailUri
+                ) {
+                    db.trackDao().update(
+                        existing.copy(
+                            title = betterTitle,
+                            artist = betterArtist,
+                            durationMs = betterDuration,
+                            fileSizeBytes = betterSize,
+                            thumbnailUri = betterThumb,
+                        ),
+                    )
+                    updated++
+                }
             }
         }
-        return found.size
+        return DeviceScanSummary(
+            scannedCount = scanResult.tracks.size,
+            newlyAddedCount = inserted,
+            updatedCount = updated,
+            errorMessage = null,
+        )
     }
 
     suspend fun importSafUris(uris: List<Uri>): Int {
@@ -743,6 +801,26 @@ class SmilesleepRepository(
         statusExpiresAtMs: Long,
         statusVisibility: String,
     ) = cloudArena.updateMyArenaStatus(statusEmoji, statusText, statusExpiresAtMs, statusVisibility)
+
+    suspend fun updateMyArenaCosmetics(
+        nameplateId: String?,
+        nameplateUrl: String?,
+        profileDesignId: String?,
+        profileDesignUrl: String?,
+        avatarDecorationId: String?,
+        avatarDecorationUrl: String?,
+        profileEffectId: String?,
+        profileEffectUrl: String?,
+    ) = cloudArena.updateMyArenaCosmetics(
+        nameplateId = nameplateId,
+        nameplateUrl = nameplateUrl,
+        profileDesignId = profileDesignId,
+        profileDesignUrl = profileDesignUrl,
+        avatarDecorationId = avatarDecorationId,
+        avatarDecorationUrl = avatarDecorationUrl,
+        profileEffectId = profileEffectId,
+        profileEffectUrl = profileEffectUrl,
+    )
 
     suspend fun saveLocalDreamGuardStats(stats: DreamGuardStats) =
         preferencesStore.saveDreamGuardStats(stats)

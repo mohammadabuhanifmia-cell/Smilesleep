@@ -43,6 +43,14 @@ data class TravelFuelSpec(
     val subtitle: String,
 )
 
+enum class JourneyStatus {
+    TRAVELLING,
+    STOPPED,
+    OUT_OF_FUEL,
+    RETURNING,
+    ARRIVED,
+}
+
 data class JourneyProgressSnapshot(
     val fraction: Float,
     val distanceTravelledKm: Double,
@@ -50,7 +58,12 @@ data class JourneyProgressSnapshot(
     val elapsedMs: Long,
     val remainingMs: Long,
     val etaTimestampMs: Long,
+    val outOfFuelTimestampMs: Long?,
+    val fuelRemainingPct: Double,
+    val fuelUsedSoFarPct: Double,
     val hasArrived: Boolean,
+    val hasRunOutOfFuel: Boolean,
+    val status: JourneyStatus,
 )
 
 data class ActiveCityJourney(
@@ -71,25 +84,199 @@ data class ActiveCityJourney(
     val startTimeMs: Long,
     val durationMs: Long,
     val arrivalNotified: Boolean = false,
+    val outOfFuelNotified: Boolean = false,
+    val originCityName: String = fromCity,
+    val originLat: Double = fromLat,
+    val originLon: Double = fromLon,
+    val isReturning: Boolean = false,
+    val isStopped: Boolean = false,
+    val distanceDoneBeforeSegmentKm: Double = 0.0,
+    val fuelAtSegmentStartPct: Double = 100.0,
+    val fuelUsedBeforeSegmentPct: Double = 0.0,
+    val segmentStartTimeMs: Long = startTimeMs,
+    val stoppedAtMs: Long = 0L,
 ) {
-    val endTimeMs: Long get() = startTimeMs + durationMs
+    private val kmPerMs: Double
+        get() = totalDistanceKm.coerceAtLeast(0.0) / durationMs.coerceAtLeast(1L).toDouble()
+
+    private val remainingAtSegmentStartKm: Double
+        get() = (totalDistanceKm - distanceDoneBeforeSegmentKm).coerceIn(0.0, totalDistanceKm.coerceAtLeast(0.0))
+
+    private val remainingFuelNeededPct: Double
+        get() = remainingAtSegmentStartKm * FUEL_PERCENT_PER_KM
+
+    val willRunOutOfFuel: Boolean
+        get() = (fuelAtSegmentStartPct.coerceIn(0.0, 100.0) + 0.0001) < remainingFuelNeededPct
+
+    private val maxSegmentDistanceKm: Double
+        get() {
+            val fuelKm = (fuelAtSegmentStartPct.coerceIn(0.0, 100.0) / FUEL_PERCENT_PER_KM).coerceAtLeast(0.0)
+            return if (willRunOutOfFuel) fuelKm.coerceAtMost(remainingAtSegmentStartKm) else remainingAtSegmentStartKm
+        }
+
+    private val maxSegmentDurationMs: Long
+        get() {
+            val rate = kmPerMs
+            val dist = maxSegmentDistanceKm
+            if (rate <= 0.0 || dist <= 0.0001) return 0L
+            return (dist / rate).toLong().coerceAtLeast(1_000L)
+        }
+
+    val nextArrivalTimestampMs: Long?
+        get() = if (isStopped || willRunOutOfFuel) null else segmentStartTimeMs + maxSegmentDurationMs
+
+    val nextOutOfFuelTimestampMs: Long?
+        get() = if (isStopped || !willRunOutOfFuel) null else segmentStartTimeMs + maxSegmentDurationMs
+
+    val endTimeMs: Long
+        get() = nextArrivalTimestampMs ?: Long.MAX_VALUE
 
     fun computeSnapshot(nowMs: Long): JourneyProgressSnapshot {
-        val safeDuration = durationMs.coerceAtLeast(1L)
-        val elapsed = (nowMs - startTimeMs).coerceIn(0L, safeDuration)
-        val remaining = (safeDuration - elapsed).coerceAtLeast(0L)
-        val fraction = (elapsed.toDouble() / safeDuration.toDouble()).toFloat().coerceIn(0f, 1f)
-        val travelled = (totalDistanceKm * fraction).coerceIn(0.0, totalDistanceKm)
-        val remKm = (totalDistanceKm - travelled).coerceAtLeast(0.0)
-        val arrived = nowMs >= endTimeMs
+        val safeTotalKm = totalDistanceKm.coerceAtLeast(0.001)
+        val rate = kmPerMs
+        if (isStopped) {
+            val travelled = distanceDoneBeforeSegmentKm.coerceIn(0.0, totalDistanceKm)
+            val remKm = (totalDistanceKm - travelled).coerceAtLeast(0.0)
+            val frac = (travelled / safeTotalKm).toFloat().coerceIn(0f, 1f)
+            val fuelRem = fuelAtSegmentStartPct.coerceIn(0.0, 100.0)
+            val fuelUsed = fuelUsedBeforeSegmentPct.coerceAtLeast(0.0)
+            val remMs = if (rate > 0.0) (remKm / rate).toLong().coerceAtLeast(0L) else 0L
+            val outOfFuel = fuelRem <= 0.05 && remKm > 0.05
+            return JourneyProgressSnapshot(
+                fraction = frac,
+                distanceTravelledKm = travelled,
+                remainingDistanceKm = remKm,
+                elapsedMs = (stoppedAtMs - startTimeMs).coerceAtLeast(0L),
+                remainingMs = remMs,
+                etaTimestampMs = 0L,
+                outOfFuelTimestampMs = null,
+                fuelRemainingPct = fuelRem,
+                fuelUsedSoFarPct = fuelUsed,
+                hasArrived = false,
+                hasRunOutOfFuel = outOfFuel,
+                status = if (outOfFuel) JourneyStatus.OUT_OF_FUEL else JourneyStatus.STOPPED,
+            )
+        }
+
+        val segDur = maxSegmentDurationMs
+        val segLimitEnd = segmentStartTimeMs + segDur
+        val elapsedSeg = (nowMs - segmentStartTimeMs).coerceIn(0L, segDur)
+        val atLimit = nowMs >= segLimitEnd
+        val kmInSeg = if (atLimit) {
+            maxSegmentDistanceKm
+        } else {
+            (elapsedSeg.toDouble() * rate).coerceIn(0.0, maxSegmentDistanceKm)
+        }
+        val travelled = (distanceDoneBeforeSegmentKm + kmInSeg).coerceIn(0.0, totalDistanceKm)
+        val remKm = (totalDistanceKm - travelled).coerceIn(0.0, totalDistanceKm)
+        val frac = (travelled / safeTotalKm).toFloat().coerceIn(0f, 1f)
+        val fuelBurnedSeg = kmInSeg * FUEL_PERCENT_PER_KM
+        val arrived = !willRunOutOfFuel && atLimit
+        val outOfFuel = willRunOutOfFuel && atLimit
+        val fuelRem = if (outOfFuel) {
+            0.0
+        } else {
+            (fuelAtSegmentStartPct - fuelBurnedSeg).coerceIn(0.0, 100.0)
+        }
+        val fuelUsed = (fuelUsedBeforeSegmentPct + fuelBurnedSeg).coerceAtLeast(0.0)
+        val remMs = if (arrived) {
+            0L
+        } else if (rate > 0.0) {
+            (remKm / rate).toLong().coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val status = when {
+            arrived -> JourneyStatus.ARRIVED
+            outOfFuel -> JourneyStatus.OUT_OF_FUEL
+            isReturning -> JourneyStatus.RETURNING
+            else -> JourneyStatus.TRAVELLING
+        }
         return JourneyProgressSnapshot(
-            fraction = if (arrived) 1f else fraction,
+            fraction = if (arrived) 1f else frac,
             distanceTravelledKm = if (arrived) totalDistanceKm else travelled,
             remainingDistanceKm = if (arrived) 0.0 else remKm,
-            elapsedMs = elapsed,
-            remainingMs = if (arrived) 0L else remaining,
-            etaTimestampMs = endTimeMs,
+            elapsedMs = (nowMs - startTimeMs).coerceAtLeast(0L),
+            remainingMs = remMs,
+            etaTimestampMs = if (!willRunOutOfFuel) segLimitEnd else 0L,
+            outOfFuelTimestampMs = if (willRunOutOfFuel) segLimitEnd else null,
+            fuelRemainingPct = fuelRem,
+            fuelUsedSoFarPct = fuelUsed,
             hasArrived = arrived,
+            hasRunOutOfFuel = outOfFuel,
+            status = status,
+        )
+    }
+
+    fun pauseAt(nowMs: Long): ActiveCityJourney {
+        val snap = computeSnapshot(nowMs)
+        if (snap.hasArrived) return this
+        return copy(
+            isStopped = true,
+            distanceDoneBeforeSegmentKm = snap.distanceTravelledKm,
+            fuelAtSegmentStartPct = snap.fuelRemainingPct,
+            fuelUsedBeforeSegmentPct = snap.fuelUsedSoFarPct,
+            stoppedAtMs = nowMs,
+        )
+    }
+
+    fun refuelInPlace(addedPct: Double, nowMs: Long): ActiveCityJourney {
+        val snap = computeSnapshot(nowMs)
+        val newFuel = (snap.fuelRemainingPct + addedPct).coerceIn(0.0, 100.0)
+        val freezePaused = isStopped || snap.hasRunOutOfFuel
+        return copy(
+            isStopped = freezePaused,
+            distanceDoneBeforeSegmentKm = snap.distanceTravelledKm,
+            fuelAtSegmentStartPct = newFuel,
+            fuelUsedBeforeSegmentPct = snap.fuelUsedSoFarPct,
+            segmentStartTimeMs = nowMs,
+            stoppedAtMs = if (freezePaused) nowMs else 0L,
+            outOfFuelNotified = false,
+        )
+    }
+
+    fun resumeAt(nowMs: Long): ActiveCityJourney {
+        val snap = computeSnapshot(nowMs)
+        if (snap.hasArrived || snap.fuelRemainingPct <= 0.05) return this
+        return copy(
+            isStopped = false,
+            distanceDoneBeforeSegmentKm = snap.distanceTravelledKm,
+            fuelAtSegmentStartPct = snap.fuelRemainingPct,
+            fuelUsedBeforeSegmentPct = snap.fuelUsedSoFarPct,
+            segmentStartTimeMs = nowMs,
+            stoppedAtMs = 0L,
+            outOfFuelNotified = false,
+        )
+    }
+
+    fun reverseToOriginAt(nowMs: Long): ActiveCityJourney {
+        val snap = computeSnapshot(nowMs)
+        val distToOriginKm = snap.distanceTravelledKm.coerceAtLeast(1.0)
+        val interpLat = fromLat + (toLat - fromLat) * snap.fraction.toDouble()
+        val interpLon = fromLon + (toLon - fromLon) * snap.fraction.toDouble()
+        val returnDurationMs = CityTravelCatalog.estimatedDurationMs(distToOriginKm, cruisingSpeedKmh)
+        val returnFuelNeeded = CityTravelCatalog.requiredFuelPercent(distToOriginKm)
+        val startPausedOutOfFuel = snap.fuelRemainingPct <= 0.05
+        return copy(
+            fromCity = "En route ($toCity Rd)",
+            toCity = originCityName,
+            fromLat = interpLat,
+            fromLon = interpLon,
+            toLat = originLat,
+            toLon = originLon,
+            totalDistanceKm = distToOriginKm,
+            fuelUsedPct = returnFuelNeeded,
+            startTimeMs = nowMs,
+            durationMs = returnDurationMs,
+            arrivalNotified = false,
+            outOfFuelNotified = false,
+            isReturning = true,
+            isStopped = startPausedOutOfFuel,
+            distanceDoneBeforeSegmentKm = 0.0,
+            fuelAtSegmentStartPct = snap.fuelRemainingPct,
+            fuelUsedBeforeSegmentPct = 0.0,
+            segmentStartTimeMs = nowMs,
+            stoppedAtMs = if (startPausedOutOfFuel) nowMs else 0L,
         )
     }
 
@@ -111,6 +298,17 @@ data class ActiveCityJourney(
         put("startTimeMs", startTimeMs)
         put("durationMs", durationMs)
         put("arrivalNotified", arrivalNotified)
+        put("outOfFuelNotified", outOfFuelNotified)
+        put("originCityName", originCityName)
+        put("originLat", originLat)
+        put("originLon", originLon)
+        put("isReturning", isReturning)
+        put("isStopped", isStopped)
+        put("distanceDoneBeforeSegmentKm", distanceDoneBeforeSegmentKm)
+        put("fuelAtSegmentStartPct", fuelAtSegmentStartPct)
+        put("fuelUsedBeforeSegmentPct", fuelUsedBeforeSegmentPct)
+        put("segmentStartTimeMs", segmentStartTimeMs)
+        put("stoppedAtMs", stoppedAtMs)
     }
 
     companion object {
@@ -121,13 +319,17 @@ data class ActiveCityJourney(
                 val id = obj.optString("id").trim()
                 val toCity = obj.optString("toCity").trim()
                 if (id.isEmpty() || toCity.isEmpty()) return null
+                val fromCity = obj.optString("fromCity", "").trim()
+                val fromLat = obj.optDouble("fromLat", 0.0)
+                val fromLon = obj.optDouble("fromLon", 0.0)
+                val startMs = obj.optLong("startTimeMs", 0L)
                 ActiveCityJourney(
                     id = id,
                     countryCode = obj.optString("countryCode", "US").trim().uppercase(),
-                    fromCity = obj.optString("fromCity", "").trim(),
+                    fromCity = fromCity,
                     toCity = toCity,
-                    fromLat = obj.optDouble("fromLat", 0.0),
-                    fromLon = obj.optDouble("fromLon", 0.0),
+                    fromLat = fromLat,
+                    fromLon = fromLon,
                     toLat = obj.optDouble("toLat", 0.0),
                     toLon = obj.optDouble("toLon", 0.0),
                     carId = obj.optString("carId", "").trim(),
@@ -136,9 +338,20 @@ data class ActiveCityJourney(
                     cruisingSpeedKmh = obj.optInt("cruisingSpeedKmh", 110).coerceIn(60, 220),
                     totalDistanceKm = obj.optDouble("totalDistanceKm", 50.0).coerceAtLeast(1.0),
                     fuelUsedPct = obj.optDouble("fuelUsedPct", 5.0).coerceIn(0.0, 100.0),
-                    startTimeMs = obj.optLong("startTimeMs", 0L),
-                    durationMs = obj.optLong("durationMs", MIN_JOURNEY_DURATION_MS).coerceAtLeast(MIN_JOURNEY_DURATION_MS),
+                    startTimeMs = startMs,
+                    durationMs = obj.optLong("durationMs", MIN_JOURNEY_DURATION_MS).coerceAtLeast(1_000L),
                     arrivalNotified = obj.optBoolean("arrivalNotified", false),
+                    outOfFuelNotified = obj.optBoolean("outOfFuelNotified", false),
+                    originCityName = obj.optString("originCityName", fromCity).ifBlank { fromCity },
+                    originLat = if (obj.has("originLat")) obj.optDouble("originLat", fromLat) else fromLat,
+                    originLon = if (obj.has("originLon")) obj.optDouble("originLon", fromLon) else fromLon,
+                    isReturning = obj.optBoolean("isReturning", false),
+                    isStopped = obj.optBoolean("isStopped", false),
+                    distanceDoneBeforeSegmentKm = obj.optDouble("distanceDoneBeforeSegmentKm", 0.0).coerceAtLeast(0.0),
+                    fuelAtSegmentStartPct = obj.optDouble("fuelAtSegmentStartPct", 100.0).coerceIn(0.0, 100.0),
+                    fuelUsedBeforeSegmentPct = obj.optDouble("fuelUsedBeforeSegmentPct", 0.0).coerceAtLeast(0.0),
+                    segmentStartTimeMs = if (obj.has("segmentStartTimeMs")) obj.optLong("segmentStartTimeMs", startMs) else startMs,
+                    stoppedAtMs = obj.optLong("stoppedAtMs", 0L),
                 )
             }.getOrNull()
         }

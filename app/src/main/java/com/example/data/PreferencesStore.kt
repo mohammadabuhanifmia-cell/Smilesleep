@@ -143,6 +143,9 @@ data class UserPreferences(
     val travelCarFuelJson: String = "{}",
     val travelSelectedCarId: String = "",
     val travelActiveJourneyJson: String = "",
+    val seenRoboBroadcastIds: Set<String> = emptySet(),
+    val seenAdminNotificationIds: Set<String> = emptySet(),
+    val paymentControlsJson: String = "",
 ) {
     fun todaySleepMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         todaySleepMinutesFromJson(dailySleepJson, nowMs)
@@ -298,6 +301,9 @@ class PreferencesStore(private val context: Context) {
         fun travelCarFuelMapKey(scope: String) = stringPreferencesKey("travel_car_fuel_map_${sanitizeScope(scope)}")
         fun travelSelectedCarIdKey(scope: String) = stringPreferencesKey("travel_selected_car_id_${sanitizeScope(scope)}")
         fun travelActiveJourneyKey(scope: String) = stringPreferencesKey("travel_active_journey_${sanitizeScope(scope)}")
+        fun seenRoboBroadcastIdsKey(scope: String) = stringPreferencesKey("seen_robo_broadcast_ids_${sanitizeScope(scope)}")
+        fun seenAdminNotificationIdsKey(scope: String) = stringPreferencesKey("seen_admin_notif_ids_${sanitizeScope(scope)}")
+        val PAYMENT_CONTROLS_JSON = stringPreferencesKey("payment_controls_json")
 
         private fun sanitizeScope(raw: String): String =
             raw.trim().ifBlank { "guest" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48)
@@ -601,6 +607,23 @@ class PreferencesStore(private val context: Context) {
                 val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
                 prefs[Keys.travelActiveJourneyKey(scope)] ?: ""
             },
+            seenRoboBroadcastIds = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.seenRoboBroadcastIdsKey(scope)]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            },
+            seenAdminNotificationIds = run {
+                val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+                prefs[Keys.seenAdminNotificationIdsKey(scope)]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            },
+            paymentControlsJson = prefs[Keys.PAYMENT_CONTROLS_JSON] ?: "",
         )
     }
 
@@ -1459,6 +1482,46 @@ class PreferencesStore(private val context: Context) {
             if (current.id == journeyId && !current.arrivalNotified) {
                 prefs[key] = current.copy(arrivalNotified = true).toJson().toString()
             }
+        }
+    }
+
+    suspend fun markActiveJourneyOutOfFuelNotified(journeyId: String) {
+        if (journeyId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.travelActiveJourneyKey(scope)
+            val current = ActiveCityJourney.fromJsonString(prefs[key] ?: "") ?: return@edit
+            if (current.id == journeyId && !current.outOfFuelNotified) {
+                prefs[key] = current.copy(outOfFuelNotified = true).toJson().toString()
+            }
+        }
+    }
+
+    suspend fun markRoboBroadcastSeen(id: String) {
+        if (id.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.seenRoboBroadcastIdsKey(scope)
+            val set = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            set.add(id.trim())
+            prefs[key] = set.toList().takeLast(200).joinToString(",")
+        }
+    }
+
+    suspend fun markAdminNotificationSeen(id: String) {
+        if (id.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val scope = prefs[Keys.ACTIVE_ACCOUNT_SCOPE] ?: "guest"
+            val key = Keys.seenAdminNotificationIdsKey(scope)
+            val set = prefs[key]?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+            set.add(id.trim())
+            prefs[key] = set.toList().takeLast(200).joinToString(",")
+        }
+    }
+
+    suspend fun setPaymentControlsJson(json: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PAYMENT_CONTROLS_JSON] = json
         }
     }
 }

@@ -36,7 +36,11 @@ data class PermissionStatusSummary(
 object PermissionHelper {
 
     fun audioPermissionName(): String {
-        return Manifest.permission.READ_MEDIA_AUDIO
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
     }
 
     fun hasNotificationsPermission(context: Context): Boolean {
@@ -51,12 +55,10 @@ object PermissionHelper {
     }
 
     fun hasAudioPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
+        return ContextCompat.checkSelfPermission(
+            context,
+            audioPermissionName(),
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun hasExactAlarmPermission(context: Context): Boolean {

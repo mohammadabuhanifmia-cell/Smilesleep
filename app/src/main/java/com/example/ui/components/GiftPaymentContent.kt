@@ -81,6 +81,7 @@ fun GiftPaymentStepContent(
     rate: SperxCurrencyRate,
     walletCard: WalletCard?,
     savedCards: List<SavedPaymentCard>,
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
     isProcessing: Boolean,
     externalError: String?,
     onOpenWalletSetup: () -> Unit,
@@ -88,8 +89,11 @@ fun GiftPaymentStepContent(
     onPayWithSelection: (GiftPaymentSelection) -> Unit,
     giftTitleSubtitle: String = "Smilesleep Gift",
 ) {
+    val externalEnabled = paymentControls.canUseAnyExternalPayment()
     var modeIdx by remember { mutableIntStateOf(0) } // 0 = Smilesleep Card, 1 = Online Payment
-    var onlineTab by remember { mutableIntStateOf(0) } // 0 = Card, 1 = Local methods
+    var onlineTab by remember {
+        mutableIntStateOf(if (paymentControls.onlinePaymentEnabled) 0 else 1)
+    } // 0 = Card, 1 = Local methods
     var walletVerified by remember { mutableStateOf(false) }
     var selectedSavedCardId by remember(savedCards) { mutableStateOf(savedCards.firstOrNull()?.id) }
     var useNewCard by remember(savedCards) { mutableStateOf(savedCards.isEmpty()) }
@@ -194,12 +198,12 @@ fun GiftPaymentStepContent(
 
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = if (modeIdx == 1) mono.pill else mono.card,
-            border = BorderStroke(if (modeIdx == 1) 2.dp else 1.dp, if (modeIdx == 1) mono.ink else mono.divider),
+            color = if (modeIdx == 1 && externalEnabled) mono.pill else mono.card.copy(alpha = if (externalEnabled) 1f else 0.55f),
+            border = BorderStroke(if (modeIdx == 1 && externalEnabled) 2.dp else 1.dp, if (modeIdx == 1 && externalEnabled) mono.ink else mono.divider),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .clickable { modeIdx = 1; validationError = null }
+                .clickable(enabled = externalEnabled) { modeIdx = 1; validationError = null }
                 .testTag("gift_pay_online_option"),
         ) {
             Row(
@@ -209,31 +213,47 @@ fun GiftPaymentStepContent(
             ) {
                 OnlinePaymentSvgIcon(size = 38.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Online Payment Method", fontWeight = FontWeight.ExtraBold, color = mono.ink)
-                    Text("Credit/Debit card or ${rate.countryName} local pay", style = MaterialTheme.typography.bodySmall, color = mono.muted)
+                    Text(
+                        "Online Payment Method",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (externalEnabled) mono.ink else mono.muted,
+                    )
+                    Text(
+                        if (externalEnabled) "Credit/Debit card or ${rate.countryName} local pay" else "Currently unavailable",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (externalEnabled) mono.muted else Color(0xFFDC2626),
+                    )
                 }
-                if (modeIdx == 1) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = mono.ink)
+                if (modeIdx == 1 && externalEnabled) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = mono.ink)
             }
         }
 
-        if (modeIdx == 1) {
+        if (modeIdx == 1 && externalEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf("Card", "Local Methods").forEachIndexed { idx, label ->
-                    val active = onlineTab == idx
+                    val tabEnabled = if (idx == 0) paymentControls.onlinePaymentEnabled else paymentControls.localPaymentEnabled
+                    val active = onlineTab == idx && tabEnabled
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (active) mono.accentBg else mono.pill,
+                        color = if (active) mono.accentBg else mono.pill.copy(alpha = if (tabEnabled) 1f else 0.5f),
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(50))
-                            .clickable { onlineTab = idx; validationError = null },
+                            .clickable(enabled = tabEnabled) { onlineTab = idx; validationError = null },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(label, fontWeight = FontWeight.Bold, color = if (active) mono.accentFg else mono.muted, fontSize = 13.sp)
+                            Text(
+                                text = if (tabEnabled) label else "$label (Off)",
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) mono.accentFg else mono.muted,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -412,8 +432,12 @@ fun GiftPaymentStepContent(
             }
         }
 
+        val externalSelectionAllowed = modeIdx == 1 && externalEnabled && (
+            (onlineTab == 0 && paymentControls.onlinePaymentEnabled) ||
+                (onlineTab == 1 && paymentControls.localPaymentEnabled)
+            )
         Button(
-            enabled = !isProcessing && (modeIdx == 1 || canPayWithWallet),
+            enabled = !isProcessing && (canPayWithWallet && modeIdx == 0 || externalSelectionAllowed),
             onClick = {
                 validationError = null
                 if (modeIdx == 0) {

@@ -35,14 +35,17 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +73,6 @@ import java.io.ByteArrayOutputStream
 /**
  * Full-screen-safe, keyboard-aware story composer/editor dialog for Nightly Reads.
  * Pinned header + scrollable form + pinned footer so nothing is ever cut off.
- * Stories and edits are reviewed before saving live — unapproved content is never published.
  */
 @Composable
 fun NightlyStoryComposerDialog(
@@ -87,6 +90,16 @@ fun NightlyStoryComposerDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val mono = rememberMonoPalette()
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = mono.ink,
+        unfocusedBorderColor = mono.divider,
+        focusedLabelColor = mono.ink,
+        unfocusedLabelColor = mono.muted,
+        cursorColor = mono.ink,
+        focusedTextColor = mono.ink,
+        unfocusedTextColor = mono.ink,
+    )
     val isEditing = initialStory != null
     val storyCategories = remember { NIGHTLY_CATEGORIES.filter { it != "All" } }
 
@@ -185,12 +198,11 @@ fun NightlyStoryComposerDialog(
                     .widthIn(max = 560.dp)
                     .heightIn(max = 760.dp),
                 shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                tonalElevation = 6.dp,
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
+                tonalElevation = 0.dp,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Pinned Header
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -203,6 +215,7 @@ fun NightlyStoryComposerDialog(
                                 text = if (isEditing) "Edit Nightly Story" else "Write a Nightly Story",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
+                                color = mono.ink,
                             )
                             Text(
                                 text = if (isEditing) {
@@ -211,20 +224,19 @@ fun NightlyStoryComposerDialog(
                                     "Share a peaceful reflection, ritual, or calming bedtime read."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                             )
                         }
                         IconButton(
                             onClick = { if (!isSubmitting) onDismiss() },
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close story composer")
+                            Icon(Icons.Rounded.Close, contentDescription = "Close story composer", tint = mono.ink)
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    HorizontalDivider(color = mono.divider)
 
-                    // Scrollable Body
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -251,12 +263,9 @@ fun NightlyStoryComposerDialog(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(6.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                                            RoundedCornerShape(24.dp),
-                                        ),
+                                        .background(mono.card.copy(alpha = 0.88f), RoundedCornerShape(24.dp)),
                                 ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Remove cover image")
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove cover image", tint = mono.ink)
                                 }
                             }
                         } else if (coverModeUrl && coverImageUrl.startsWith("https://")) {
@@ -279,6 +288,7 @@ fun NightlyStoryComposerDialog(
                                     )
                                 },
                                 shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, mono.divider),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp),
@@ -286,10 +296,11 @@ fun NightlyStoryComposerDialog(
                                 Icon(
                                     Icons.Rounded.AddPhotoAlternate,
                                     contentDescription = null,
+                                    tint = mono.ink,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Upload Cover", maxLines = 1, softWrap = false)
+                                Text("Upload Cover", color = mono.ink, maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -297,6 +308,7 @@ fun NightlyStoryComposerDialog(
                                     if (coverModeUrl) coverImageBase64 = null
                                 },
                                 shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, mono.divider),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp),
@@ -304,10 +316,11 @@ fun NightlyStoryComposerDialog(
                                 Icon(
                                     Icons.Rounded.Link,
                                     contentDescription = null,
+                                    tint = mono.ink,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Image Link", maxLines = 1, softWrap = false)
+                                Text("Image Link", color = mono.ink, maxLines = 1, softWrap = false)
                             }
                         }
 
@@ -318,6 +331,7 @@ fun NightlyStoryComposerDialog(
                                 label = { Text("HTTPS Cover Image URL") },
                                 placeholder = { Text("https://...") },
                                 singleLine = true,
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                             )
@@ -328,6 +342,7 @@ fun NightlyStoryComposerDialog(
                             onValueChange = { title = it.take(160) },
                             label = { Text("Title *") },
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("story_composer_title_input"),
@@ -340,6 +355,7 @@ fun NightlyStoryComposerDialog(
                             label = { Text("Short Subtitle") },
                             placeholder = { Text("One-line summary for readers") },
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                         )
@@ -348,7 +364,7 @@ fun NightlyStoryComposerDialog(
                             Text(
                                 text = "Category",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mono.muted,
                             )
                             Row(
                                 modifier = Modifier
@@ -357,10 +373,24 @@ fun NightlyStoryComposerDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 storyCategories.forEach { cat ->
+                                    val selected = category == cat
                                     FilterChip(
-                                        selected = category == cat,
+                                        selected = selected,
                                         onClick = { category = cat },
                                         label = { Text(cat, maxLines = 1, softWrap = false) },
+                                        shape = RoundedCornerShape(50),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = mono.accentBg,
+                                            selectedLabelColor = mono.accentFg,
+                                            containerColor = mono.pill,
+                                            labelColor = mono.muted,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = mono.divider,
+                                            selectedBorderColor = mono.accentBg,
+                                        ),
                                     )
                                 }
                             }
@@ -372,6 +402,7 @@ fun NightlyStoryComposerDialog(
                             label = { Text("Tags (optional)") },
                             placeholder = { Text("calm, bedtime, gratitude") },
                             singleLine = true,
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                         )
@@ -383,6 +414,7 @@ fun NightlyStoryComposerDialog(
                             placeholder = { Text("Write a thoughtful, peaceful read...") },
                             minLines = 5,
                             maxLines = 10,
+                            colors = fieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("story_composer_body_input"),
@@ -392,22 +424,22 @@ fun NightlyStoryComposerDialog(
                         errorMessage?.let { err ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
+                                color = Color(0xFFDC2626).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = err,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = Color(0xFFDC2626),
                                     modifier = Modifier.padding(12.dp),
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    HorizontalDivider(color = mono.divider)
 
-                    // Pinned Footer Buttons
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -418,11 +450,12 @@ fun NightlyStoryComposerDialog(
                             onClick = { if (!isSubmitting) onDismiss() },
                             enabled = !isSubmitting,
                             shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, mono.divider),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp),
                         ) {
-                            Text("Cancel", maxLines = 1, softWrap = false)
+                            Text("Cancel", color = mono.ink, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = {
@@ -461,6 +494,10 @@ fun NightlyStoryComposerDialog(
                             },
                             enabled = !isSubmitting,
                             shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = mono.accentBg,
+                                contentColor = mono.accentFg,
+                            ),
                             modifier = Modifier
                                 .weight(1.35f)
                                 .heightIn(min = 48.dp)
@@ -470,7 +507,7 @@ fun NightlyStoryComposerDialog(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = mono.accentFg,
                                 )
                                 Spacer(Modifier.width(8.dp))
                             }
@@ -480,6 +517,7 @@ fun NightlyStoryComposerDialog(
                                     isEditing -> "Save Changes"
                                     else -> "Publish Story"
                                 },
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
                             )

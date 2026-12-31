@@ -10,6 +10,7 @@ import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import okhttp3.OkHttpClient
+import com.example.alarm.AdminNotificationSyncWorker
 import com.example.alarm.AiTaskScheduler
 import com.example.alarm.AlarmScheduler
 import com.example.data.AppDatabase
@@ -18,6 +19,7 @@ import com.example.data.MediaStoreScanner
 import com.example.data.PreferencesStore
 import com.example.data.SmilesleepRepository
 import com.example.data.YouTubeMetadataService
+import com.example.data.firebase.FirestoreAdminExtrasRepository
 import com.example.data.firebase.FirestoreArenaRepository
 import com.example.data.firebase.FirestoreExploreRepository
 import com.example.ui.components.ApngAndAwebpCoilDecoder
@@ -83,8 +85,12 @@ class SmilesleepApplication : Application(), ImageLoaderFactory {
         val downloader = AudioDownloadManager(this)
         val cloudExplore = FirestoreExploreRepository(this)
         val cloudArena = FirestoreArenaRepository(this)
-        repository = SmilesleepRepository(db, prefs, scanner, ytService, downloader, cloudExplore, cloudArena)
+        val cloudAdminExtras = FirestoreAdminExtrasRepository(this)
+        repository = SmilesleepRepository(
+            db, prefs, scanner, ytService, downloader, cloudExplore, cloudArena, cloudAdminExtras,
+        )
         com.example.util.SleepActivityMonitor.register(this)
+        AdminNotificationSyncWorker.schedulePeriodic(this)
 
         // Ensure all enabled wake-up alarms and active AI scheduled tasks stay registered with AlarmManager
         appScope.launch {

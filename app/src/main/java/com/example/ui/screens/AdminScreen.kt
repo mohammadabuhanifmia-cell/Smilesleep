@@ -247,6 +247,32 @@ fun AdminScreen(
     onUpdateAd: (String, String, String, String, String, String, Boolean, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
     onToggleAdActive: (com.example.ads.AppAdvertisement, Boolean) -> Unit = { _, _ -> },
     onDeleteAd: (com.example.ads.AppAdvertisement) -> Unit = {},
+    roboBroadcasts: List<com.example.data.RoboBroadcast> = emptyList(),
+    onPublishRoboBroadcast: (
+        message: String,
+        imageUrl: String,
+        tag: String,
+        buttons: List<com.example.data.RoboActionButton>,
+        audienceType: String,
+        targetCountryCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onDeleteRoboBroadcast: (com.example.data.RoboBroadcast) -> Unit = {},
+    adminTargetedNotifications: List<com.example.data.AdminTargetedNotification> = emptyList(),
+    arenaDirectory: List<com.example.data.ArenaDirectoryMember> = emptyList(),
+    onPublishTargetedNotification: (
+        title: String,
+        message: String,
+        imageUrl: String,
+        audienceType: String,
+        targetUid: String,
+        targetDisplayName: String,
+        targetCountryCode: String,
+        onDone: (Boolean, String) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, cb -> cb(false, "Unavailable") },
+    onDeleteTargetedNotification: (com.example.data.AdminTargetedNotification) -> Unit = {},
+    paymentControls: com.example.data.PaymentControlFlags = com.example.data.PaymentControlFlags(),
+    onUpdatePaymentControls: (onlineEnabled: Boolean, localEnabled: Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     val smile = SmileTheme.colors
@@ -496,6 +522,8 @@ fun AdminScreen(
                     "Manage",
                     if (pendingUtilityCount > 0) "Utilities ($pendingUtilityCount)" else "Utilities",
                     if (advertisements.isNotEmpty()) "Ads (${advertisements.count { it.active }})" else "Ads",
+                    "Robo",
+                    "Push",
                 )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -544,6 +572,8 @@ fun AdminScreen(
                         currentUserEmail = currentUserEmail,
                         exploreState = exploreState,
                         storyCount = cloudStories.size,
+                        paymentControls = paymentControls,
+                        onUpdatePaymentControls = onUpdatePaymentControls,
                         onGoAdd = { activeSection = 3 },
                         onGoNightly = { activeSection = 4 },
                         onGoManage = { activeSection = 15 },
@@ -671,6 +701,19 @@ fun AdminScreen(
                         onToggleAdActive = onToggleAdActive,
                         onDeleteAd = onDeleteAd,
                     )
+
+                    18 -> AdminRoboSection(
+                        broadcasts = roboBroadcasts,
+                        onPublish = onPublishRoboBroadcast,
+                        onDelete = onDeleteRoboBroadcast,
+                    )
+
+                    19 -> AdminPushNotificationsSection(
+                        notifications = adminTargetedNotifications,
+                        directoryMembers = arenaDirectory,
+                        onPublish = onPublishTargetedNotification,
+                        onDelete = onDeleteTargetedNotification,
+                    )
                 }
             }
         }
@@ -722,12 +765,15 @@ private fun AdminOverviewSection(
     currentUserEmail: String?,
     exploreState: ExploreUiState,
     storyCount: Int,
+    paymentControls: com.example.data.PaymentControlFlags,
+    onUpdatePaymentControls: (onlineEnabled: Boolean, localEnabled: Boolean) -> Unit,
     onGoAdd: () -> Unit,
     onGoNightly: () -> Unit,
     onGoManage: () -> Unit,
 ) {
     val smile = SmileTheme.colors
     val primary = MaterialTheme.colorScheme.primary
+    val mono = com.example.ui.components.rememberMonoPalette()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -743,8 +789,8 @@ private fun AdminOverviewSection(
                     icon = Icons.Rounded.MusicNote,
                     label = "Audio Tracks",
                     value = "${exploreState.stats.trackCount}",
-                    bg = smile.blueSoft,
-                    fg = primary,
+                    bg = mono.pill,
+                    fg = mono.ink,
                     modifier = Modifier.weight(1f),
                 )
                 AdminStatTile(
@@ -823,6 +869,126 @@ private fun AdminOverviewSection(
 
         item {
             Text(
+                text = "Payment Controls",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = mono.muted,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            )
+        }
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = mono.card,
+                border = BorderStroke(1.dp, mono.divider),
+                modifier = Modifier.fillMaxWidth().testTag("admin_payment_controls_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Control which checkout methods appear active across the entire app. Changes sync live via Firestore.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mono.muted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Online Payment",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
+                            )
+                            Text(
+                                text = if (paymentControls.onlinePaymentEnabled) "Active for Visa, Mastercard & online cards" else "Disabled across all payment screens",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (paymentControls.onlinePaymentEnabled) Color(0xFF16A34A) else Color(0xFFDC2626),
+                            )
+                        }
+                        Switch(
+                            checked = paymentControls.onlinePaymentEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdatePaymentControls(enabled, paymentControls.localPaymentEnabled)
+                            },
+                            colors = com.example.ui.components.monoSwitchColors(mono),
+                            modifier = Modifier.testTag("admin_toggle_online_payment"),
+                        )
+                    }
+                    HorizontalDivider(color = mono.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local Payment",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = mono.ink,
+                            )
+                            Text(
+                                text = if (paymentControls.localPaymentEnabled) "Active for bKash, Nagad, Rocket & regional rails" else "Disabled across all payment screens",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (paymentControls.localPaymentEnabled) Color(0xFF16A34A) else Color(0xFFDC2626),
+                            )
+                        }
+                        Switch(
+                            checked = paymentControls.localPaymentEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdatePaymentControls(paymentControls.onlinePaymentEnabled, enabled)
+                            },
+                            colors = com.example.ui.components.monoSwitchColors(mono),
+                            modifier = Modifier.testTag("admin_toggle_local_payment"),
+                        )
+                    }
+                    HorizontalDivider(color = mono.divider)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = mono.pill,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = mono.ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Smilesleep Credit Card",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = mono.ink,
+                                )
+                                Text(
+                                    text = "Always enabled and cannot be turned off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mono.muted,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF16A34A).copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = "ALWAYS ON",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
+                                    color = Color(0xFF16A34A),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
                 text = "Studio Modules",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -845,7 +1011,7 @@ private fun AdminOverviewSection(
                     HorizontalDivider(color = smile.divider)
                     ModuleStatusRow("Google Admin Protection", "Enforced", smile.successSoft, smile.successIcon)
                     HorizontalDivider(color = smile.divider)
-                    ModuleStatusRow("Zero Private Keys in APK", "Safe to share", smile.blueSoft, primary)
+                    ModuleStatusRow("Zero Private Keys in APK", "Safe to share", mono.pill, mono.ink)
                 }
             }
         }
